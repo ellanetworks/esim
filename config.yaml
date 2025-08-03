@@ -1,0 +1,5 @@
+tls:
+  cert: cert.pem
+  key: key.pem
+db:
+  path: esim.db

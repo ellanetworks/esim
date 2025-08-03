@@ -1,0 +1,9 @@
+# Binary
+main
+
+# Certificates and Keys
+*.pem
+
+# Databases
+*.db
+*.db-*

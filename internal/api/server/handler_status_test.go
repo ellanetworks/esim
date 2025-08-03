@@ -1,0 +1,74 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"testing"
+)
+
+type GetStatusResponseResult struct {
+	Version string `json:"version"`
+}
+
+type GetStatusResponse struct {
+	Error  string                  `json:"error,omitempty"`
+	Result GetStatusResponseResult `json:"result"`
+}
+
+func getStatus(url string, client *http.Client) (int, *GetStatusResponse, error) {
+	req, err := http.NewRequestWithContext(context.Background(), "GET", url+"/api/v1/status", nil)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			panic(err)
+		}
+	}()
+
+	var statusResponse GetStatusResponse
+
+	if err := json.NewDecoder(res.Body).Decode(&statusResponse); err != nil {
+		return 0, nil, err
+	}
+
+	return res.StatusCode, &statusResponse, nil
+}
+
+// This is an end-to-end test for the status handlers.
+// The order of the tests is important, as some tests depend on
+// the state of the server after previous tests.
+func TestStatusEndToEnd(t *testing.T) {
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "db.sqlite3")
+
+	ts, _, err := setupServer(dbPath)
+	if err != nil {
+		t.Fatal("could not setup server")
+	}
+
+	defer ts.Close()
+
+	client := ts.Client()
+
+	statusCode, response, err := getStatus(ts.URL, client)
+	if err != nil {
+		t.Fatalf("couldn't get status: %s", err)
+	}
+
+	if statusCode != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, statusCode)
+	}
+
+	if response.Result.Version != "0.0.1" {
+		t.Fatalf("expected version to be '0.0.1', got '%s'", response.Result.Version)
+	}
+}
