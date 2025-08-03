@@ -5,6 +5,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/logger"
+	"go.uber.org/zap"
 )
 
 const (
@@ -24,5 +25,7 @@ func GetStatus(dbInstance *db.Database) http.Handler {
 			Version: Version,
 		}
 		writeResponse(w, statusResponse, http.StatusOK, logger.APILog)
+
+		logger.APILog.Info(GetStatusAction, zap.String("version", statusResponse.Version)) // Replace with audit logs
 	})
 }

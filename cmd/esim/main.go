@@ -8,6 +8,11 @@ import (
 	"github.com/ellanetworks/esim/internal/api"
 	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/logger"
+)
+
+const (
+	DefaultLoggingLevel = "info"
 )
 
 func main() {
@@ -24,6 +29,11 @@ func main() {
 	cfg, err := config.Validate(*configFilePtr)
 	if err != nil {
 		log.Fatalf("Couldn't validate config file: %s", err)
+	}
+
+	err = logger.ConfigureLogging(DefaultLoggingLevel)
+	if err != nil {
+		log.Fatalf("Couldn't configure logging: %s", err)
 	}
 
 	dbInstance, err := db.NewDatabase(cfg.DB.Path)
