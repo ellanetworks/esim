@@ -13,16 +13,13 @@ var (
 	DBLog  *zap.Logger
 )
 
-// ConfigureLogging sets the log level at startup.
-func ConfigureLogging(systemLevel string) error {
-	zapLevel, err := zapcore.ParseLevel(systemLevel)
-	if err != nil {
-		return fmt.Errorf("failed to parse log level: %v", err)
-	}
-	return setupLogger(zapLevel)
+const DefaultLogLevel = zap.InfoLevel
+
+func init() {
+	setupLogger(DefaultLogLevel)
 }
 
-func setupLogger(level zapcore.Level) error {
+func setupLogger(level zapcore.Level) {
 	encoderConfig := zap.NewProductionEncoderConfig()
 	encoderConfig.TimeKey = "timestamp"
 	encoderConfig.EncodeTime = zapcore.RFC3339TimeEncoder
@@ -44,11 +41,10 @@ func setupLogger(level zapcore.Level) error {
 
 	newLogger, err := config.Build()
 	if err != nil {
-		return fmt.Errorf("failed to create logger: %v", err)
+		panic(fmt.Sprintf("failed to create logger: %v", err))
 	}
 
 	log = newLogger
 	APILog = log.With(zap.String("component", "API"))
 	DBLog = log.With(zap.String("component", "DB"))
-	return nil
 }
