@@ -1,0 +1,5 @@
+tls:
+  cert: /etc/ella/cert.pem
+  key: /etc/ella/key.pem
+db:
+  path: /var/lib/whatever.db

@@ -1,0 +1,4 @@
+tls:
+  cert: /etc/ella/cert.pem
+  key: /etc/ella/key.pem
+
