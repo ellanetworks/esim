@@ -90,6 +90,7 @@ func TestRunServesHTTPS(t *testing.T) {
 			Listener:   ln,
 			TLS:        tlsConfig,
 			DBPath:     filepath.Join(dir, "esim.db"),
+			RootKey:    rootKey(t),
 			BcryptCost: bcrypt.MinCost,
 			Logger:     rec.Logger(),
 		})

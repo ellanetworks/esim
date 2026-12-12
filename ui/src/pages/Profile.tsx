@@ -12,6 +12,7 @@ import {
 import { PasswordDialog } from "@/components/UserDialogs";
 import { listAPITokens } from "@/queries/api_tokens";
 import { getMyUser } from "@/queries/users";
+import { SELF_ROLE_REASON } from "@/utils/reasons";
 
 export default function Profile() {
   const [changingPassword, setChangingPassword] = useState(false);
@@ -38,7 +39,11 @@ export default function Profile() {
         }}
       >
         {user.data ? (
-          <UserAccountCard user={user.data} />
+          <UserAccountCard
+            user={user.data}
+            onEditRole={() => {}}
+            editRoleReason={SELF_ROLE_REASON}
+          />
         ) : (
           <Skeleton variant="rounded" height={140} />
         )}

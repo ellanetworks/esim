@@ -7,9 +7,11 @@ import (
 )
 
 type Status struct {
-	Version     string `json:"version"`
-	Revision    string `json:"revision"`
-	Initialized bool   `json:"initialized"`
+	Version       string `json:"version"`
+	Revision      string `json:"revision"`
+	Initialized   bool   `json:"initialized"`
+	EncryptionKey string `json:"encryption_key"`
+	SMDPAddress   string `json:"smdp_address"`
 }
 
 func GetStatus(cfg Config) http.Handler {
@@ -22,7 +24,9 @@ func GetStatus(cfg Config) http.Handler {
 
 		v := version.Get()
 
-		writeResponse(r.Context(), w, Status{Version: v.Version, Revision: v.Revision, Initialized: n > 0}, http.StatusOK,
+		writeResponse(r.Context(), w, Status{
+			Version: v.Version, Revision: v.Revision, Initialized: n > 0, EncryptionKey: cfg.EncryptionKey, SMDPAddress: cfg.SMDPAddress,
+		}, http.StatusOK,
 			cfg.Logger)
 	})
 }

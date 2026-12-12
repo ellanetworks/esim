@@ -9,6 +9,7 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/mattn/go-sqlite3"
 )
 
@@ -21,6 +22,7 @@ var (
 )
 
 type DB struct {
+	keys        encryption.Keys
 	writer      *sql.DB
 	readers     *sql.DB
 	checkpoints *checkpointer
@@ -77,6 +79,121 @@ var migrations = []string{
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		secret BLOB NOT NULL CHECK (length(secret) >= 32)
 	);`,
+	`CREATE TABLE profile_types (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 64),
+		isim INTEGER NOT NULL CHECK (isim IN (0, 1)),
+		five_g INTEGER NOT NULL CHECK (five_g IN (0, 1)),
+		suci_scheme TEXT NOT NULL CHECK (suci_scheme IN ('none', 'null', 'profile_a', 'profile_b')),
+		spn TEXT NOT NULL,
+		hplmnwact TEXT NOT NULL CHECK (json_valid(hplmnwact)),
+		oplmnwact TEXT NOT NULL CHECK (json_valid(oplmnwact)),
+		fplmn TEXT NOT NULL CHECK (json_valid(fplmn)),
+		usim_services TEXT NOT NULL CHECK (json_valid(usim_services)),
+		isim_services TEXT NOT NULL CHECK (json_valid(isim_services)),
+		pin1_enabled INTEGER NOT NULL CHECK (pin1_enabled IN (0, 1)),
+		pin_attempts INTEGER NOT NULL CHECK (pin_attempts BETWEEN 1 AND 15),
+		puk_attempts INTEGER NOT NULL CHECK (puk_attempts BETWEEN 1 AND 15),
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);`,
+	`ALTER TABLE profile_types ADD COLUMN smsc_address TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE encryption_keyring (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		keyring_id BLOB NOT NULL,
+		active_term INTEGER NOT NULL,
+		sealed BLOB NOT NULL
+	);
+	CREATE TABLE encryption_root_wraps (
+		fingerprint TEXT PRIMARY KEY,
+		key_type TEXT NOT NULL,
+		mechanism TEXT NOT NULL,
+		wrapped_root BLOB NOT NULL
+	);
+	CREATE TABLE profiles (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		profile_type_id INTEGER NOT NULL REFERENCES profile_types (id) ON DELETE RESTRICT,
+		iccid TEXT NOT NULL UNIQUE,
+		imsi TEXT NOT NULL UNIQUE,
+		mnc_length INTEGER NOT NULL CHECK (mnc_length IN (2, 3)),
+		msisdn TEXT,
+		ims_domain TEXT,
+		suci_key_id INTEGER,
+		suci_public_key BLOB,
+		suci_routing_indicator TEXT,
+		last_used_sqn INTEGER NOT NULL CHECK (last_used_sqn >= 0),
+		ki BLOB NOT NULL,
+		opc BLOB NOT NULL,
+		codes BLOB NOT NULL,
+		upp BLOB NOT NULL,
+		upp_size INTEGER NOT NULL,
+		state TEXT NOT NULL CHECK (state IN ('available', 'allocated', 'linked', 'confirmed', 'released', 'downloaded',
+			'installed', 'error', 'unavailable')),
+		download_attempts INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE INDEX profiles_profile_type_id ON profiles (profile_type_id);
+	CREATE TABLE download_orders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		profile_id INTEGER NOT NULL UNIQUE REFERENCES profiles (id) ON DELETE CASCADE,
+		matching_id_hash BLOB NOT NULL UNIQUE,
+		matching_id BLOB NOT NULL,
+		eid TEXT,
+		cc_hash BLOB,
+		cc_attempts INTEGER NOT NULL DEFAULT 0,
+		transaction_id BLOB UNIQUE,
+		bpp BLOB,
+		bpp_euicc_otpk BLOB,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX download_orders_eid ON download_orders (eid);
+	CREATE TABLE rsp_sessions (
+		transaction_id BLOB PRIMARY KEY,
+		step TEXT NOT NULL CHECK (step IN ('initiated', 'authenticated')),
+		server_challenge BLOB NOT NULL,
+		euicc_ci_ski BLOB NOT NULL,
+		v3 INTEGER NOT NULL CHECK (v3 IN (0, 1)),
+		eid TEXT,
+		order_id INTEGER REFERENCES download_orders (id) ON DELETE CASCADE,
+		euicc_certificate BLOB,
+		smdp_signature2 BLOB,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE INDEX rsp_sessions_expires_at ON rsp_sessions (expires_at);
+	CREATE TABLE euiccs (
+		eid TEXT PRIMARY KEY,
+		euicc_certificate BLOB NOT NULL,
+		eum_certificate BLOB NOT NULL,
+		euicc_info2 BLOB NOT NULL,
+		device_info BLOB NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE TABLE notifications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		eid TEXT NOT NULL,
+		seq_number INTEGER NOT NULL,
+		operation INTEGER NOT NULL,
+		iccid TEXT,
+		transaction_id BLOB,
+		result TEXT NOT NULL,
+		received_at INTEGER NOT NULL,
+		UNIQUE (eid, seq_number)
+	);`,
+	`ALTER TABLE profile_types DROP COLUMN five_g;`,
+	`ALTER TABLE rsp_sessions ADD COLUMN profile_metadata BLOB;
+	CREATE TABLE order_bindings (
+		order_id INTEGER PRIMARY KEY REFERENCES download_orders (id) ON DELETE CASCADE,
+		profile_metadata BLOB NOT NULL,
+		euicc_certificate BLOB NOT NULL
+	);`,
+	`ALTER TABLE profiles ADD COLUMN isim INTEGER NOT NULL DEFAULT 0 CHECK (isim IN (0, 1));
+	ALTER TABLE profiles ADD COLUMN spn TEXT NOT NULL DEFAULT '';
+	ALTER TABLE profiles ADD COLUMN profile_name TEXT NOT NULL DEFAULT '';
+	UPDATE profiles SET (isim, spn, profile_name) =
+		(SELECT t.isim, t.spn, t.name FROM profile_types t WHERE t.id = profiles.profile_type_id);`,
+	`CREATE INDEX profiles_state ON profiles (state);`,
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {

@@ -19,7 +19,8 @@ export const roleLabels: Record<RoleID, string> = {
 
 export const roleDescriptions: Record<RoleID, string> = {
   [RoleID.Admin]: "Everything, including users.",
-  [RoleID.ReadOnly]: "Reads everything but users, and changes nothing.",
+  [RoleID.ReadOnly]:
+    "Reads everything but users, activation codes and profile codes, and changes nothing.",
   [RoleID.NetworkManager]: "Changes settings, but not users.",
 };
 

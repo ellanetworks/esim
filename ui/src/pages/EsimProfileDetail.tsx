@@ -1,0 +1,525 @@
+import { useState } from "react";
+import {
+  Box,
+  Button,
+  IconButton,
+  Link,
+  MenuItem,
+  Skeleton,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import {
+  ContentCopy as ContentCopyIcon,
+  Visibility as VisibilityIcon,
+  VisibilityOff as VisibilityOffIcon,
+} from "@mui/icons-material";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import { ProfileStateChip } from "@/components/chips";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import EditDialog from "@/components/EditDialog";
+import IconAction from "@/components/IconAction";
+import { InfoCard, InfoRow } from "@/components/InfoCard";
+import PageHeader from "@/components/PageHeader";
+import QRCode from "@/components/QRCode";
+import QueryAlert from "@/components/QueryAlert";
+import { useAuth } from "@/contexts/AuthContext";
+import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
+import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
+import {
+  cancelOrder,
+  createOrder,
+  deleteProfile,
+  eidError,
+  getActivationCode,
+  getOrder,
+  getProfile,
+  getProfileCodes,
+  profileStateLabels,
+  type ActivationCode,
+  type FinalState,
+  type Order,
+  type Profile,
+  type ProfileCodes,
+  type ProfileState,
+} from "@/queries/profiles";
+import { formatTimestamp } from "@/utils/dates";
+import {
+  NO_PROFILE_CODES,
+  NO_PROFILE_ORDER,
+  NO_PROFILE_WRITE,
+} from "@/utils/reasons";
+
+const ORDERABLE: ProfileState = "available";
+
+const CANCELLABLE: ProfileState[] = [
+  "allocated",
+  "linked",
+  "confirmed",
+  "released",
+  "error",
+];
+
+const UNDELETABLE: Partial<Record<ProfileState, string>> = {
+  released: "The profile has a pending download order.",
+  downloaded: "The profile is being downloaded.",
+};
+
+const QR_SIZE = 200;
+
+export const createOrderReason = (
+  canWrite: boolean,
+  state: ProfileState,
+  order: Order | null,
+): string | undefined => {
+  if (!canWrite) return NO_PROFILE_WRITE;
+  if (order) return "The profile already has a download order.";
+  if (state !== ORDERABLE)
+    return `Only an available profile can get a download order. This one is ${profileStateLabels[state].toLowerCase()}.`;
+  return undefined;
+};
+
+export const cancelOrderReason = (
+  canWrite: boolean,
+  state: ProfileState,
+  order: Order | null,
+): string | undefined => {
+  if (!canWrite) return NO_PROFILE_WRITE;
+  if (!order) return "The profile has no download order.";
+  if (!CANCELLABLE.includes(state))
+    return `The download order can no longer be cancelled: the profile is ${profileStateLabels[state].toLowerCase()}.`;
+  return undefined;
+};
+
+export const activationCodeReason = (
+  canOrder: boolean,
+  order: Order | null,
+): string | undefined => {
+  if (!order) return "The profile has no download order.";
+  if (!canOrder) return NO_PROFILE_ORDER;
+  return undefined;
+};
+
+export const deleteProfileReason = (
+  canWrite: boolean,
+  state: ProfileState | undefined,
+): string | undefined => {
+  if (!canWrite) return NO_PROFILE_WRITE;
+  return state === undefined ? undefined : UNDELETABLE[state];
+};
+
+function ProfileCard({ p }: { p: Profile }) {
+  return (
+    <InfoCard title="Subscription">
+      <InfoRow label="ICCID">{p.iccid}</InfoRow>
+      <InfoRow label="IMSI">{p.imsi}</InfoRow>
+      <InfoRow label="MNC length">{p.mnc_length}</InfoRow>
+      <InfoRow label="Profile type">
+        <Link
+          component={RouterLink}
+          to={`/profile-types/${encodeURIComponent(p.profile_type)}`}
+          sx={{ color: "link", textDecoration: "underline" }}
+        >
+          {p.profile_type}
+        </Link>
+      </InfoRow>
+      <InfoRow label="MSISDN">{p.msisdn ? `+${p.msisdn}` : "—"}</InfoRow>
+      <InfoRow label="SUCI key identifier">
+        {p.suci ? p.suci.key_id : "—"}
+      </InfoRow>
+      <InfoRow label="State">
+        <ProfileStateChip state={p.state} />
+      </InfoRow>
+      <InfoRow label="Updated">{formatTimestamp(p.updated_at)}</InfoRow>
+    </InfoCard>
+  );
+}
+
+function ActionButton({
+  label,
+  reason,
+  onClick,
+  variant,
+  color,
+  disabled = false,
+}: {
+  label: string;
+  reason: string | undefined;
+  disabled?: boolean;
+  onClick: () => void;
+  variant: "contained" | "outlined";
+  color: "success" | "error";
+}) {
+  return (
+    <Tooltip title={reason ?? ""}>
+      <span>
+        <Button
+          variant={variant}
+          color={color}
+          onClick={onClick}
+          disabled={disabled || reason !== undefined}
+        >
+          {label}
+        </Button>
+      </span>
+    </Tooltip>
+  );
+}
+
+function OrderCard({
+  order,
+  activation,
+  activationReason,
+  profile,
+  canWrite,
+  onCreate,
+  onCancel,
+}: {
+  order: Order | null;
+  activation: ActivationCode | undefined;
+  activationReason: string | undefined;
+  profile: Profile;
+  canWrite: boolean;
+  onCreate: () => void;
+  onCancel: () => void;
+}) {
+  const copy = useCopyToClipboard();
+
+  return (
+    <InfoCard title="Download Order">
+      <InfoRow label="Matching ID">{activation?.matching_id ?? "—"}</InfoRow>
+      <InfoRow label="Activation code">
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+          <span>{activation?.activation_code ?? "—"}</span>
+          <Tooltip title={activationReason ?? "Copy activation code"}>
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Copy activation code"
+                disabled={!activation}
+                onClick={() =>
+                  activation &&
+                  void copy(activation.activation_code, "Activation code")
+                }
+              >
+                <ContentCopyIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Box>
+      </InfoRow>
+      <InfoRow label="EID">{order ? (order.eid ?? "Any") : "—"}</InfoRow>
+      <InfoRow label="Confirmation code">
+        {order
+          ? order.confirmation_code_required
+            ? "Required"
+            : "Not required"
+          : "—"}
+      </InfoRow>
+      <InfoRow label="Download attempts">
+        {order?.download_attempts ?? "—"}
+      </InfoRow>
+      <InfoRow label="Created">
+        {order ? formatTimestamp(order.created_at) : "—"}
+      </InfoRow>
+      <Box sx={{ display: "flex", justifyContent: "center", my: 2 }}>
+        {activation ? (
+          <QRCode
+            value={activation.activation_code}
+            label={`QR code of the activation code ${activation.activation_code}`}
+            size={QR_SIZE}
+          />
+        ) : (
+          <Box
+            sx={{
+              width: QR_SIZE,
+              height: QR_SIZE,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              p: 2,
+              border: "1px dashed",
+              borderColor: "divider",
+              borderRadius: 1,
+            }}
+          >
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {activationReason ?? "—"}
+            </Typography>
+          </Box>
+        )}
+      </Box>
+      <Box sx={{ display: "flex", gap: 1 }}>
+        <ActionButton
+          label="Create Order"
+          reason={createOrderReason(canWrite, profile.state, order)}
+          onClick={onCreate}
+          variant="contained"
+          color="success"
+        />
+        <ActionButton
+          label="Cancel Order"
+          reason={cancelOrderReason(canWrite, profile.state, order)}
+          onClick={onCancel}
+          variant="outlined"
+          color="error"
+        />
+      </Box>
+    </InfoCard>
+  );
+}
+
+const CODE_ROWS: { key: keyof ProfileCodes; label: string }[] = [
+  { key: "pin1", label: "PIN1" },
+  { key: "puk1", label: "PUK1" },
+  { key: "pin2", label: "PIN2" },
+  { key: "puk2", label: "PUK2" },
+  { key: "adm1", label: "ADM1" },
+];
+
+function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
+  const [revealed, setRevealed] = useState(false);
+  const codes = useQuery({
+    queryKey: ["profiles", "codes", iccid],
+    queryFn: () => getProfileCodes(iccid),
+    enabled: canRead && revealed,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const shown = revealed ? codes.data : undefined;
+
+  return (
+    <InfoCard
+      title="Codes"
+      action={
+        <IconAction
+          size="small"
+          label={revealed ? "Hide codes" : "Reveal codes"}
+          reason={canRead ? undefined : NO_PROFILE_CODES}
+          onClick={() => setRevealed(!revealed)}
+        >
+          {revealed ? (
+            <VisibilityOffIcon fontSize="small" color="primary" />
+          ) : (
+            <VisibilityIcon
+              fontSize="small"
+              color={canRead ? "primary" : "disabled"}
+            />
+          )}
+        </IconAction>
+      }
+    >
+      <QueryAlert query={codes} subject="the profile codes" />
+      {CODE_ROWS.map(({ key, label }) => (
+        <InfoRow key={key} label={label}>
+          {shown?.[key] || "—"}
+        </InfoRow>
+      ))}
+    </InfoCard>
+  );
+}
+
+function OrderDialog({
+  iccid,
+  onClose,
+}: {
+  iccid: string;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { showSnackbar } = useSnackbar();
+  const [eid, setEid] = useState("");
+  const [code, setCode] = useState("");
+  const error = eidError(eid);
+
+  const create = useMutation({
+    mutationFn: () =>
+      createOrder(iccid, {
+        ...(eid ? { eid } : {}),
+        ...(code ? { confirmation_code: code } : {}),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      showSnackbar("Download order created successfully.", "success");
+      onClose();
+    },
+  });
+
+  return (
+    <EditDialog
+      title="Create Download Order"
+      valid={error === undefined}
+      pending={create.isPending}
+      error={create.error}
+      onSubmit={() => create.mutate()}
+      onClose={onClose}
+      submitLabel="Create"
+      pendingLabel="Creating…"
+      failure="Could not create"
+    >
+      <TextField
+        label="EID"
+        value={eid}
+        onChange={(e) => setEid(e.target.value.trim())}
+        error={error !== undefined}
+        helperText={error ?? " "}
+        slotProps={{ htmlInput: { inputMode: "numeric" } }}
+      />
+      <TextField
+        label="Confirmation code"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        autoComplete="off"
+      />
+    </EditDialog>
+  );
+}
+
+export default function EsimProfileDetail() {
+  const iccid = useParams<{ iccid: string }>().iccid ?? "";
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showSnackbar } = useSnackbar();
+  const [editing, setEditing] = useState<"order" | "cancel" | "delete" | null>(
+    null,
+  );
+  const [finalState, setFinalState] = useState<FinalState>("available");
+  const canWrite = auth.can("profile:write");
+  const canOrder = auth.can("profile:order");
+
+  const profile = useQuery({
+    queryKey: ["profiles", "profile", iccid],
+    queryFn: () => getProfile(iccid),
+  });
+
+  const order = useQuery({
+    queryKey: ["profiles", "order", iccid],
+    queryFn: () => getOrder(iccid),
+  });
+
+  const activationReason =
+    order.data === undefined
+      ? undefined
+      : activationCodeReason(canOrder, order.data);
+
+  const activation = useQuery({
+    queryKey: ["profiles", "activation", iccid],
+    queryFn: () => getActivationCode(iccid),
+    enabled: canOrder && !!order.data,
+  });
+
+  const remove = useMutation({
+    mutationFn: () => deleteProfile(iccid),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["profiles", "profile", iccid] });
+      void queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      showSnackbar("Profile deleted successfully.", "success");
+      navigate("/profiles", { replace: true });
+    },
+    onError: (error) => {
+      setEditing(null);
+      showSnackbar(`Failed to delete profile: ${errorMessage(error)}`, "error");
+    },
+  });
+
+  const cancel = useMutation({
+    mutationFn: () => cancelOrder(iccid, finalState),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      setEditing(null);
+      showSnackbar("Download order cancelled successfully.", "success");
+    },
+    onError: (error) => {
+      setEditing(null);
+      showSnackbar(
+        `Failed to cancel download order: ${errorMessage(error)}`,
+        "error",
+      );
+    },
+  });
+
+  return (
+    <Box component="section" aria-labelledby="profile-title">
+      <PageHeader
+        id="profile-title"
+        title={iccid}
+        parent={{ label: "Profiles", to: "/profiles" }}
+        action={
+          <ActionButton
+            label="Delete"
+            reason={deleteProfileReason(canWrite, profile.data?.state)}
+            disabled={!profile.data}
+            onClick={() => setEditing("delete")}
+            variant="outlined"
+            color="error"
+          />
+        }
+      />
+      <QueryAlert query={profile} subject="this profile" />
+      <QueryAlert query={order} subject="download order" />
+      {profile.data && order.data !== undefined ? (
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+            gap: 3,
+          }}
+        >
+          <ProfileCard p={profile.data} />
+          <OrderCard
+            order={order.data}
+            activation={order.data ? activation.data : undefined}
+            activationReason={activationReason}
+            profile={profile.data}
+            canWrite={canWrite}
+            onCreate={() => setEditing("order")}
+            onCancel={() => setEditing("cancel")}
+          />
+          <CodesCard iccid={iccid} canRead={auth.can("profile:codes")} />
+        </Box>
+      ) : (
+        !profile.isError &&
+        !order.isError && <Skeleton variant="rounded" height={240} />
+      )}
+      {editing === "order" && (
+        <OrderDialog iccid={iccid} onClose={() => setEditing(null)} />
+      )}
+      {editing === "cancel" && (
+        <ConfirmDialog
+          title="Cancel Download Order"
+          description="Cancel the download order?"
+          confirmLabel="Cancel Order"
+          pending={cancel.isPending}
+          onConfirm={() => cancel.mutate()}
+          onClose={() => setEditing(null)}
+        >
+          <TextField
+            select
+            label="Profile state after cancellation"
+            value={finalState}
+            onChange={(e) => setFinalState(e.target.value as FinalState)}
+            fullWidth
+            sx={{ mt: 2 }}
+          >
+            <MenuItem value="available">Available</MenuItem>
+            <MenuItem value="unavailable">Unavailable</MenuItem>
+          </TextField>
+        </ConfirmDialog>
+      )}
+      {editing === "delete" && (
+        <ConfirmDialog
+          title="Delete Profile"
+          description={`Delete ${iccid}?`}
+          confirmLabel="Delete"
+          pending={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </Box>
+  );
+}

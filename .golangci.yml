@@ -3,6 +3,7 @@ linters:
   enable:
     - asciicheck
     - bodyclose
+    - contextcheck
     - dogsled
     - godox
     - gomodguard_v2

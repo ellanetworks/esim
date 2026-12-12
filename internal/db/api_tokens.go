@@ -31,7 +31,7 @@ type NewAPIToken struct {
 }
 
 func (d *DB) CreateAPIToken(ctx context.Context, t NewAPIToken) (_ int64, err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "CreateAPIToken", poolWrite, &err)()
 
 	return write(ctx, d, "create API token", func(tx querier) (int64, error) { return createAPIToken(ctx, tx, t) })
 }
@@ -52,7 +52,7 @@ func createAPIToken(ctx context.Context, tx querier, t NewAPIToken) (int64, erro
 }
 
 func (d *DB) GetAPITokenByTokenID(ctx context.Context, tokenID string) (_ APIToken, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetAPITokenByTokenID", poolRead, &err)()
 
 	t, err := scanAPIToken(d.reader().QueryRowContext(ctx, `SELECT `+apiTokenColumns+` FROM api_tokens WHERE token_id = ?`,
 		tokenID))
@@ -68,7 +68,7 @@ func (d *DB) GetAPITokenByTokenID(ctx context.Context, tokenID string) (_ APITok
 }
 
 func (d *DB) ListAPITokens(ctx context.Context, userID int64, page, perPage int) (_ []APIToken, _ int, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "ListAPITokens", poolRead, &err)()
 
 	var total int
 	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM api_tokens WHERE user_id = ?`, userID).
@@ -96,7 +96,7 @@ func (d *DB) ListAPITokens(ctx context.Context, userID int64, page, perPage int)
 }
 
 func (d *DB) CountAPITokens(ctx context.Context, userID int64) (_ int, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "CountAPITokens", poolRead, &err)()
 
 	var n int
 	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM api_tokens WHERE user_id = ?`, userID).
@@ -108,7 +108,7 @@ func (d *DB) CountAPITokens(ctx context.Context, userID int64) (_ int, err error
 }
 
 func (d *DB) DeleteAPIToken(ctx context.Context, userID int64, tokenID string) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "DeleteAPIToken", poolWrite, &err)()
 
 	return d.exec(ctx, "delete API token", func(tx querier) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE token_id = ? AND user_id = ?`, tokenID, userID)
@@ -121,7 +121,7 @@ func (d *DB) DeleteAPIToken(ctx context.Context, userID int64, tokenID string) (
 }
 
 func (d *DB) TouchAPIToken(ctx context.Context, id int64, at time.Time) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "TouchAPIToken", poolWrite, &err)()
 
 	return d.exec(ctx, "touch API token", func(tx querier) error {
 		_, err := tx.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, at.UnixNano(), id)

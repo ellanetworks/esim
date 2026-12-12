@@ -87,7 +87,6 @@ export default function Users() {
         disableRowSelectionOnClick
         disableVirtualization
         autoHeight
-        localeText={{ noRowsLabel: "No users." }}
         sx={GRID_SX}
       />
       {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
