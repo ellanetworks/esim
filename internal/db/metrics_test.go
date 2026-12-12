@@ -9,10 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	dto "github.com/prometheus/client_model/go"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func TestMetricsCountFailuresOnly(t *testing.T) {
@@ -134,38 +131,4 @@ func startsObserved(fn *ast.FuncDecl) bool {
 	name, ok := call.Args[1].(*ast.BasicLit)
 
 	return ok && name.Value == strconv.Quote(fn.Name.Name)
-}
-
-func TestDurationExemplar(t *testing.T) {
-	d := openTestDB(t)
-	tp := sdktrace.NewTracerProvider()
-
-	ctx, span := tp.Tracer("test").Start(t.Context(), "parent")
-	defer span.End()
-
-	if _, err := d.CountUsers(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	var m dto.Metric
-	if err := d.metrics.duration.WithLabelValues(poolRead).(prometheus.Metric).Write(&m); err != nil {
-		t.Fatal(err)
-	}
-
-	exemplars := m.GetHistogram().GetExemplars()
-	for _, b := range m.GetHistogram().GetBucket() {
-		if e := b.GetExemplar(); e != nil {
-			exemplars = append(exemplars, e)
-		}
-	}
-
-	for _, e := range exemplars {
-		for _, l := range e.GetLabel() {
-			if l.GetName() == "trace_id" && l.GetValue() == span.SpanContext().TraceID().String() {
-				return
-			}
-		}
-	}
-
-	t.Fatal("no exemplar with the caller's trace ID")
 }

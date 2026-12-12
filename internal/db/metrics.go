@@ -58,12 +58,7 @@ func (d *DB) observe(ctx context.Context, operation, pool string, err *error) fu
 	return func() {
 		elapsed := time.Since(start).Seconds()
 
-		if sc := span.SpanContext(); sc.IsSampled() {
-			d.metrics.duration.WithLabelValues(pool).(prometheus.ExemplarObserver).ObserveWithExemplar(elapsed,
-				prometheus.Labels{"trace_id": sc.TraceID().String(), "span_id": sc.SpanID().String()})
-		} else {
-			d.metrics.duration.WithLabelValues(pool).Observe(elapsed)
-		}
+		d.metrics.duration.WithLabelValues(pool).Observe(elapsed)
 
 		if failed(*err) {
 			d.metrics.errors.WithLabelValues(pool).Inc()

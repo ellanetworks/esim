@@ -39,7 +39,7 @@ Ella eSIM is configured using a YAML file. Start Ella eSIM with the `--config` f
     - `tls` (object): The TLS credential, CERT.DP.TLS.
         - `cert` (string): The path to the PEM certificate chain, CERT.DP.TLS.
         - `key` (string): The path to the PEM private key.
-- `telemetry` (object, optional): The [traces](observability.md#traces).
+- `telemetry` (object, optional): The [traces](observability.md#3-traces).
     - `enabled` (boolean, optional): Export traces. Default `false`.
     - `otlp_endpoint` (string): The `host:port` of an OTLP/gRPC collector, over plain gRPC. Required when `enabled` is `true`.
 

@@ -347,25 +347,3 @@ func TestMetrics(t *testing.T) {
 		t.Error("metrics have certificate expiries without ES9+")
 	}
 }
-
-func TestMetricsOpenMetrics(t *testing.T) {
-	r := start(t, nil)
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+"/api/v1/metrics", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req.Header.Set("Accept", "application/openmetrics-text; version=1.0.0")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_ = resp.Body.Close()
-
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/openmetrics-text") {
-		t.Fatalf("Content-Type = %q", ct)
-	}
-}
