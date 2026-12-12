@@ -1,128 +1,163 @@
 ---
-description: RESTful API reference for the profile types of Ella eSIM, the templates of the profiles it generates.
+description: RESTful API reference for managing profile types.
 ---
 
 # Profile Types
 
-## Paths
+A profile type is the template of the profiles Ella eSIM generates.
 
-| Method | Path | Role | Description |
-| ------ | ---- | ---- | ----------- |
-| GET    | `/api/v1/profile-types` | Any | List profile types, in the order of their names. |
-| POST   | `/api/v1/profile-types` | Admin, Network Manager | Create a profile type. |
-| GET    | `/api/v1/profile-types/{name}` | Any | Get a profile type. |
-| PUT    | `/api/v1/profile-types/{name}` | Admin, Network Manager | Replace the settings of a profile type. |
-| DELETE | `/api/v1/profile-types/{name}` | Admin, Network Manager | Delete a profile type. |
+## List Profile Types
 
-List paths take the `page` (default `1`) and `per_page` (default `25`) query parameters, and return `items`, `page`, `per_page` and `total_count`.
+This path returns the list of profile types.
 
-## Profile Type
+| Method | Path                    |
+| ------ | ----------------------- |
+| GET    | `/api/v1/profile-types` |
 
-A profile type is the template of a generated profile, without subscriber secrets.
+### Query Parameters
 
-| Field                    | Type    | Description |
-| ------------------------ | ------- | ----------- |
-| `name`                   | string  | Name. Unique. Cannot change. |
-| `isim`                   | boolean | The profile has an ISIM application. |
-| `suci_protection_scheme` | string  | `none`, `null`, `profile_a` or `profile_b`. |
-| `spn`                    | string  | Service provider name. Empty for none. |
-| `smsc_address`           | string  | SMS service centre address, an E.164 number without `+`. |
-| `hplmnwact`              | array   | [PLMNs with access technologies](#plmn-with-access-technologies) of EF HPLMNwAcT. |
-| `oplmnwact`              | array   | [PLMNs with access technologies](#plmn-with-access-technologies) of EF OPLMNwAcT. |
-| `fplmn`                  | array   | [PLMNs](#plmn) of EF FPLMN. |
-| `usim_services`          | array   | EF UST service numbers to set on top of the [services the settings set](#usim-services): 2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127 or 128. |
-| `isim_services`          | array   | EF IST service numbers: 9, 11, 12, 13, 14 or 16. |
-| `pin`                    | object  | [PIN policy](#pin-policy). |
-| `profile_count`          | int     | Number of profiles of this type. Response only. |
-| `created_at`             | string  | Creation time. Response only. |
-| `updated_at`             | string  | Time of the last change. Response only. |
+| Name       | In    | Type | Default | Allowed | Description               |
+| ---------- | ----- | ---- | ------- | ------- | ------------------------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index.       |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
 
-### PLMN
+### Sample Response
 
-A PLMN is a public land mobile network.
-
-| Field | Type   | Description |
-| ----- | ------ | ----------- |
-| `mcc` | string | Mobile country code. |
-| `mnc` | string | Mobile network code. |
-
-### PLMN with Access Technologies
-
-A PLMN with access technologies is a PLMN entry of a PLMN selector file.
-
-| Field                 | Type   | Description |
-| --------------------- | ------ | ----------- |
-| `mcc`                 | string | Mobile country code. |
-| `mnc`                 | string | Mobile network code. |
-| `access_technologies` | array  | Any of `ngran` (5G) and `eutran` (LTE). |
-
-### PIN Policy
-
-A PIN policy is the initial state of the PINs and PUKs of a profile.
-
-| Field          | Type    | Description |
-| -------------- | ------- | ----------- |
-| `pin1_enabled` | boolean | PIN1 verification is on at installation. |
-| `pin_attempts` | int     | Attempts for PIN1 and PIN2. |
-| `puk_attempts` | int     | Attempts for PUK1 and PUK2. |
+```json
+{
+    "result": {
+        "items": [
+            {
+                "name": "ella-lte",
+                "isim": false,
+                "suci_protection_scheme": "none",
+                "spn": "Ella",
+                "smsc_address": "15550001000",
+                "hplmnwact": [],
+                "oplmnwact": [{ "mcc": "999", "mnc": "70", "access_technologies": ["ngran", "eutran"] }],
+                "fplmn": [{ "mcc": "999", "mnc": "99" }],
+                "usim_services": [],
+                "isim_services": [],
+                "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
+                "profile_count": 4,
+                "created_at": "2026-12-12T15:53:00.192Z",
+                "updated_at": "2026-12-12T15:53:00.192Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
 
 ## Create a Profile Type
 
-This path creates a profile type.
+This path creates a new profile type.
 
-### Request Body
+| Method | Path                    |
+| ------ | ----------------------- |
+| POST   | `/api/v1/profile-types` |
 
-The fields of the [profile type](#profile-type), without `profile_count`, `created_at` and `updated_at`.
+### Parameters
 
-| Field                    | Required |
-| ------------------------ | -------- |
-| `name`                   | Yes      |
-| `suci_protection_scheme` | Yes      |
-| `smsc_address`           | Yes      |
-| `pin`                    | Yes      |
-| Other fields             | No. A missing boolean is `false`, a missing list is empty, a missing string is empty. |
+- `name` (string): The name of the profile type.
+- `isim` (boolean, optional): Whether the profile has an ISIM application.
+- `suci_protection_scheme` (string): `none`, `null`, `profile_a` or `profile_b`.
+- `spn` (string, optional): The service provider name.
+- `smsc_address` (string): The SMS service centre address, an E.164 number without `+`.
+- `hplmnwact` (array, optional): The home PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
+- `oplmnwact` (array, optional): The operator controlled PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
+- `fplmn` (array, optional): The forbidden PLMNs, each with `mcc` and `mnc`.
+- `usim_services` (array, optional): Additional USIM service numbers.
+- `isim_services` (array, optional): ISIM service numbers.
+- `pin` (object): The PIN policy: `pin1_enabled` (boolean), `pin_attempts` (int) and `puk_attempts` (int).
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Profile type created successfully"
+    }
+}
+```
+
+## Get a Profile Type
+
+This path returns the details of a specific profile type.
+
+| Method | Path                           |
+| ------ | ------------------------------ |
+| GET    | `/api/v1/profile-types/{name}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "name": "ella-lte",
+        "isim": false,
+        "suci_protection_scheme": "none",
+        "spn": "Ella",
+        "smsc_address": "15550001000",
+        "hplmnwact": [],
+        "oplmnwact": [{ "mcc": "999", "mnc": "70", "access_technologies": ["ngran", "eutran"] }],
+        "fplmn": [{ "mcc": "999", "mnc": "99" }],
+        "usim_services": [],
+        "isim_services": [],
+        "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
+        "profile_count": 4,
+        "created_at": "2026-12-12T15:53:00.192Z",
+        "updated_at": "2026-12-12T15:53:00.192Z"
+    }
+}
+```
 
 ## Update a Profile Type
 
-This path replaces every setting of a profile type.
+This path updates an existing profile type.
 
-### Request Body
+| Method | Path                           |
+| ------ | ------------------------------ |
+| PUT    | `/api/v1/profile-types/{name}` |
 
-The fields of [create a profile type](#create-a-profile-type), without `name`.
+### Parameters
 
-## Generated Profile
+The parameters of [Create a Profile Type](#create-a-profile-type), without `name`.
 
-A generated profile has this content, by setting of its profile type.
+### Sample Response
 
-| Setting                          | Profile content |
-| -------------------------------- | --------------- |
-| Always                           | Profile header, MF, PUK codes, PIN codes, USIM, EF HPLMNwAcT, EF SMSP, Milenage AKA parameters, DF 5GS with EF 5GS3GPPLOCI, EF 5GSN3GPPLOCI, EF 5GS3GPPNSC, EF 5GSN3GPPNSC and EF UAC_AIC, MNO security domain, end. |
-| `isim`                           | ISIM, with its own Milenage AKA parameters: the key, OPc and initial SQN array of the USIM. |
-| `suci_protection_scheme` not `none` | EF SUCI_Calc_Info and EF Routing_Indicator in DF 5GS. |
-| `hplmnwact` not empty            | EF HPLMNwAcT with the list. |
-| `hplmnwact` empty                | EF HPLMNwAcT with the IMSI's PLMN, E-UTRAN and NG-RAN. |
-| `oplmnwact` not empty            | EF OPLMNwAcT with the list. |
-| `fplmn` not empty                | EF FPLMN with the list. |
-| `spn` not empty                  | EF SPN with the name. |
-| `smsc_address`                   | EF SMSP with the address as TS-Service Centre Address, international E.164. |
-| Subscriber MSISDN                | EF MSISDN with the MSISDN, international E.164. |
+```json
+{
+    "result": {
+        "message": "Profile type updated successfully"
+    }
+}
+```
 
-A generated profile carries no OTA keys.
+## Delete a Profile Type
 
-### USIM Services
+This path deletes a profile type.
 
-The settings set these EF UST services.
+| Method | Path                           |
+| ------ | ------------------------------ |
+| DELETE | `/api/v1/profile-types/{name}` |
 
-| Service | Name | Set when |
-| ------- | ---- | -------- |
-| 12  | Short Message Service Parameters | Always. |
-| 19  | Service Provider Name | `spn` is not empty. |
-| 21  | MSISDN | The subscriber has an MSISDN. |
-| 33  | Packet Switched Domain | Always. |
-| 34  | Enabled Services Table | `usim_services` has 2. |
-| 42  | Operator controlled PLMN selector with Access Technology | `oplmnwact` is not empty. |
-| 43  | HPLMN selector with Access Technology | Always. |
-| 85  | EPS Mobility Management Information | Always. |
-| 122 | 5GS Mobility Management Information | Always. |
-| 124 | Subscription identifier privacy support | `suci_protection_scheme` is not `none`. |
-| 126 | UAC Access Identities support | Always. |
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Profile type deleted successfully"
+    }
+}
+```

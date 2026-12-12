@@ -1,148 +1,280 @@
 ---
-description: RESTful API reference for the profiles of Ella eSIM and their download orders.
+description: RESTful API reference for managing profiles and their download orders.
 ---
 
 # Profiles
 
-## Paths
+A profile is the subscription of one subscriber, generated from a [profile type](profile_types.md). A download order lets one eUICC download a profile.
 
-| Method | Path | Role | Description |
-| ------ | ---- | ---- | ----------- |
-| GET    | `/api/v1/profiles` | Any | List profiles, in the order of their ICCIDs. |
-| POST   | `/api/v1/profiles` | Admin, Network Manager | Create a profile. |
-| GET    | `/api/v1/profiles/{iccid}` | Any | Get a profile. |
-| DELETE | `/api/v1/profiles/{iccid}` | Admin, Network Manager | Delete a profile. |
-| GET    | `/api/v1/profiles/{iccid}/codes` | Admin | Get the [codes](#profile-codes) of a profile. |
-| GET    | `/api/v1/profiles/{iccid}/order` | Any | Get the download order of a profile. |
-| GET    | `/api/v1/profiles/{iccid}/order/activation-code` | Admin, Network Manager | Get the [activation code](#activation-code) of the download order of a profile. |
-| POST   | `/api/v1/profiles/{iccid}/order` | Admin, Network Manager | Create the download order of a profile. |
-| DELETE | `/api/v1/profiles/{iccid}/order` | Admin, Network Manager | Cancel the download order of a profile. |
+## List Profiles
 
-List paths take the `page` (default `1`) and `per_page` (default `25`) query parameters, and return `items`, `page`, `per_page` and `total_count`.
+This path returns the list of profiles.
 
-`GET /api/v1/profiles` also takes the `profile_type` and `state` query parameters: only the profiles of this profile type, or in this [state](#profile-state).
+| Method | Path               |
+| ------ | ------------------ |
+| GET    | `/api/v1/profiles` |
 
-## Profile
+### Query Parameters
 
-A profile is the subscription of one subscriber, generated from a [profile type](profile_types.md).
+| Name           | In    | Type   | Default | Allowed                      | Description                         |
+| -------------- | ----- | ------ | ------- | ---------------------------- | ----------------------------------- |
+| `page`         | query | int    | `1`     | `>= 1`                       | 1-based page index.                 |
+| `per_page`     | query | int    | `25`    | `1…100`                      | Number of items per page.           |
+| `profile_type` | query | string |         |                              | Only the profiles of this type.     |
+| `state`        | query | string |         | [A profile state](#profile-states) | Only the profiles in this state. |
 
-| Field          | Type   | Description |
-| -------------- | ------ | ----------- |
-| `iccid`        | string | ICCID. |
-| `imsi`         | string | IMSI. |
-| `mnc_length`   | int    | Number of digits of the MNC in the IMSI. |
-| `profile_type` | string | Name of the profile type. |
-| `msisdn`       | string | MSISDN. |
-| `ims_domain`   | string | IMS home network domain name. |
-| `suci`         | object | [SUCI parameters](#suci-parameters). |
-| `state`        | string | [State](#profile-state). Response only. |
-| `created_at`   | string | Creation time. Response only. |
-| `updated_at`   | string | Time of the last change. Response only. |
+### Sample Response
 
-### SUCI Parameters
-
-SUCI parameters are the home network public key and routing indicator of a profile.
-
-| Field               | Type   | Description |
-| ------------------- | ------ | ----------- |
-| `key_id`            | int    | Home network public key identifier. |
-| `public_key`        | string | Home network public key, in hexadecimal. |
-| `routing_indicator` | string | Routing indicator. |
-
-### Profile State
-
-A profile state is the download state of a profile, as in SGP.22.
-
-| State         | Description |
-| ------------- | ----------- |
-| `available`   | No download order. |
-| `allocated`   | A download order is reserved for the profile. |
-| `linked`      | A download order is reserved for the profile and bound to an EID. |
-| `confirmed`   | A download order is reserved for the profile and has a confirmation code. |
-| `released`    | A download order is ready for download. |
-| `downloaded`  | A bound profile package was delivered. |
-| `installed`   | The eUICC reported a successful installation. |
-| `error`       | The download failed and the order is terminated. |
-| `unavailable` | The profile cannot be ordered again. |
+```json
+{
+    "result": {
+        "items": [
+            {
+                "iccid": "89001012345678900009",
+                "imsi": "001010000000000",
+                "mnc_length": 2,
+                "profile_type": "ella-5g-ims",
+                "msisdn": "15550100000",
+                "ims_domain": "ims.example.com",
+                "suci": { "key_id": 1, "public_key": "5a5a…5a", "routing_indicator": "0" },
+                "state": "available",
+                "created_at": "2026-12-12T15:53:00.194Z",
+                "updated_at": "2026-12-12T15:53:00.194Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
 
 ## Create a Profile
 
-This path builds and stores the profile package of a subscriber.
+This path creates a new profile.
 
-### Request Body
+| Method | Path               |
+| ------ | ------------------ |
+| POST   | `/api/v1/profiles` |
 
-The fields of the [profile](#profile), without `state`, `created_at` and `updated_at`, plus these.
+### Parameters
 
-| Field   | Type   | Description |
-| ------- | ------ | ----------- |
-| `ki`    | string | Subscriber key, 32 hexadecimal digits. |
-| `opc`   | string | Operator variant key OPc, 32 hexadecimal digits. |
-| `last_used_sqn` | int | Highest SQN already used for the subscriber, in decimal. Ella Core shows it in hexadecimal. Default `0`. |
-| `pin1`  | string | PIN1. Default `0000`. |
-| `puk1`  | string | PUK1. Default: generated. |
-| `pin2`  | string | PIN2. Default: generated. |
-| `puk2`  | string | PUK2. Default: generated. |
-| `adm1`  | string | ADM1. Default: generated. |
+- `iccid` (string): The ICCID.
+- `imsi` (string): The IMSI.
+- `mnc_length` (int): The number of digits of the MNC in the IMSI.
+- `profile_type` (string): The name of the profile type.
+- `ki` (string): The subscriber key, 32 hexadecimal digits.
+- `opc` (string): The operator variant key OPc, 32 hexadecimal digits.
+- `last_used_sqn` (int, optional): The highest SQN already used for the subscriber. Defaults to `0`.
+- `msisdn` (string, optional): The MSISDN. Required when the profile type has an ISIM.
+- `ims_domain` (string, optional): The IMS home network domain name.
+- `suci` (object, optional): The home network public key: `key_id` (int), `public_key` (string, hexadecimal) and `routing_indicator` (string).
+- `pin1` (string, optional): PIN1. Defaults to `0000`.
+- `puk1`, `pin2`, `puk2`, `adm1` (string, optional): Generated when absent.
 
-| Field                                                           | Required |
-| --------------------------------------------------------------- | -------- |
-| `iccid`, `imsi`, `mnc_length`, `profile_type`, `ki`, `opc`      | Yes      |
-| `msisdn`                                                        | When the profile type has `isim` |
-| Other fields                                                    | No       |
+### Sample Response
 
-Responses never return `ki` or `opc`.
+```json
+{
+    "result": {
+        "message": "Profile created successfully"
+    }
+}
+```
 
-## Profile Codes
+## Get a Profile
 
-Profile codes are the PIN, PUK and ADM codes of a profile.
+This path returns the details of a specific profile.
 
-| Field  | Type   | Description |
-| ------ | ------ | ----------- |
-| `pin1` | string | PIN1. |
-| `puk1` | string | PUK1. |
-| `pin2` | string | PIN2. |
-| `puk2` | string | PUK2. |
-| `adm1` | string | ADM1. |
+| Method | Path                       |
+| ------ | -------------------------- |
+| GET    | `/api/v1/profiles/{iccid}` |
 
-## Download Order
+### Parameters
 
-A download order lets one eUICC download a profile.
+None
 
-| Field                        | Type    | Description |
-| ---------------------------- | ------- | ----------- |
-| `iccid`                      | string  | ICCID of the profile. |
-| `eid`                        | string  | EID of the only eUICC that may download the profile. |
-| `confirmation_code_required` | boolean | The download needs the confirmation code. |
-| `state`                      | string  | [State](#profile-state) of the profile. |
-| `download_attempts`          | int     | Download attempts since the order was created. |
-| `created_at`                 | string  | Creation time. |
+### Sample Response
 
-### Activation Code
+```json
+{
+    "result": {
+        "iccid": "89001012345678900009",
+        "imsi": "001010000000000",
+        "mnc_length": 2,
+        "profile_type": "ella-5g-ims",
+        "msisdn": "15550100000",
+        "ims_domain": "ims.example.com",
+        "suci": { "key_id": 1, "public_key": "5a5a…5a", "routing_indicator": "0" },
+        "state": "available",
+        "created_at": "2026-12-12T15:53:00.194Z",
+        "updated_at": "2026-12-12T15:53:00.194Z"
+    }
+}
+```
 
-An activation code is the code an end user gives the LPA to download the profile of a download order.
+## Delete a Profile
 
-| Field             | Type   | Description |
-| ----------------- | ------ | ----------- |
-| `matching_id`     | string | MatchingID. |
-| `activation_code` | string | Activation code, `LPA:1$<SM-DP+ address>$<MatchingID>`, with `$$1` when a confirmation code is required. |
+This path deletes a profile.
+
+| Method | Path                       |
+| ------ | -------------------------- |
+| DELETE | `/api/v1/profiles/{iccid}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Profile deleted successfully"
+    }
+}
+```
+
+## Get a Profile's Codes
+
+This path returns the PIN, PUK and ADM codes of a profile.
+
+| Method | Path                             |
+| ------ | -------------------------------- |
+| GET    | `/api/v1/profiles/{iccid}/codes` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "pin1": "0000",
+        "puk1": "71705893",
+        "pin2": "4525",
+        "puk2": "14420475",
+        "adm1": "03039924"
+    }
+}
+```
 
 ## Create a Download Order
 
-This path releases a profile for download, and returns the download order with its activation code.
+This path releases a profile for download.
 
-### Request Body
+| Method | Path                             |
+| ------ | -------------------------------- |
+| POST   | `/api/v1/profiles/{iccid}/order` |
 
-| Field               | Type   | Required | Description |
-| ------------------- | ------ | -------- | ----------- |
-| `eid`               | string | No       | EID of the only eUICC that may download the profile. |
-| `confirmation_code` | string | No       | Confirmation code the end user enters to download the profile. |
+### Parameters
+
+- `eid` (string, optional): The EID of the only eUICC that may download the profile.
+- `confirmation_code` (string, optional): The code the end user enters to download the profile.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "iccid": "89001012345678900025",
+        "eid": "89049032123451234512345678901235",
+        "confirmation_code_required": false,
+        "state": "released",
+        "download_attempts": 0,
+        "created_at": "2026-12-12T15:53:00.204Z",
+        "matching_id": "34VG9-BE77X-PMKOG-6GAHY",
+        "activation_code": "LPA:1$smdp.example.com$34VG9-BE77X-PMKOG-6GAHY"
+    }
+}
+```
+
+## Get a Download Order
+
+This path returns the download order of a profile.
+
+| Method | Path                             |
+| ------ | -------------------------------- |
+| GET    | `/api/v1/profiles/{iccid}/order` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "iccid": "89001012345678900025",
+        "eid": "89049032123451234512345678901235",
+        "confirmation_code_required": false,
+        "state": "downloaded",
+        "download_attempts": 1,
+        "created_at": "2026-12-12T15:53:00.204Z"
+    }
+}
+```
+
+## Get an Activation Code
+
+This path returns the activation code of the download order of a profile.
+
+| Method | Path                                             |
+| ------ | ------------------------------------------------ |
+| GET    | `/api/v1/profiles/{iccid}/order/activation-code` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "matching_id": "34VG9-BE77X-PMKOG-6GAHY",
+        "activation_code": "LPA:1$smdp.example.com$34VG9-BE77X-PMKOG-6GAHY"
+    }
+}
+```
 
 ## Cancel a Download Order
 
 This path cancels the download order of a profile.
 
+| Method | Path                             |
+| ------ | -------------------------------- |
+| DELETE | `/api/v1/profiles/{iccid}/order` |
+
 ### Query Parameters
 
-| Parameter     | Description |
+| Name          | In    | Type   | Default     | Allowed                      | Description                              |
+| ------------- | ----- | ------ | ----------- | ---------------------------- | ---------------------------------------- |
+| `final_state` | query | string | `available` | `available`, `unavailable`   | The state of the profile after cancelling. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Download order cancelled successfully"
+    }
+}
+```
+
+## Profile States
+
+| State         | Description |
 | ------------- | ----------- |
-| `final_state` | State of the profile after the cancellation: `available` or `unavailable`. Default `available`. |
+| `available`   | No download order. |
+| `allocated`   | Reserved for a download order. |
+| `linked`      | Reserved and bound to an EID. |
+| `confirmed`   | Reserved with a confirmation code. |
+| `released`    | Ready for download. |
+| `downloaded`  | Delivered to the eUICC. |
+| `installed`   | Installed on the eUICC. |
+| `error`       | The download failed. |
+| `unavailable` | Cannot be ordered again. |

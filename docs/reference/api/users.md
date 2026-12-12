@@ -1,92 +1,394 @@
 ---
-description: RESTful API reference for managing the users and API tokens of Ella eSIM.
+description: RESTful API reference for managing users and API tokens.
 ---
 
 # Users
 
-## Paths
+A user is a person who logs in to Ella eSIM, with a [role](index.md#roles). An API token is a long-lived token of a user, for scripts and tools.
 
-| Method | Path | Role | Description |
-| ------ | ---- | ---- | ----------- |
-| GET    | `/api/v1/users/me` | Any | Get my user. |
-| PUT    | `/api/v1/users/me/password` | Any | Change my password. |
-| GET    | `/api/v1/users/me/api-tokens` | Any | List my API tokens. |
-| POST   | `/api/v1/users/me/api-tokens` | Any | Create an API token. |
-| DELETE | `/api/v1/users/me/api-tokens/{id}` | Any | Delete an API token. |
-| GET    | `/api/v1/users` | Admin | List users. |
-| POST   | `/api/v1/users` | Admin | Create a user. |
-| GET    | `/api/v1/users/{email}` | Admin | Get a user. |
-| PUT    | `/api/v1/users/{email}` | Admin | Change the role of a user. |
-| DELETE | `/api/v1/users/{email}` | Admin | Delete a user. |
-| PUT    | `/api/v1/users/{email}/password` | Admin | Set the password of a user. |
-| DELETE | `/api/v1/users/{email}/password` | Admin | Remove the password of a user. |
-| GET    | `/api/v1/users/{email}/api-tokens` | Admin | List the API tokens of a user. |
-| POST   | `/api/v1/users/{email}/api-tokens` | Admin | Create an API token for a user. |
-| DELETE | `/api/v1/users/{email}/api-tokens/{id}` | Admin | Delete an API token of a user. |
+## Get My User
 
-List paths take the `page` (default `1`) and `per_page` (default `25`) query parameters, and return `items`, `page`, `per_page` and `total_count`.
+This path returns the calling user.
 
-## User
+| Method | Path               |
+| ------ | ------------------ |
+| GET    | `/api/v1/users/me` |
 
-A user is a person who logs in to Ella eSIM, with a role.
+### Parameters
 
-| Field          | Type    | Description |
-| -------------- | ------- | ----------- |
-| `email`        | string  | Email address. |
-| `role_id`      | int     | `1` Admin, `2` Read Only, `3` Network Manager. See [Roles](index.md#roles). |
-| `role_pinned`  | boolean | The role is not updated from identity provider groups. |
-| `password_set` | boolean | The user can log in with a password. |
-| `oidc_linked`  | boolean | The user is linked to an account at the identity provider. |
+None
 
-## Create a User
+### Sample Response
 
-This path creates a user.
-
-### Request Body
-
-| Field         | Type    | Required | Description |
-| ------------- | ------- | -------- | ----------- |
-| `email`       | string  | Yes      | Email address. |
-| `password`    | string  | No       | Password. Without it, the user has no password. |
-| `role_id`     | int     | Yes      | Role. |
-| `role_pinned` | boolean | No       | Default `false`. |
+```json
+{
+    "result": {
+        "email": "admin@ellanetworks.com",
+        "role_id": 1,
+        "role_pinned": false,
+        "password_set": true,
+        "oidc_linked": false
+    }
+}
+```
 
 ## Change My Password
 
 This path changes the password of the calling user.
 
-### Request Body
+| Method | Path                        |
+| ------ | --------------------------- |
+| PUT    | `/api/v1/users/me/password` |
 
-| Field              | Type   | Required | Description |
-| ------------------ | ------ | -------- | ----------- |
-| `current_password` | string | Yes      | Current password. |
-| `password`         | string | Yes      | New password. |
+### Parameters
+
+- `current_password` (string): The current password.
+- `password` (string): The new password.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Password updated successfully"
+    }
+}
+```
+
+## List My API Tokens
+
+This path returns the API tokens of the calling user.
+
+| Method | Path                          |
+| ------ | ----------------------------- |
+| GET    | `/api/v1/users/me/api-tokens` |
+
+### Query Parameters
+
+| Name       | In    | Type | Default | Allowed | Description               |
+| ---------- | ----- | ---- | ------- | ------- | ------------------------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index.       |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "id": "a1b2c3d4e5f6",
+                "name": "monitoring",
+                "created_at": "2026-12-12T15:53:00.192Z",
+                "expires_at": "2027-12-12T00:00:00Z",
+                "last_used_at": "2026-12-12T16:00:00Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
 
 ## Create an API Token
 
-This path creates an API token and returns its secret.
+This path creates an API token for the calling user. The token is returned once.
 
-### Request Body
+| Method | Path                          |
+| ------ | ----------------------------- |
+| POST   | `/api/v1/users/me/api-tokens` |
 
-| Field        | Type   | Required | Description |
-| ------------ | ------ | -------- | ----------- |
-| `name`       | string | Yes      | Name. |
-| `expires_at` | string | No       | RFC 3339 time. Without it, the token does not expire. |
+### Parameters
 
-### Response Fields
+- `name` (string): The name of the API token.
+- `expires_at` (string, optional): The expiry time, in RFC 3339. The token does not expire when absent.
 
-| Field   | Type   | Description |
-| ------- | ------ | ----------- |
-| `token` | string | `ellaesim_`, the token ID, `_`, and the secret. Returned once. |
+### Sample Response
 
-## API Token
+```json
+{
+    "result": {
+        "token": "ellaesim_a1b2c3d4e5f6_s3cr3t"
+    }
+}
+```
 
-An API token is a long-lived token of a user, for scripts and tools.
+## Delete an API Token
 
-| Field          | Type   | Description |
-| -------------- | ------ | ----------- |
-| `id`           | string | Token ID. |
-| `name`         | string | Name. |
-| `created_at`   | string | Creation time. |
-| `expires_at`   | string | Expiry time. Absent for a token that does not expire. |
-| `last_used_at` | string | Last use, updated at most once a minute. Absent for a token never used. |
+This path deletes an API token of the calling user.
+
+| Method | Path                               |
+| ------ | ---------------------------------- |
+| DELETE | `/api/v1/users/me/api-tokens/{id}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "API token deleted successfully"
+    }
+}
+```
+
+## List Users
+
+This path returns the list of users.
+
+| Method | Path            |
+| ------ | --------------- |
+| GET    | `/api/v1/users` |
+
+### Query Parameters
+
+| Name       | In    | Type | Default | Allowed | Description               |
+| ---------- | ----- | ---- | ------- | ------- | ------------------------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index.       |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "email": "admin@ellanetworks.com",
+                "role_id": 1,
+                "role_pinned": false,
+                "password_set": true,
+                "oidc_linked": false
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
+
+## Create a User
+
+This path creates a new user.
+
+| Method | Path            |
+| ------ | --------------- |
+| POST   | `/api/v1/users` |
+
+### Parameters
+
+- `email` (string): The email address.
+- `password` (string, optional): The password. The user has no password when absent.
+- `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager.
+- `role_pinned` (boolean, optional): Whether the role is kept when identity provider groups change. Defaults to `false`.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "User created successfully"
+    }
+}
+```
+
+## Get a User
+
+This path returns the details of a specific user.
+
+| Method | Path                    |
+| ------ | ----------------------- |
+| GET    | `/api/v1/users/{email}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "email": "admin@ellanetworks.com",
+        "role_id": 1,
+        "role_pinned": false,
+        "password_set": true,
+        "oidc_linked": false
+    }
+}
+```
+
+## Update a User
+
+This path updates the role of a user.
+
+| Method | Path                    |
+| ------ | ----------------------- |
+| PUT    | `/api/v1/users/{email}` |
+
+### Parameters
+
+- `role_id` (int): The role.
+- `role_pinned` (boolean, optional): Whether the role is kept when identity provider groups change.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "User updated successfully"
+    }
+}
+```
+
+## Delete a User
+
+This path deletes a user.
+
+| Method | Path                    |
+| ------ | ----------------------- |
+| DELETE | `/api/v1/users/{email}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "User deleted successfully"
+    }
+}
+```
+
+## Set a User's Password
+
+This path sets the password of a user.
+
+| Method | Path                             |
+| ------ | -------------------------------- |
+| PUT    | `/api/v1/users/{email}/password` |
+
+### Parameters
+
+- `password` (string): The new password.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Password updated successfully"
+    }
+}
+```
+
+## Remove a User's Password
+
+This path removes the password of a user.
+
+| Method | Path                             |
+| ------ | -------------------------------- |
+| DELETE | `/api/v1/users/{email}/password` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Password removed successfully"
+    }
+}
+```
+
+## List a User's API Tokens
+
+This path returns the API tokens of a user.
+
+| Method | Path                               |
+| ------ | ---------------------------------- |
+| GET    | `/api/v1/users/{email}/api-tokens` |
+
+### Query Parameters
+
+| Name       | In    | Type | Default | Allowed | Description               |
+| ---------- | ----- | ---- | ------- | ------- | ------------------------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index.       |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "id": "a1b2c3d4e5f6",
+                "name": "monitoring",
+                "created_at": "2026-12-12T15:53:00.192Z",
+                "expires_at": "2027-12-12T00:00:00Z",
+                "last_used_at": "2026-12-12T16:00:00Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
+
+## Create an API Token for a User
+
+This path creates an API token for a user. The token is returned once.
+
+| Method | Path                               |
+| ------ | ---------------------------------- |
+| POST   | `/api/v1/users/{email}/api-tokens` |
+
+### Parameters
+
+- `name` (string): The name of the API token.
+- `expires_at` (string, optional): The expiry time, in RFC 3339. The token does not expire when absent.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "token": "ellaesim_a1b2c3d4e5f6_s3cr3t"
+    }
+}
+```
+
+## Delete a User's API Token
+
+This path deletes an API token of a user.
+
+| Method | Path                                    |
+| ------ | --------------------------------------- |
+| DELETE | `/api/v1/users/{email}/api-tokens/{id}` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "API token deleted successfully"
+    }
+}
+```
