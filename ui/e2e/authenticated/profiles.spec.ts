@@ -1,0 +1,162 @@
+import { expect, test } from "@playwright/test";
+import {
+  adminToken,
+  deleteProfileIfPresent,
+  ensureProfileType,
+  iccidWithCheckDigit,
+  json,
+  PROFILE_KI,
+  PROFILE_OPC,
+  profilePath,
+  send,
+  SUCI_PUBLIC_KEY,
+} from "../api";
+
+const PROFILE_TYPE = "e2e-profiles-type";
+const ICCID = iccidWithCheckDigit("8900010000000000001");
+const IMSI = "001010000000001";
+const EID = "89049032123451234512345678901235";
+const ADM1 = "11111111";
+const ES9_PORT = process.env.ELLA_E2E_ES9_PORT ?? "5043";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeEach(async ({ request }) => {
+  const token = await adminToken(request);
+  await ensureProfileType(request, token, PROFILE_TYPE);
+  await deleteProfileIfPresent(request, token, ICCID);
+});
+
+test("an admin creates a profile, orders its download, cancels it, and deletes it", async ({
+  page,
+  request,
+}) => {
+  const token = await adminToken(request);
+
+  await page.goto("/profiles");
+  await page.getByRole("button", { name: "Create" }).click();
+  let dialog = page.getByRole("dialog", { name: "Create Profile" });
+  await dialog.getByRole("textbox", { name: /^ICCID/ }).fill(ICCID);
+  await dialog.getByRole("textbox", { name: /^IMSI/ }).fill(IMSI);
+  await dialog.getByRole("combobox", { name: /^Profile type/ }).click();
+  await page.getByRole("option", { name: PROFILE_TYPE }).click();
+  await dialog.getByRole("textbox", { name: /^Ki/ }).fill(PROFILE_KI);
+  await dialog.getByRole("textbox", { name: /^OPc/ }).fill(PROFILE_OPC);
+  await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+  await dialog.getByRole("textbox", { name: /^MSISDN/ }).fill("15550000001");
+  await dialog.getByLabel("SUCI home network public key").fill(SUCI_PUBLIC_KEY);
+  await dialog.getByLabel("SUCI key identifier").fill("1");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByText("Profile created successfully.")).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  expect(
+    await json(request, "get", profilePath(ICCID), { token }),
+  ).toMatchObject({ iccid: ICCID, imsi: IMSI, state: "available" });
+
+  await page.goto(`/profiles?profile_type=${PROFILE_TYPE}`);
+  await expect(page.getByRole("combobox", { name: "Profile type" })).toHaveText(
+    PROFILE_TYPE,
+  );
+  await expect(
+    page.getByRole("link", { name: PROFILE_TYPE }).first(),
+  ).toHaveAttribute("href", `/profile-types/${PROFILE_TYPE}`);
+  await page.getByRole("link", { name: ICCID }).click();
+  await expect(page).toHaveURL(new RegExp(`/profiles/${ICCID}$`));
+  await expect(
+    page.getByText("The profile has no download order."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Reveal codes" }).click();
+  await expect(
+    page
+      .getByText("PIN1", { exact: true })
+      .locator("xpath=following-sibling::*[1]"),
+  ).toHaveText("0000");
+  await expect(
+    page
+      .getByText("ADM1", { exact: true })
+      .locator("xpath=following-sibling::*[1]"),
+  ).toHaveText(/^[0-9]{8}$/);
+
+  await page.getByRole("button", { name: "Create Order" }).click();
+  dialog = page.getByRole("dialog", { name: "Create Download Order" });
+  await dialog.getByLabel("EID").fill(EID);
+  await dialog.getByLabel(/^Confirmation code/).fill("1234");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(
+    page.getByText("Download order created successfully."),
+  ).toBeVisible();
+
+  const order = await json<{ matching_id: string; activation_code: string }>(
+    request,
+    "get",
+    `${profilePath(ICCID)}/order/activation-code`,
+    { token },
+  );
+  expect(
+    await json(request, "get", `${profilePath(ICCID)}/order`, { token }),
+  ).not.toHaveProperty("activation_code");
+  expect(order.activation_code).toBe(
+    `LPA:1$smdp.e2e.example:${ES9_PORT}$${order.matching_id}$$1`,
+  );
+  await expect(page.getByText(order.activation_code)).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: /^QR code of the activation code/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Released")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await expect(
+    page.getByLabel("The profile has a pending download order."),
+  ).toBeAttached();
+
+  await page.getByRole("button", { name: "Cancel Order" }).click();
+  dialog = page.getByRole("dialog", { name: "Cancel Download Order" });
+  await dialog.getByRole("button", { name: "Cancel Order" }).click();
+  await expect(
+    page.getByText("Download order cancelled successfully."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("The profile has no download order."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete" }).click();
+  dialog = page.getByRole("dialog", { name: "Delete Profile" });
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Profile deleted successfully.")).toBeVisible();
+  await expect(page).toHaveURL(/\/profiles$/);
+
+  expect(
+    (await send(request, "get", profilePath(ICCID), { token })).status(),
+  ).toBe(404);
+});
+
+test("the API never returns the subscriber secrets", async ({ request }) => {
+  const token = await adminToken(request);
+  const created = await send(request, "post", "/api/v1/profiles", {
+    token,
+    data: {
+      iccid: ICCID,
+      imsi: IMSI,
+      mnc_length: 2,
+      profile_type: PROFILE_TYPE,
+      ki: PROFILE_KI,
+      opc: PROFILE_OPC,
+      msisdn: "15550000001",
+      suci: { key_id: 1, public_key: SUCI_PUBLIC_KEY },
+      adm1: ADM1,
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  const body = await (
+    await send(request, "get", profilePath(ICCID), { token })
+  ).text();
+  for (const secret of [PROFILE_KI, PROFILE_OPC, ADM1]) {
+    expect(body).not.toContain(secret);
+  }
+
+  expect(
+    await json(request, "get", `${profilePath(ICCID)}/codes`, { token }),
+  ).toMatchObject({ pin1: "0000", adm1: ADM1 });
+});

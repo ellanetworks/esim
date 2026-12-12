@@ -1,0 +1,579 @@
+package db
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ellanetworks/esim/internal/upp"
+	"github.com/mattn/go-sqlite3"
+)
+
+// SGP.22 v2.5 section 3.1.6
+type ProfileState string
+
+// SGP.22 v2.5 section 3.1.6
+const (
+	StateAvailable   ProfileState = "available"
+	StateAllocated   ProfileState = "allocated"
+	StateLinked      ProfileState = "linked"
+	StateConfirmed   ProfileState = "confirmed"
+	StateReleased    ProfileState = "released"
+	StateDownloaded  ProfileState = "downloaded"
+	StateInstalled   ProfileState = "installed"
+	StateError       ProfileState = "error"
+	StateUnavailable ProfileState = "unavailable"
+)
+
+var (
+	ErrProfileState    = errors.New("the profile state does not allow this operation")
+	ErrProfileTypeUsed = errors.New("the profile type is used by profiles")
+)
+
+type Profile struct {
+	ID               int64
+	ProfileType      string
+	ICCID            string
+	IMSI             string
+	MNCLength        int
+	MSISDN           string
+	IMSDomain        string
+	SUCI             *upp.SUCIParameters
+	LastUsedSQN      uint64
+	ISIM             bool
+	SPN              string
+	ProfileName      string
+	UPPSize          int
+	State            ProfileState
+	DownloadAttempts int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type ProfileCodes struct {
+	PIN1 string `json:"pin1"`
+	PUK1 string `json:"puk1"`
+	PIN2 string `json:"pin2"`
+	PUK2 string `json:"puk2"`
+	ADM1 string `json:"adm1"`
+}
+
+type NewProfile struct {
+	Profile
+	Ki    []byte
+	OPc   []byte
+	Codes ProfileCodes
+	UPP   []byte
+}
+
+const tableProfiles = "profiles"
+
+func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ int64, err error) {
+	defer d.observe(ctx, "CreateProfile", poolWrite, &err)()
+
+	codes, err := json.Marshal(p.Codes)
+	if err != nil {
+		return 0, err
+	}
+
+	defer clear(codes)
+
+	sealed := map[string][]byte{}
+
+	for column, plain := range map[string][]byte{"ki": p.Ki, "opc": p.OPc, "codes": codes, "upp": p.UPP} {
+		if sealed[column], err = d.seal(tableProfiles, column, p.ICCID, plain); err != nil {
+			return 0, err
+		}
+	}
+
+	var keyID sql.NullInt64
+
+	var (
+		publicKey []byte
+		ri        sql.NullString
+	)
+
+	if s := p.SUCI; s != nil {
+		keyID = sql.NullInt64{Int64: int64(s.KeyID), Valid: true}
+		publicKey = s.PublicKey
+		ri = sql.NullString{String: s.RoutingIndicator, Valid: true}
+	}
+
+	return write(ctx, d, "create profile", func(tx querier) (int64, error) {
+		var typeID int64
+
+		err := tx.QueryRowContext(ctx, `SELECT id FROM profile_types WHERE name = ?`, p.ProfileType).Scan(&typeID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+
+		if err != nil {
+			return 0, err
+		}
+
+		res, err := tx.ExecContext(ctx, `INSERT INTO profiles (profile_type_id, iccid, imsi, mnc_length, msisdn, ims_domain,
+			suci_key_id, suci_public_key, suci_routing_indicator, last_used_sqn, isim, spn, profile_name, ki, opc, codes, upp,
+			upp_size, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			typeID, p.ICCID, p.IMSI, p.MNCLength, nullableString(p.MSISDN), nullableString(p.IMSDomain), keyID, publicKey, ri,
+			int64(p.LastUsedSQN), p.ISIM, p.SPN, p.ProfileName, sealed["ki"], sealed["opc"], sealed["codes"], sealed["upp"], // #nosec G115
+			len(p.UPP), string(StateAvailable), now.UnixNano(), now.UnixNano())
+		if isConstraint(err, sqlite3.ErrConstraintUnique) {
+			return 0, ErrDuplicate
+		}
+
+		if err != nil {
+			return 0, err
+		}
+
+		return res.LastInsertId()
+	})
+}
+
+const profileColumns = `p.id, t.name, p.iccid, p.imsi, p.mnc_length, p.msisdn, p.ims_domain, p.suci_key_id, p.suci_public_key,
+	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, p.state, p.download_attempts,
+	p.created_at, p.updated_at`
+
+const profileFrom = ` FROM profiles p JOIN profile_types t ON t.id = p.profile_type_id`
+
+func scanProfile(s scanner) (Profile, error) {
+	var (
+		p                    Profile
+		msisdn, domain, ri   sql.NullString
+		keyID                sql.NullInt64
+		publicKey            []byte
+		sqn                  int64
+		state                string
+		createdAt, updatedAt int64
+	)
+
+	if err := s.Scan(&p.ID, &p.ProfileType, &p.ICCID, &p.IMSI, &p.MNCLength, &msisdn, &domain, &keyID, &publicKey, &ri, &sqn,
+		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &state, &p.DownloadAttempts, &createdAt, &updatedAt); err != nil {
+		return Profile{}, err
+	}
+
+	p.MSISDN, p.IMSDomain, p.State = msisdn.String, domain.String, ProfileState(state)
+	p.LastUsedSQN = uint64(sqn) // #nosec G115
+
+	if keyID.Valid {
+		p.SUCI = &upp.SUCIParameters{KeyID: byte(keyID.Int64), PublicKey: publicKey, RoutingIndicator: ri.String} // #nosec G115
+	}
+
+	p.CreatedAt = time.Unix(0, createdAt).UTC()
+	p.UpdatedAt = time.Unix(0, updatedAt).UTC()
+
+	return p, nil
+}
+
+func (d *DB) GetProfile(ctx context.Context, iccid string) (_ Profile, err error) {
+	defer d.observe(ctx, "GetProfile", poolRead, &err)()
+
+	p, err := scanProfile(d.reader().QueryRowContext(ctx, `SELECT `+profileColumns+profileFrom+` WHERE p.iccid = ?`, iccid))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Profile{}, ErrNotFound
+	}
+
+	if err != nil {
+		return Profile{}, fmt.Errorf("get profile: %w", err)
+	}
+
+	return p, nil
+}
+
+type ProfileFilter struct {
+	ProfileType string
+	State       ProfileState
+}
+
+var ProfileStates = []ProfileState{
+	StateAvailable, StateAllocated, StateLinked, StateConfirmed, StateReleased, StateDownloaded, StateInstalled, StateError,
+	StateUnavailable,
+}
+
+func (d *DB) ListProfiles(ctx context.Context, f ProfileFilter, page, perPage int) (_ []Profile, _ int, err error) {
+	defer d.observe(ctx, "ListProfiles", poolRead, &err)()
+
+	var (
+		conds []string
+		args  []any
+	)
+
+	if f.ProfileType != "" {
+		conds, args = append(conds, `t.name = ?`), append(args, f.ProfileType)
+	}
+
+	if f.State != "" {
+		conds, args = append(conds, `p.state = ?`), append(args, string(f.State))
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+
+	var total int
+	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*)`+profileFrom+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("list profiles: %w", err)
+	}
+
+	profiles := []Profile{}
+
+	if err := each(ctx, d.reader(), `SELECT `+profileColumns+profileFrom+where+` ORDER BY p.iccid LIMIT ? OFFSET ?`,
+		func(s scanner) error {
+			p, err := scanProfile(s)
+			if err != nil {
+				return err
+			}
+
+			profiles = append(profiles, p)
+
+			return nil
+		}, append(args, perPage, (page-1)*perPage)...); err != nil {
+		return nil, 0, fmt.Errorf("list profiles: %w", err)
+	}
+
+	return profiles, total, nil
+}
+
+func (d *DB) CountProfilesByState(ctx context.Context) (_ map[ProfileState]int, err error) {
+	defer d.observe(ctx, "CountProfilesByState", poolRead, &err)()
+
+	counts := map[ProfileState]int{}
+
+	if err := each(ctx, d.reader(), `SELECT state, COUNT(*) FROM profiles GROUP BY state`, func(s scanner) error {
+		var (
+			state string
+			n     int
+		)
+
+		if err := s.Scan(&state, &n); err != nil {
+			return err
+		}
+
+		counts[ProfileState(state)] = n
+
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("count profiles: %w", err)
+	}
+
+	return counts, nil
+}
+
+func (d *DB) DeleteProfile(ctx context.Context, iccid string) (err error) {
+	defer d.observe(ctx, "DeleteProfile", poolWrite, &err)()
+
+	return d.exec(ctx, "delete profile", func(tx querier) error {
+		var state string
+
+		err := tx.QueryRowContext(ctx, `SELECT state FROM profiles WHERE iccid = ?`, iccid).Scan(&state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if ProfileState(state) == StateReleased || ProfileState(state) == StateDownloaded {
+			return ErrProfileState
+		}
+
+		_, err = tx.ExecContext(ctx, `DELETE FROM profiles WHERE iccid = ?`, iccid)
+
+		return err
+	})
+}
+
+func (d *DB) ProfileUPP(ctx context.Context, id int64) (_ []byte, err error) {
+	defer d.observe(ctx, "ProfileUPP", poolRead, &err)()
+
+	var (
+		iccid  string
+		sealed []byte
+	)
+
+	if err := d.reader().QueryRowContext(ctx, `SELECT iccid, upp FROM profiles WHERE id = ?`, id).Scan(&iccid, &sealed); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+
+		return nil, fmt.Errorf("read profile package: %w", err)
+	}
+
+	return d.open(tableProfiles, "upp", iccid, sealed)
+}
+
+func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, err error) {
+	defer d.observe(ctx, "ProfileSecrets", poolRead, &err)()
+
+	var ki, opc, codes, pkg []byte
+
+	if err := d.reader().QueryRowContext(ctx, `SELECT ki, opc, codes, upp FROM profiles WHERE iccid = ?`, iccid).
+		Scan(&ki, &opc, &codes, &pkg); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return NewProfile{}, ErrNotFound
+		}
+
+		return NewProfile{}, fmt.Errorf("read profile secrets: %w", err)
+	}
+
+	var p NewProfile
+
+	plain := map[string][]byte{}
+
+	for column, v := range map[string][]byte{"ki": ki, "opc": opc, "codes": codes, "upp": pkg} {
+		if plain[column], err = d.open(tableProfiles, column, iccid, v); err != nil {
+			return NewProfile{}, err
+		}
+	}
+
+	p.Ki, p.OPc, p.UPP = plain["ki"], plain["opc"], plain["upp"]
+
+	if err := json.Unmarshal(plain["codes"], &p.Codes); err != nil {
+		return NewProfile{}, err
+	}
+
+	clear(plain["codes"])
+
+	return p, nil
+}
+
+type Order struct {
+	ID               int64
+	ProfileID        int64
+	ICCID            string
+	MatchingID       string
+	EID              string
+	CCRequired       bool
+	CCAttempts       int
+	TransactionID    []byte
+	BPPEUICCOtpk     []byte
+	State            ProfileState
+	DownloadAttempts int
+	CreatedAt        time.Time
+}
+
+type NewOrder struct {
+	ICCID      string
+	MatchingID string
+	EID        string
+	CCHash     []byte
+}
+
+const tableOrders = "download_orders"
+
+func MatchingIDHash(matchingID string) []byte {
+	sum := sha256.Sum256([]byte(matchingID))
+	return sum[:]
+}
+
+// SGP.22 v2.5 section 3.1.6
+func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err error) {
+	defer d.observe(ctx, "CreateOrder", poolWrite, &err)()
+
+	mid, err := d.seal(tableOrders, "matching_id", o.ICCID, []byte(o.MatchingID))
+	if err != nil {
+		return err
+	}
+
+	var cc []byte
+
+	if o.CCHash != nil {
+		if cc, err = d.seal(tableOrders, "cc_hash", o.ICCID, o.CCHash); err != nil {
+			return err
+		}
+	}
+
+	return d.exec(ctx, "create download order", func(tx querier) error {
+		var (
+			id    int64
+			state string
+		)
+
+		err := tx.QueryRowContext(ctx, `SELECT id, state FROM profiles WHERE iccid = ?`, o.ICCID).Scan(&id, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if ProfileState(state) != StateAvailable {
+			return ErrProfileState
+		}
+
+		if _, err := tx.ExecContext(ctx, `INSERT INTO download_orders (profile_id, matching_id_hash, matching_id, eid, cc_hash,
+			created_at) VALUES (?, ?, ?, ?, ?, ?)`, id, MatchingIDHash(o.MatchingID), mid, nullableString(o.EID), cc,
+			now.UnixNano()); err != nil {
+			if isConstraint(err, sqlite3.ErrConstraintUnique) {
+				return ErrDuplicate
+			}
+
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE profiles SET state = ?, download_attempts = 0, updated_at = ? WHERE id = ?`,
+			string(StateReleased), now.UnixNano(), id)
+
+		return err
+	})
+}
+
+const orderColumns = `o.id, o.profile_id, p.iccid, o.matching_id, o.eid, o.cc_hash IS NOT NULL, o.cc_attempts, o.transaction_id,
+	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at`
+
+const orderFrom = ` FROM download_orders o JOIN profiles p ON p.id = o.profile_id`
+
+func (d *DB) scanOrder(s scanner) (Order, error) {
+	var (
+		o         Order
+		mid       []byte
+		eid       sql.NullString
+		state     string
+		createdAt int64
+	)
+
+	if err := s.Scan(&o.ID, &o.ProfileID, &o.ICCID, &mid, &eid, &o.CCRequired, &o.CCAttempts, &o.TransactionID,
+		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt); err != nil {
+		return Order{}, err
+	}
+
+	plain, err := d.open(tableOrders, "matching_id", o.ICCID, mid)
+	if err != nil {
+		return Order{}, err
+	}
+
+	o.MatchingID, o.EID, o.State = string(plain), eid.String, ProfileState(state)
+	o.CreatedAt = time.Unix(0, createdAt).UTC()
+
+	return o, nil
+}
+
+func (d *DB) getOrder(ctx context.Context, q querier, where string, args ...any) (Order, error) {
+	o, err := d.scanOrder(q.QueryRowContext(ctx, `SELECT `+orderColumns+orderFrom+` WHERE `+where, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+
+	return o, err
+}
+
+func (d *DB) GetOrder(ctx context.Context, iccid string) (_ Order, err error) {
+	defer d.observe(ctx, "GetOrder", poolRead, &err)()
+
+	return d.getOrder(ctx, d.reader(), `p.iccid = ?`, iccid)
+}
+
+func (d *DB) OrderByMatchingID(ctx context.Context, matchingID string) (_ Order, err error) {
+	defer d.observe(ctx, "OrderByMatchingID", poolRead, &err)()
+
+	return d.getOrder(ctx, d.reader(), `o.matching_id_hash = ?`, MatchingIDHash(matchingID))
+}
+
+func (d *DB) OrderByTransactionID(ctx context.Context, txid []byte) (_ Order, err error) {
+	defer d.observe(ctx, "OrderByTransactionID", poolRead, &err)()
+
+	return d.getOrder(ctx, d.reader(), `o.transaction_id = ?`, txid)
+}
+
+func (d *DB) OrderByID(ctx context.Context, id int64) (_ Order, err error) {
+	defer d.observe(ctx, "OrderByID", poolRead, &err)()
+
+	return d.getOrder(ctx, d.reader(), `o.id = ?`, id)
+}
+
+func (d *DB) OrdersForEID(ctx context.Context, eid string) (_ []Order, err error) {
+	defer d.observe(ctx, "OrdersForEID", poolRead, &err)()
+
+	orders := []Order{}
+
+	err = each(ctx, d.reader(), `SELECT `+orderColumns+orderFrom+` WHERE o.eid = ? AND p.state IN (?, ?) ORDER BY o.id`,
+		func(s scanner) error {
+			o, err := d.scanOrder(s)
+			if err != nil {
+				return err
+			}
+
+			orders = append(orders, o)
+
+			return nil
+		}, eid, string(StateReleased), string(StateDownloaded))
+
+	return orders, err
+}
+
+// SGP.22 v2.5 section 3.1.6
+func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, now time.Time) (err error) {
+	defer d.observe(ctx, "CancelOrder", poolWrite, &err)()
+
+	if final != StateAvailable && final != StateUnavailable {
+		return ErrProfileState
+	}
+
+	return d.exec(ctx, "cancel download order", func(tx querier) error {
+		var (
+			profileID int64
+			state     string
+		)
+
+		err := tx.QueryRowContext(ctx, `SELECT p.id, p.state`+orderFrom+` WHERE p.iccid = ?`, iccid).Scan(&profileID, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		switch ProfileState(state) {
+		case StateAllocated, StateLinked, StateConfirmed, StateReleased, StateError:
+		default:
+			return ErrProfileState
+		}
+
+		if _, err := tx.ExecContext(ctx, `DELETE FROM download_orders WHERE profile_id = ?`, profileID); err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE profiles SET state = ?, download_attempts = 0, updated_at = ? WHERE id = ?`,
+			string(final), now.UnixNano(), profileID)
+
+		return err
+	})
+}
+
+func (d *DB) OrderCCHash(ctx context.Context, o Order) (_ []byte, err error) {
+	defer d.observe(ctx, "OrderCCHash", poolRead, &err)()
+
+	var sealed []byte
+	if err := d.reader().QueryRowContext(ctx, `SELECT cc_hash FROM download_orders WHERE id = ?`, o.ID).Scan(&sealed); err != nil {
+		return nil, fmt.Errorf("read confirmation code: %w", err)
+	}
+
+	if sealed == nil {
+		return nil, nil
+	}
+
+	return d.open(tableOrders, "cc_hash", o.ICCID, sealed)
+}
+
+func (d *DB) OrderBPP(ctx context.Context, o Order) (_ []byte, err error) {
+	defer d.observe(ctx, "OrderBPP", poolRead, &err)()
+
+	var sealed []byte
+	if err := d.reader().QueryRowContext(ctx, `SELECT bpp FROM download_orders WHERE id = ?`, o.ID).Scan(&sealed); err != nil {
+		return nil, fmt.Errorf("read bound profile package: %w", err)
+	}
+
+	if sealed == nil {
+		return nil, nil
+	}
+
+	return d.open(tableOrders, "bpp", o.ICCID, sealed)
+}

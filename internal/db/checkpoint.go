@@ -30,7 +30,7 @@ func startCheckpointer(ctx context.Context, path string, writer *sql.DB) (*check
 		return nil, err
 	}
 
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &checkpointer{conn: conn, cancel: cancel, done: make(chan struct{})}
 
 	go c.run(runCtx, writer)

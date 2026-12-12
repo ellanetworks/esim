@@ -77,6 +77,11 @@ describe("Profile", () => {
 
     expect(await screen.findByText("admin@example.com")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
+    const editRole = screen.getByRole("button", { name: "Edit role" });
+    expect(editRole).toBeDisabled();
+    expect(
+      screen.getByLabelText("You cannot change your own role."),
+    ).toContainElement(editRole);
     const row = within(await screen.findByRole("table", { name: "API tokens" }))
       .getByText("OTA platform")
       .closest("tr") as HTMLElement;

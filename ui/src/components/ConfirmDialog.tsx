@@ -19,7 +19,7 @@ export default function ConfirmDialog({
   onClose,
   confirmColor = "error",
   confirmDisabled = false,
-  maxWidth = "xs",
+  maxWidth = "sm",
   children,
 }: {
   title: string;
@@ -35,7 +35,7 @@ export default function ConfirmDialog({
   children?: ReactNode;
 }) {
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth={maxWidth}>
+    <Dialog open onClose={onClose} maxWidth={maxWidth}>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <DialogContentText>{description}</DialogContentText>

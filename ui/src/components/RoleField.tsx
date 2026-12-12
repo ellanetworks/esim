@@ -18,7 +18,6 @@ export default function RoleField({
       label="Role"
       value={value}
       onChange={(e) => onChange(Number(e.target.value) as RoleID)}
-      helperText={roleDescriptions[value]}
       required
       fullWidth={fullWidth}
       slotProps={{

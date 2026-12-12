@@ -6,6 +6,8 @@ description: RESTful API reference for viewing the status and health of Ella eSI
 
 ## Get the Status
 
+This path returns the version and configuration summary of Ella eSIM.
+
 | Method | Path             |
 | ------ | ---------------- |
 | GET    | `/api/v1/status` |
@@ -17,6 +19,8 @@ description: RESTful API reference for viewing the status and health of Ella eSI
 | `version`     | string  | Version. |
 | `revision`    | string  | Git commit of the build. Empty in development builds. |
 | `initialized` | boolean | Whether the first user exists. See [Initialize](initialize.md). |
+| `encryption_key` | string | Where the encryption key is: `file`, a key file. The `encryption.key.type` of the [configuration file](../config_file.md). |
+| `smdp_address` | string | SM-DP+ address, the `smdp.address` of the [configuration file](../config_file.md). Empty when not configured. |
 
 ### Sample Response
 
@@ -25,20 +29,24 @@ description: RESTful API reference for viewing the status and health of Ella eSI
     "result": {
         "version": "v0.0.1",
         "revision": "",
-        "initialized": true
+        "initialized": true,
+        "encryption_key": "file",
+        "smdp_address": "smdp.example.com"
     }
 }
 ```
 
 ## Check Liveness
 
+This path answers `204 No Content` while Ella eSIM runs.
+
 | Method | Path             |
 | ------ | ---------------- |
 | GET    | `/api/v1/livez`  |
 
-It answers `204 No Content`.
-
 ## Check Readiness
+
+This path returns whether Ella eSIM is ready to serve requests.
 
 | Method | Path             |
 | ------ | ---------------- |

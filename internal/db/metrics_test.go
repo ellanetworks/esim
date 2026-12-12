@@ -1,11 +1,11 @@
 package db
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,7 +14,7 @@ import (
 
 func TestMetricsCountFailuresOnly(t *testing.T) {
 	d := openTestDB(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if _, err := d.CountUsers(ctx); err != nil {
 		t.Fatal(err)
@@ -124,6 +124,11 @@ func startsObserved(fn *ast.FuncDecl) bool {
 	}
 
 	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "observe" || len(call.Args) < 2 {
+		return false
+	}
 
-	return ok && sel.Sel.Name == "observe"
+	name, ok := call.Args[1].(*ast.BasicLit)
+
+	return ok && name.Value == strconv.Quote(fn.Name.Name)
 }

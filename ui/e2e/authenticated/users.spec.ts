@@ -102,8 +102,14 @@ test("an admin cannot delete itself or change its own role", async ({
 }) => {
   await page.goto(`/users/${encodeURIComponent(ADMIN_EMAIL)}`);
   await expect(page.getByText("Admin", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit role" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await expect(
+    page.getByLabel("You cannot delete your own account."),
+  ).toBeAttached();
+  await expect(page.getByRole("button", { name: "Edit role" })).toBeDisabled();
+  await expect(
+    page.getByLabel("You cannot change your own role."),
+  ).toBeAttached();
   await expect(
     page.getByRole("button", { name: "Change Password" }),
   ).toBeDisabled();

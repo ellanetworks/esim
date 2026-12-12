@@ -7,6 +7,10 @@ import { RoleID } from "@/queries/users";
 
 export const adminAuth = authFor("admin@example.com", RoleID.Admin);
 export const readOnlyAuth = authFor("ro@example.com", RoleID.ReadOnly);
+export const networkManagerAuth = authFor(
+  "nm@example.com",
+  RoleID.NetworkManager,
+);
 
 export const renderWithClient = (ui: ReactElement, auth: Auth = adminAuth) => {
   const client = new QueryClient({

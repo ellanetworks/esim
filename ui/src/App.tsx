@@ -5,7 +5,11 @@ import { AuthProvider, useAuth, type Permission } from "@/contexts/AuthContext";
 import Dashboard from "@/pages/Dashboard";
 import Initialize from "@/pages/Initialize";
 import Login from "@/pages/Login";
+import EsimProfileDetail from "@/pages/EsimProfileDetail";
+import EsimProfiles from "@/pages/EsimProfiles";
 import Profile from "@/pages/Profile";
+import ProfileTypeDetail from "@/pages/ProfileTypeDetail";
+import ProfileTypes from "@/pages/ProfileTypes";
 import UserDetail from "@/pages/UserDetail";
 import Users from "@/pages/Users";
 
@@ -36,6 +40,26 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
       path: "/users/:email",
       element: <UserDetail />,
       permission: "user:admin",
+    },
+    {
+      path: "/profile-types",
+      element: <ProfileTypes />,
+      permission: "profile_type:read",
+    },
+    {
+      path: "/profile-types/:name",
+      element: <ProfileTypeDetail />,
+      permission: "profile_type:read",
+    },
+    {
+      path: "/profiles",
+      element: <EsimProfiles />,
+      permission: "profile:read",
+    },
+    {
+      path: "/profiles/:iccid",
+      element: <EsimProfileDetail />,
+      permission: "profile:read",
     },
   ];
 

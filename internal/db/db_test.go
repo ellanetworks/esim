@@ -1,16 +1,17 @@
 package db
 
 import (
-	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
 func openTestDB(t *testing.T) *DB {
 	t.Helper()
 
-	d, err := Open(context.Background(), filepath.Join(t.TempDir(), "esim.db"))
+	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "esim.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -24,7 +25,7 @@ func TestOpenReachesLatestVersion(t *testing.T) {
 	d := openTestDB(t)
 
 	var version int
-	if err := d.writer.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
+	if err := d.writer.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 
@@ -37,7 +38,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "esim.db")
 
 	for range 2 {
-		d, err := Open(context.Background(), path)
+		d, err := Open(t.Context(), path)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -49,7 +50,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 }
 
 func TestOpenRejectsNewerSchema(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "esim.db")
 
 	d, err := Open(ctx, path)
@@ -88,14 +89,14 @@ func TestDatabaseIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := Open(context.Background(), path)
+	d, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = d.Close() })
 
-	if _, err := d.CreateUser(context.Background(), NewUser{Email: "a@example.com", Role: RoleAdmin}, 100); err != nil {
+	if _, err := d.CreateUser(t.Context(), NewUser{Email: "a@example.com", Role: RoleAdmin}, 100); err != nil {
 		t.Fatal(err)
 	}
 
@@ -108,5 +109,37 @@ func TestDatabaseIsPrivate(t *testing.T) {
 		if mode := info.Mode().Perm(); mode != 0o600 {
 			t.Errorf("%s mode = %o, want 600", name, mode)
 		}
+	}
+}
+
+func TestProfileStateCountUsesIndex(t *testing.T) {
+	d := openTestDB(t)
+
+	rows, err := d.writer.QueryContext(t.Context(), "EXPLAIN QUERY PLAN SELECT state, COUNT(*) FROM profiles GROUP BY state")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var plan []string
+
+	for rows.Next() {
+		var id, parent, unused int
+
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+
+		plan = append(plan, detail)
+	}
+
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.ContainsFunc(plan, func(s string) bool { return strings.Contains(s, "COVERING INDEX profiles_state") }) {
+		t.Fatalf("plan = %q", plan)
 	}
 }
