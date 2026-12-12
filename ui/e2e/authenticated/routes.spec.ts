@@ -1,6 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { assertNoA11yViolations } from "../a11y";
-import { ADMIN_EMAIL } from "../api";
+import {
+  ADMIN_EMAIL,
+  adminToken,
+  ensureProfile,
+  iccidWithCheckDigit,
+} from "../api";
+
+const PROFILE_TYPE = "e2e-routes-type";
+const ICCID = iccidWithCheckDigit("8900010000000000002");
 
 const ROUTES = [
   { label: "Dashboard", route: "/dashboard", heading: "Dashboard" },
@@ -11,7 +19,33 @@ const ROUTES = [
     heading: new RegExp(`^Users\\s*/\\s*${ADMIN_EMAIL.replace(/\./g, "\\.")}$`),
   },
   { label: "Profile", route: "/profile", heading: "Profile" },
+  {
+    label: "Profile Types",
+    route: "/profile-types",
+    heading: /^Profile Types/,
+  },
+  {
+    label: "Profile Type",
+    route: `/profile-types/${PROFILE_TYPE}`,
+    heading: new RegExp(`^Profile Types\\s*/\\s*${PROFILE_TYPE}$`),
+  },
+  { label: "Profiles", route: "/profiles", heading: /^Profiles/ },
+  {
+    label: "eSIM Profile",
+    route: `/profiles/${ICCID}`,
+    heading: new RegExp(`^Profiles\\s*/\\s*${ICCID}$`),
+  },
 ] as const;
+
+test.beforeAll(async ({ request }) => {
+  await ensureProfile(
+    request,
+    await adminToken(request),
+    ICCID,
+    "001010000000002",
+    PROFILE_TYPE,
+  );
+});
 
 const settle = async (page: Page, heading: string | RegExp) => {
   await expect(

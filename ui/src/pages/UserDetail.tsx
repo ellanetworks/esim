@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Box, Button, Skeleton } from "@mui/material";
+import { Box, Button, Skeleton, Tooltip } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -16,6 +16,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import { listAPITokens } from "@/queries/api_tokens";
 import { deleteUser, getUser } from "@/queries/users";
+import { SELF_DELETE_REASON, SELF_ROLE_REASON } from "@/utils/reasons";
 
 export default function UserDetail() {
   const email = useParams<{ email: string }>().email ?? "";
@@ -60,15 +61,18 @@ export default function UserDetail() {
         title={email}
         parent={{ label: "Users", to: "/users" }}
         action={
-          !self && (
-            <Button
-              variant="outlined"
-              color="error"
-              onClick={() => setEditing("delete")}
-            >
-              Delete
-            </Button>
-          )
+          <Tooltip title={self ? SELF_DELETE_REASON : ""}>
+            <span>
+              <Button
+                variant="outlined"
+                color="error"
+                onClick={() => setEditing("delete")}
+                disabled={self}
+              >
+                Delete
+              </Button>
+            </span>
+          </Tooltip>
         }
       />
       <QueryAlert query={user} subject="this user" />
@@ -83,7 +87,8 @@ export default function UserDetail() {
         {user.data ? (
           <UserAccountCard
             user={user.data}
-            onEditRole={self ? undefined : () => setEditing("role")}
+            onEditRole={() => setEditing("role")}
+            editRoleReason={self ? SELF_ROLE_REASON : undefined}
           />
         ) : (
           <Skeleton variant="rounded" height={140} />
@@ -112,7 +117,7 @@ export default function UserDetail() {
       {editing === "delete" && (
         <ConfirmDialog
           title="Delete User"
-          description={`Delete ${email}? Its API tokens stop working. This cannot be undone.`}
+          description={`Delete ${email}?`}
           confirmLabel="Delete"
           pending={remove.isPending}
           onConfirm={() => remove.mutate()}

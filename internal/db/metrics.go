@@ -1,13 +1,17 @@
 package db
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"slices"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -24,7 +28,7 @@ func newMetrics() metrics {
 	m := metrics{
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:                            "ellaesim_database_query_duration_seconds",
-			Help:                            "Duration of database calls, statements, transaction and row scanning included, by connection pool.",
+			Help:                            "Duration of database calls, the wait for the connection, statements, transaction and row scanning included, by connection pool.",
 			Buckets:                         []float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 5},
 			NativeHistogramBucketFactor:     1.1,
 			NativeHistogramMaxBucketNumber:  100,
@@ -44,15 +48,26 @@ func newMetrics() metrics {
 	return m
 }
 
-func (d *DB) observe(pool string, err *error) func() {
+func (d *DB) observe(ctx context.Context, operation, pool string, err *error) func() {
 	start := time.Now()
 
+	_, span := tracing.Start(ctx, operation, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
+		semconv.DBSystemNameSQLite, semconv.DBOperationName(operation),
+	))
+
 	return func() {
-		d.metrics.duration.WithLabelValues(pool).Observe(time.Since(start).Seconds())
+		elapsed := time.Since(start).Seconds()
+
+		d.metrics.duration.WithLabelValues(pool).Observe(elapsed)
 
 		if failed(*err) {
 			d.metrics.errors.WithLabelValues(pool).Inc()
+			tracing.End(span, *err)
+
+			return
 		}
+
+		span.End()
 	}
 }
 

@@ -1,0 +1,211 @@
+package labpki_test
+
+import (
+	"crypto/x509"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ellanetworks/esim/internal/labpki"
+	"github.com/ellanetworks/esim/internal/pki"
+	"github.com/ellanetworks/esim/internal/signer"
+)
+
+const testdata = "../pki/testdata/variant_o/"
+
+func ci(t *testing.T) (*x509.Certificate, *signer.FileSigner) {
+	t.Helper()
+
+	der, err := os.ReadFile(testdata + "CERT_CI_SIG_NIST.der")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := signer.LoadFile(testdata + "SK_CI_SIG_NIST.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cert, key
+}
+
+func TestMintedCertificatesFollowTheProfile(t *testing.T) {
+	ciCert, ciKey := ci(t)
+	now := time.Now()
+
+	set, err := labpki.Mint(labpki.Request{
+		FQDN: "smdp.lab.example", Organization: "Ella Lab", SMDPOID: labpki.DefaultSMDPOID,
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), CI: ciCert, CIKey: ciKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := pki.NewStore()
+	if _, err := store.Add(ciCert.Raw); err != nil {
+		t.Fatal(err)
+	}
+
+	for role, issued := range map[pki.Role]labpki.Issued{pki.RoleDPAuth: set.DPAuth, pki.RoleDPPb: set.DPPb, pki.RoleDPTLS: set.DPTLS} {
+		chain, err := store.VerifyServerCertificate(issued.Certificate.Raw, role, now)
+		if err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+
+		if !chain.SMDPOID.Equal(labpki.DefaultSMDPOID) {
+			t.Fatalf("%s: SM-DP+ OID %s", role, chain.SMDPOID)
+		}
+	}
+
+	if err := pki.CheckDPCertificatePair(set.DPAuth.Certificate, set.DPPb.Certificate); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := pki.CheckDPTLSSubject(set.DPTLS.Certificate, set.DPAuth.Certificate); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := set.DPTLS.Certificate.VerifyHostname("smdp.lab.example"); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	if err := set.Write(dir, false); err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := signer.LoadFile(filepath.Join(dir, "dppb.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := signer.MatchesCertificate(key, set.DPPb.Certificate); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(filepath.Join(dir, "dpauth.key"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("key mode %v, %v", info.Mode(), err)
+	}
+}
+
+func TestMintRejectsIncompleteRequests(t *testing.T) {
+	ciCert, ciKey := ci(t)
+	now := time.Now()
+
+	for name, r := range map[string]labpki.Request{
+		"no FQDN":           {Organization: "O", SMDPOID: labpki.DefaultSMDPOID, NotBefore: now, NotAfter: now.Add(time.Hour), CI: ciCert, CIKey: ciKey},
+		"no CI":             {FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, NotBefore: now, NotAfter: now.Add(time.Hour)},
+		"inverted validity": {FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, NotBefore: now, NotAfter: now, CI: ciCert, CIKey: ciKey},
+	} {
+		if _, err := labpki.Mint(r); err == nil {
+			t.Errorf("%s: minted", name)
+		}
+	}
+}
+
+func mint(t *testing.T, crlURL string) *labpki.Set {
+	t.Helper()
+
+	ciCert, ciKey := ci(t)
+	now := time.Now()
+
+	set, err := labpki.Mint(labpki.Request{
+		FQDN: "smdp.lab.example", Organization: "Ella Lab", SMDPOID: labpki.DefaultSMDPOID, CRLURL: crlURL,
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), CI: ciCert, CIKey: ciKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return set
+}
+
+func TestCRLDistributionPoints(t *testing.T) {
+	if got := mint(t, "").DPAuth.Certificate.CRLDistributionPoints; len(got) != 0 {
+		t.Fatalf("cRLDistributionPoints without a URL = %v", got)
+	}
+
+	set := mint(t, "http://crl.lab.example/ci.crl")
+
+	for _, i := range []labpki.Issued{set.DPAuth, set.DPPb, set.DPTLS} {
+		if got := i.Certificate.CRLDistributionPoints; len(got) != 1 || got[0] != "http://crl.lab.example/ci.crl" {
+			t.Fatalf("cRLDistributionPoints = %v", got)
+		}
+	}
+
+	if err := pki.CheckDPCertificatePair(set.DPAuth.Certificate, set.DPPb.Certificate); err != nil {
+		t.Fatal(err)
+	}
+
+	ciCert, ciKey := ci(t)
+
+	for _, bad := range []string{"crl.lab.example", "ftp://crl.lab.example/ci.crl", "http://"} {
+		if _, err := labpki.Mint(labpki.Request{
+			FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, CRLURL: bad, NotBefore: time.Now(),
+			NotAfter: time.Now().Add(time.Hour), CI: ciCert, CIKey: ciKey,
+		}); err == nil {
+			t.Errorf("%q: minted", bad)
+		}
+	}
+}
+
+func TestWriteRefusesToOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "dptls.key")
+
+	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := mint(t, "").Write(dir, false); !errors.Is(err, labpki.ErrExists) {
+		t.Fatalf("Write over an existing file = %v, want ErrExists", err)
+	}
+
+	if b, err := os.ReadFile(existing); err != nil || string(b) != "keep" {
+		t.Fatalf("the existing file changed: %q %v", b, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "dpauth.key")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file was written before the refusal: %v", err)
+	}
+}
+
+func TestWriteForceRestrictsKeys(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "dpauth.key")
+
+	if err := os.WriteFile(existing, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(existing, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	set := mint(t, "")
+	if err := set.Write(dir, true); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(existing)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("overwritten key mode %v, %v", info.Mode(), err)
+	}
+
+	key, err := signer.LoadFile(existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := signer.MatchesCertificate(key, set.DPAuth.Certificate); err != nil {
+		t.Fatal(err)
+	}
+}

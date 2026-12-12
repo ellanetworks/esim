@@ -34,7 +34,7 @@ type NewUser struct {
 }
 
 func (d *DB) CountUsers(ctx context.Context) (_ int, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "CountUsers", poolRead, &err)()
 
 	var n int
 	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
@@ -45,7 +45,7 @@ func (d *DB) CountUsers(ctx context.Context) (_ int, err error) {
 }
 
 func (d *DB) CreateUser(ctx context.Context, u NewUser, maxUsers int) (id int64, err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "CreateUser", poolWrite, &err)()
 
 	return write(ctx, d, "create user", func(tx querier) (int64, error) { return createUser(ctx, tx, u, maxUsers) })
 }
@@ -74,19 +74,19 @@ func createUser(ctx context.Context, tx querier, u NewUser, maxUsers int) (int64
 }
 
 func (d *DB) GetUser(ctx context.Context, email string) (_ User, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetUser", poolRead, &err)()
 
 	return getUser(d.reader().QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, email))
 }
 
 func (d *DB) GetUserByID(ctx context.Context, id int64) (_ User, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetUserByID", poolRead, &err)()
 
 	return getUser(d.reader().QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id))
 }
 
 func (d *DB) ListUsers(ctx context.Context, page, perPage int) (_ []User, _ int, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "ListUsers", poolRead, &err)()
 
 	var total int
 	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&total); err != nil {
@@ -113,7 +113,7 @@ func (d *DB) ListUsers(ctx context.Context, page, perPage int) (_ []User, _ int,
 }
 
 func (d *DB) UpdateUserRole(ctx context.Context, id int64, role Role, pinned bool) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "UpdateUserRole", poolWrite, &err)()
 
 	return d.exec(ctx, "update user role", func(tx querier) error { return updateUserRole(ctx, tx, id, role, pinned) })
 }
@@ -151,7 +151,7 @@ func updateUserRole(ctx context.Context, tx querier, id int64, role Role, pinned
 }
 
 func (d *DB) UpdateUserPassword(ctx context.Context, id int64, passwordHash string, keepSession []byte) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "UpdateUserPassword", poolWrite, &err)()
 
 	return d.exec(ctx, "update user password", func(tx querier) error {
 		return updateUserPassword(ctx, tx, id, passwordHash, keepSession)
@@ -199,7 +199,7 @@ func missingPassword(ctx context.Context, tx querier, id int64) error {
 }
 
 func (d *DB) DeleteUser(ctx context.Context, id int64) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "DeleteUser", poolWrite, &err)()
 
 	return d.exec(ctx, "delete user", func(tx querier) error {
 		if err := keepPasswordAdmin(ctx, tx, id); err != nil {

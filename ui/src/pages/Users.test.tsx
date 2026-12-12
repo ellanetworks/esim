@@ -140,15 +140,23 @@ describe("UserDetail", () => {
     expect(document.title).toBe("Users / admin@example.com · Ella eSIM");
 
     expect(await screen.findByText("Admin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+      screen.getByLabelText("You cannot delete your own account."),
+    ).toContainElement(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Edit role" })).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Edit role" }),
-    ).not.toBeInTheDocument();
+      screen.getByLabelText("You cannot change your own role."),
+    ).toContainElement(screen.getByRole("button", { name: "Edit role" }));
     expect(
       screen.getByRole("button", { name: "Change Password" }),
     ).toBeDisabled();
+    expect(
+      screen.getByLabelText("Change your own password on your profile."),
+    ).toContainElement(screen.getByRole("button", { name: "Change Password" }));
+    expect(
+      screen.getByText('No API tokens yet. Click "Create Token" to add one.'),
+    ).toBeInTheDocument();
   });
 
   it("deletes another user after confirmation", async () => {

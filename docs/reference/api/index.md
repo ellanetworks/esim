@@ -21,11 +21,13 @@ These paths take no token: `GET /api/v1/livez`, `GET /api/v1/readyz`, `GET /api/
 
 ### Roles
 
+A role sets what a user can do.
+
 | Role            | `role_id` | Allows |
 | --------------- | --------- | ------ |
 | Admin           | `1`       | Everything. |
-| Read Only       | `2`       | Reading the settings and the state of Ella eSIM. |
-| Network Manager | `3`       | Read Only, plus changing the settings. Not managing users. |
+| Read Only       | `2`       | Viewing. |
+| Network Manager | `3`       | Operating profiles. |
 
 An API token has the role of its user, but cannot create API tokens, change a password, or manage users.
 

@@ -1,0 +1,542 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import EsimProfileDetail from "@/pages/EsimProfileDetail";
+import EsimProfiles from "@/pages/EsimProfiles";
+import type { ActivationCode, Order, Profile } from "@/queries/profiles";
+import { page } from "@/test/fixtures";
+import type { Auth } from "@/contexts/AuthContext";
+import {
+  adminAuth,
+  json,
+  networkManagerAuth,
+  readOnlyAuth,
+  renderWithClient,
+  stubApi,
+} from "@/test/render";
+
+const ICCID = "89000123456789012341";
+
+const profile: Profile = {
+  iccid: ICCID,
+  imsi: "001010123456789",
+  mnc_length: 2,
+  profile_type: "default",
+  msisdn: "15550123",
+  state: "available",
+  created_at: "2026-12-01T12:00:00.000Z",
+  updated_at: "2026-12-01T12:00:00.000Z",
+};
+
+const activation: ActivationCode = {
+  matching_id: "ABCDE-12345-FGHIJ-67890",
+  activation_code: "LPA:1$smdp.example.com$ABCDE-12345-FGHIJ-67890",
+};
+
+const codes = {
+  pin1: "0000",
+  puk1: "12345678",
+  pin2: "4321",
+  puk2: "87654321",
+  adm1: "11223344",
+};
+
+const order: Order = {
+  iccid: ICCID,
+  confirmation_code_required: false,
+  state: "released",
+  download_attempts: 0,
+  created_at: "2026-12-01T12:00:00.000Z",
+};
+
+const lists: string[] = [];
+
+const serve = (
+  withOrder = false,
+  state: Profile["state"] = withOrder ? "released" : "available",
+) => {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  lists.length = 0;
+  let current: Order | null = withOrder ? order : null;
+  const record = (url: URL, init?: RequestInit) =>
+    calls.push({
+      method: String(init?.method),
+      path: url.pathname + url.search,
+      ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+    });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      stubApi({
+        "/api/v1/profile-types": () =>
+          json(200, {
+            result: page([
+              { name: "default", isim: false },
+              { name: "volte", isim: true },
+            ]),
+          }),
+        "/api/v1/profiles": (url, init) => {
+          if (init?.method === "POST") {
+            record(url, init);
+            return json(201, { result: { message: "created" } });
+          }
+          lists.push(url.pathname + url.search);
+          return json(200, { result: page([profile]) });
+        },
+        [`/api/v1/profiles/${ICCID}`]: (url, init) => {
+          if (init?.method === "DELETE") {
+            record(url, init);
+            return json(200, { result: { message: "ok" } });
+          }
+          return json(200, {
+            result: {
+              ...profile,
+              state: current ? state : "available",
+            },
+          });
+        },
+        [`/api/v1/profiles/${ICCID}/order`]: (url, init) => {
+          if (init?.method === "POST") {
+            record(url, init);
+            current = order;
+            return json(201, { result: { ...order, ...activation } });
+          }
+          if (init?.method === "DELETE") {
+            record(url, init);
+            current = null;
+            return json(200, { result: { message: "ok" } });
+          }
+          return current
+            ? json(200, { result: current })
+            : json(404, { error: "Download order not found" });
+        },
+        [`/api/v1/profiles/${ICCID}/order/activation-code`]: (url, init) => {
+          record(url, init);
+          return current
+            ? json(200, { result: activation })
+            : json(404, { error: "Download order not found" });
+        },
+        [`/api/v1/profiles/${ICCID}/codes`]: (url, init) => {
+          record(url, init);
+          return json(200, { result: codes });
+        },
+      }),
+    ),
+  );
+  return calls;
+};
+
+const renderAt = (path: string, auth: Auth = adminAuth) =>
+  renderWithClient(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/profiles" element={<EsimProfiles />} />
+        <Route path="/profiles/:iccid" element={<EsimProfileDetail />} />
+      </Routes>
+    </MemoryRouter>,
+    auth,
+  );
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("EsimProfiles", () => {
+  it("lists the profiles, each a link to its page", async () => {
+    serve();
+    renderAt("/profiles");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Profiles (1)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: ICCID })).toHaveAttribute(
+      "href",
+      `/profiles/${ICCID}`,
+    );
+    expect(screen.getByText("Available")).toBeInTheDocument();
+  });
+
+  it("creates a profile", async () => {
+    const calls = serve();
+    renderAt("/profiles");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+    const dialog = screen.getByRole("dialog", { name: "Create Profile" });
+    const create = within(dialog).getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^ICCID/ }), {
+      target: { value: "89000123456789012342" },
+    });
+    expect(
+      within(dialog).getByText("The check digit is wrong."),
+    ).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^ICCID/ }), {
+      target: { value: ICCID },
+    });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^IMSI/ }), {
+      target: { value: "001010123456789" },
+    });
+    fireEvent.mouseDown(
+      within(dialog).getByRole("combobox", { name: /^Profile type/ }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "default" }));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^Ki/ }), {
+      target: { value: "000102030405060708090a0b0c0d0e0f" },
+    });
+    expect(create).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^OPc/ }), {
+      target: { value: "0102030405060708090a0b0c0d0e0f00" },
+    });
+    expect(create).toBeEnabled();
+    fireEvent.mouseDown(
+      within(dialog).getByRole("combobox", { name: /^Profile type/ }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "volte" }));
+    expect(create).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/^MSISDN/), {
+      target: { value: "15550123" },
+    });
+    expect(create).toBeEnabled();
+    fireEvent.mouseDown(
+      within(dialog).getByRole("combobox", { name: /^Profile type/ }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "default" }));
+
+    fireEvent.click(create);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/profiles",
+        body: {
+          iccid: ICCID,
+          imsi: "001010123456789",
+          mnc_length: 2,
+          profile_type: "default",
+          ki: "000102030405060708090a0b0c0d0e0f",
+          opc: "0102030405060708090a0b0c0d0e0f00",
+          msisdn: "15550123",
+        },
+      },
+    ]);
+  });
+
+  it("creates a download order and shows its activation code", async () => {
+    const calls = serve();
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: `Profiles / ${ICCID}`,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("The profile has no download order."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Order" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Create Download Order",
+    });
+    fireEvent.change(within(dialog).getByLabelText("EID"), {
+      target: { value: "123" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Create" }),
+    ).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("EID"), {
+      target: { value: "89049032123451234512345678901235" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Confirmation code/), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    expect(
+      await screen.findByText(activation.activation_code),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", {
+        name: `QR code of the activation code ${activation.activation_code}`,
+      }),
+    ).toHaveAttribute("src", expect.stringMatching(/^data:image\/gif;base64,/));
+    expect(calls.find((c) => c.method === "POST")).toEqual({
+      method: "POST",
+      path: `/api/v1/profiles/${ICCID}/order`,
+      body: {
+        eid: "89049032123451234512345678901235",
+        confirmation_code: "1234",
+      },
+    });
+  });
+
+  it("cancels the download order and deletes the profile", async () => {
+    const calls = serve(true);
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Order" }));
+    const confirm = screen.getByRole("dialog", {
+      name: "Cancel Download Order",
+    });
+    fireEvent.mouseDown(
+      within(confirm).getByRole("combobox", {
+        name: "Profile state after cancellation",
+      }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Unavailable" }));
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Cancel Order" }),
+    );
+
+    expect(
+      await screen.findByText("The profile has no download order."),
+    ).toBeInTheDocument();
+    const deletes = () => calls.filter((c) => c.method === "DELETE");
+    expect(deletes()[0]).toEqual({
+      method: "DELETE",
+      path: `/api/v1/profiles/${ICCID}/order?final_state=unavailable`,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const del = screen.getByRole("dialog", { name: "Delete Profile" });
+    fireEvent.click(within(del).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(deletes()[1]).toEqual({
+        method: "DELETE",
+        path: `/api/v1/profiles/${ICCID}`,
+      }),
+    );
+  });
+
+  it("disables the changes for a read-only user, with the reason", async () => {
+    const calls = serve(true);
+    renderAt(`/profiles/${ICCID}`, readOnlyAuth);
+
+    expect(await screen.findByText("Released")).toBeInTheDocument();
+    for (const name of ["Create Order", "Cancel Order", "Delete"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button.parentElement).toHaveAttribute(
+        "aria-label",
+        "Your role cannot change profiles.",
+      );
+    }
+    for (const label of ["Matching ID", "Activation code"]) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(
+        /^—$/,
+      );
+    }
+    const copy = screen.getByRole("button", { name: "Copy activation code" });
+    expect(copy).toBeDisabled();
+    expect(copy.parentElement).toHaveAttribute(
+      "aria-label",
+      "Your role cannot see activation codes.",
+    );
+    expect(
+      screen.getByText("Your role cannot see activation codes.", {
+        selector: "p",
+      }),
+    ).toBeInTheDocument();
+    const reveal = screen.getByRole("button", { name: "Reveal codes" });
+    expect(reveal).toBeDisabled();
+    expect(reveal.parentElement).toHaveAttribute(
+      "aria-label",
+      "Reveal codes: Your role cannot see profile codes.",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("reveals the profile codes to an admin only", async () => {
+    const calls = serve();
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Codes" }),
+    ).toBeInTheDocument();
+    for (const label of ["PIN1", "PUK1", "PIN2", "PUK2", "ADM1"]) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(
+        /^—$/,
+      );
+    }
+    expect(calls).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reveal codes" }));
+    expect(await screen.findByText("87654321")).toBeInTheDocument();
+    expect(screen.getByText("ADM1").nextElementSibling).toHaveTextContent(
+      "11223344",
+    );
+    expect(calls).toEqual([
+      { method: "GET", path: `/api/v1/profiles/${ICCID}/codes` },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide codes" }));
+    expect(screen.queryByText("87654321")).toBeNull();
+  });
+
+  it("shows the activation code to a network manager, but not the profile codes", async () => {
+    serve(true);
+    renderAt(`/profiles/${ICCID}`, networkManagerAuth);
+
+    expect(
+      await screen.findByText(activation.activation_code),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reveal codes" })).toBeDisabled();
+  });
+
+  it("disables Create for a read-only user, with the reason", async () => {
+    serve();
+    renderAt("/profiles", readOnlyAuth);
+
+    expect(
+      await screen.findByRole("link", { name: ICCID }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    expect(
+      screen.getByLabelText("Your role cannot change profiles."),
+    ).toContainElement(screen.getByRole("button", { name: "Create" }));
+  });
+
+  it("shows every row of the download order card without an order", async () => {
+    serve();
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByText("The profile has no download order."),
+    ).toBeInTheDocument();
+    for (const label of [
+      "Matching ID",
+      "Activation code",
+      "EID",
+      "Confirmation code",
+      "Download attempts",
+      "Created",
+    ]) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
+    }
+    expect(
+      screen.getByRole("button", { name: "Copy activation code" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create Order" })).toBeEnabled();
+    const cancel = screen.getByRole("button", { name: "Cancel Order" });
+    expect(cancel).toBeDisabled();
+    expect(cancel.parentElement).toHaveAttribute(
+      "aria-label",
+      "The profile has no download order.",
+    );
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
+  });
+
+  it("disables Cancel Order and Delete in the states the server refuses", async () => {
+    serve(true, "downloaded");
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+    expect(screen.getByText("Downloaded")).toHaveClass("MuiChip-label");
+    const cancel = screen.getByRole("button", { name: "Cancel Order" });
+    expect(cancel).toBeDisabled();
+    expect(cancel.parentElement).toHaveAttribute(
+      "aria-label",
+      "The download order can no longer be cancelled: the profile is downloaded.",
+    );
+    const del = screen.getByRole("button", { name: "Delete" });
+    expect(del).toBeDisabled();
+    expect(del.parentElement).toHaveAttribute(
+      "aria-label",
+      "The profile is being downloaded.",
+    );
+    const create = screen.getByRole("button", { name: "Create Order" });
+    expect(create).toBeDisabled();
+    expect(create.parentElement).toHaveAttribute(
+      "aria-label",
+      "The profile already has a download order.",
+    );
+  });
+
+  it("disables Delete while the download order is pending", async () => {
+    serve(true);
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel Order" })).toBeEnabled();
+    const del = screen.getByRole("button", { name: "Delete" });
+    expect(del).toBeDisabled();
+    expect(del.parentElement).toHaveAttribute(
+      "aria-label",
+      "The profile has a pending download order.",
+    );
+  });
+
+  it("links the profile type and shows the state as a chip", async () => {
+    serve();
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByRole("link", { name: "default" }),
+    ).toHaveAttribute("href", "/profile-types/default");
+    expect(screen.getByText("Available")).toHaveClass("MuiChip-label");
+    expect(screen.getByText("MSISDN").nextElementSibling).toHaveTextContent(
+      "+15550123",
+    );
+    expect(
+      screen.getByText("SUCI key identifier").nextElementSibling,
+    ).toHaveTextContent("—");
+  });
+
+  it("filters the profiles by the profile type of the URL", async () => {
+    serve();
+    renderAt("/profiles?profile_type=default");
+
+    expect(
+      await screen.findByRole("link", { name: ICCID }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "default" })).toHaveAttribute(
+      "href",
+      "/profile-types/default",
+    );
+    expect(screen.getByText("Available")).toHaveClass("MuiChip-label");
+    expect(
+      screen.getByRole("combobox", { name: "Profile type" }),
+    ).toHaveTextContent("default");
+    expect(lists).toContain(
+      "/api/v1/profiles?page=1&per_page=25&profile_type=default",
+    );
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Profile type" }));
+    fireEvent.click(await screen.findByRole("option", { name: "All" }));
+
+    await waitFor(() =>
+      expect(lists).toContain("/api/v1/profiles?page=1&per_page=25"),
+    );
+  });
+
+  it("filters the profiles by the state of the URL", async () => {
+    serve();
+    renderAt("/profiles?state=installed");
+
+    expect(
+      await screen.findByRole("combobox", { name: "State" }),
+    ).toHaveTextContent("Installed");
+    await waitFor(() =>
+      expect(lists).toContain(
+        "/api/v1/profiles?page=1&per_page=25&state=installed",
+      ),
+    );
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "State" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Error" }));
+
+    await waitFor(() =>
+      expect(lists).toContain(
+        "/api/v1/profiles?page=1&per_page=25&state=error",
+      ),
+    );
+  });
+});
