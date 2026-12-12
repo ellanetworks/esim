@@ -11,6 +11,8 @@ import (
 
 var ErrUnsupportedCurve = errors.New("signer: unsupported curve")
 
+// SGP.22 v2.5 section 2.6.7.1
+// SGP.22 v3.1 section 2.6.5
 var (
 	OIDNamedCurveP256  = asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7}
 	OIDBrainpoolP256r1 = asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 7}
@@ -52,7 +54,6 @@ func UnsupportedCurve(oid asn1.ObjectIdentifier) *UnsupportedCurveError {
 	return &UnsupportedCurveError{Curve: name, OID: oid}
 }
 
-// SGP.22 v3.1 section 2.6.5
 func P256PublicKey(pub crypto.PublicKey) (*ecdsa.PublicKey, error) {
 	k, ok := pub.(*ecdsa.PublicKey)
 	if !ok {

@@ -178,3 +178,113 @@ func authenticateServerRequestHex() string {
 		ctxParamsHex(false),
 	)
 }
+
+const skiOv3 = "4edae3194dc176026458a5a6e121c8a8ec09cc6a"
+
+func euiccInfo1V3Hex() string {
+	return tlv("bf20",
+		"8203030100",
+		tlv("a9", tlv("04", skiOv3), tlv("04", skiO)),
+		"aa00",
+		tlv("b1", tlv("04", skiOv3)),
+		"880407000080",
+		"9303030100",
+	)
+}
+
+func wantEUICCInfo1V3() *EUICCInfo1 {
+	return &EUICCInfo1{
+		SVN:                    VersionType{3, 1, 0},
+		CIPKIDsForVerification: [][]byte{hexBytes(skiOv3), hexBytes(skiO)},
+		CIPKIDsForSigning:      [][]byte{},
+		CIPKIDsForSigningV3:    [][]byte{hexBytes(skiOv3)},
+		RSPCapability:          &asn1.BitString{Bytes: []byte{0x00, 0x00, 0x80}, BitLength: 17},
+		HighestSVN:             &VersionType{3, 1, 0},
+	}
+}
+
+func serverSigned1V3Hex(ciV3 bool) string {
+	session := []string{"8003030100", "8101ff"}
+	if ciV3 {
+		session = append(session, tlv("82", skiOv3))
+	}
+
+	return tlv("30",
+		"8003010203",
+		"811000112233445566778899aabbccddeeff",
+		"8304"+utf8Hex("smdp"),
+		"8410ffeeddccbbaa99887766554433221100",
+		tlv("a5", session...),
+		"86020560",
+	)
+}
+
+func wantServerSigned1V3(ciV3 bool) *ServerSigned1 {
+	v := &ServerSigned1{
+		TransactionID:       TransactionID{1, 2, 3},
+		EUICCChallenge:      Octet16{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
+		ServerAddress:       "smdp",
+		ServerChallenge:     Octet16{0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00},
+		SessionContext:      &SessionContext{ServerSVN: VersionType{3, 1, 0}, CRLStaplingV3Used: true},
+		ServerRSPCapability: &asn1.BitString{Bytes: []byte{0x60}, BitLength: 3},
+	}
+
+	if ciV3 {
+		v.SessionContext.EUICCCIPKIDToBeUsedV3 = hexBytes(skiOv3)
+	}
+
+	return v
+}
+
+const testICCID = "98102143658709214365"
+
+func ctxParamsV3Hex() string {
+	return tlv("a0",
+		tlv("80", utf8Hex("MATCHING-ID-1")),
+		tlv("a1", "800435290611", tlv("a1", "8003050000", "8a03100000", "8c020780", "8d0101", tlv("ae", "8003010000")), "82083529061112345678"),
+		"82020640",
+		tlv("5a", testICCID),
+		tlv("a3", tlv("82", "883737")),
+	)
+}
+
+func wantCtxParamsV3() CtxParams1 {
+	c := wantCtxParams(true)
+	iccid := ICCID(hexBytes(testICCID))
+	c.CommonAuthentication.OperationType = &asn1.BitString{Bytes: []byte{0x40}, BitLength: 2}
+	c.CommonAuthentication.ICCID = &iccid
+	c.CommonAuthentication.MatchingIDSource = &MatchingIDSource{Kind: MatchingIDSourceSMDS, SMDSOID: asn1.ObjectIdentifier{2, 999, 55}}
+
+	return c
+}
+
+func ctxParamsDeviceChangeHex() string {
+	return tlv("a1", tlv("5a", testICCID), tlv("a1", "800435290611", tlv("a1")))
+}
+
+func authenticateServerRequestV3Hex() string {
+	return tlv("bf38",
+		serverSigned1V3Hex(true),
+		tlv("5f37", "0102"),
+		fakeCertHex,
+		ctxParamsHex(false),
+		tlv("a1", "3003020103"),
+		tlv("a2", "3003020104"),
+	)
+}
+
+func authenticateServerResponseOkV3Hex() string {
+	return tlv("bf38", tlv("a0",
+		tlv("30",
+			"8003010203",
+			tlv("83", utf8Hex("smdp.example.com")),
+			"8410ffeeddccbbaa99887766554433221100",
+			minimalEUICCInfo2Hex(),
+			ctxParamsV3Hex(),
+		),
+		tlv("5f37", "aabb"),
+		fakeCertHex,
+		"3003020102",
+		tlv("a0", "3003020105", "3003020106"),
+	))
+}

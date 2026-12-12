@@ -53,13 +53,15 @@ This path returns a new access token for the session of the cookie.
 
 ## Log Out
 
-This path ends the session of the cookie and clears the cookie. It answers `204 No Content`.
+This path ends the session of the cookie, clears the cookie, and answers `204 No Content`.
 
 | Method | Path                  |
 | ------ | --------------------- |
 | POST   | `/api/v1/auth/logout` |
 
 ## Session Cookie
+
+The session cookie holds the session that refreshes the access token.
 
 | Name                    | When |
 | ----------------------- | ---- |

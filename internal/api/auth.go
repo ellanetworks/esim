@@ -70,16 +70,20 @@ type Permission string
 const public Permission = ""
 
 const (
-	PermSelf        Permission = "user:self"
-	PermManageUsers Permission = "user:admin"
+	PermSelf              Permission = "user:self"
+	PermManageUsers       Permission = "user:admin"
+	PermReadProfileTypes  Permission = "profile_type:read"
+	PermWriteProfileTypes Permission = "profile_type:write"
 )
 
-var readPermissions = []Permission{PermSelf}
+var readPermissions = []Permission{PermSelf, PermReadProfileTypes}
+
+var writePermissions = []Permission{PermWriteProfileTypes}
 
 var permissions = map[db.Role][]Permission{
-	db.RoleAdmin:          slices.Concat(readPermissions, []Permission{PermManageUsers}),
+	db.RoleAdmin:          slices.Concat(readPermissions, writePermissions, []Permission{PermManageUsers}),
 	db.RoleReadOnly:       readPermissions,
-	db.RoleNetworkManager: readPermissions,
+	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
 }
 
 func allowed(role db.Role, perm Permission) bool {

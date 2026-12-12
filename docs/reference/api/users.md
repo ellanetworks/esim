@@ -24,9 +24,11 @@ description: RESTful API reference for managing the users and API tokens of Ella
 | POST   | `/api/v1/users/{email}/api-tokens` | Admin | Create an API token for a user. |
 | DELETE | `/api/v1/users/{email}/api-tokens/{id}` | Admin | Delete an API token of a user. |
 
-List paths take the `page` (default `1`) and `per_page` (`1` to `100`, default `25`) query parameters, and return `items`, `page`, `per_page` and `total_count`.
+List paths take the `page` (default `1`) and `per_page` (default `25`) query parameters, and return `items`, `page`, `per_page` and `total_count`.
 
 ## User
+
+A user is a person who logs in to Ella eSIM, with a role.
 
 | Field          | Type    | Description |
 | -------------- | ------- | ----------- |
@@ -38,33 +40,37 @@ List paths take the `page` (default `1`) and `per_page` (`1` to `100`, default `
 
 ## Create a User
 
+This path creates a user.
+
 ### Request Body
 
 | Field         | Type    | Required | Description |
 | ------------- | ------- | -------- | ----------- |
 | `email`       | string  | Yes      | Email address. |
-| `password`    | string  | No       | 8 to 72 bytes. Without it, the user has no password. |
+| `password`    | string  | No       | Password. Without it, the user has no password. |
 | `role_id`     | int     | Yes      | Role. |
 | `role_pinned` | boolean | No       | Default `false`. |
 
-At most 50 users exist.
-
 ## Change My Password
+
+This path changes the password of the calling user.
 
 ### Request Body
 
 | Field              | Type   | Required | Description |
 | ------------------ | ------ | -------- | ----------- |
 | `current_password` | string | Yes      | Current password. |
-| `password`         | string | Yes      | New password, 8 to 72 bytes. |
+| `password`         | string | Yes      | New password. |
 
 ## Create an API Token
+
+This path creates an API token and returns its secret.
 
 ### Request Body
 
 | Field        | Type   | Required | Description |
 | ------------ | ------ | -------- | ----------- |
-| `name`       | string | Yes      | 3 to 50 characters, unique for the user. |
+| `name`       | string | Yes      | Name. |
 | `expires_at` | string | No       | RFC 3339 time. Without it, the token does not expire. |
 
 ### Response Fields
@@ -74,6 +80,8 @@ At most 50 users exist.
 | `token` | string | `ellaesim_`, the token ID, `_`, and the secret. Returned once. |
 
 ## API Token
+
+An API token is a long-lived token of a user, for scripts and tools.
 
 | Field          | Type   | Description |
 | -------------- | ------ | ----------- |

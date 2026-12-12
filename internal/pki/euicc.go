@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
@@ -24,8 +25,14 @@ type EUICCChain struct {
 }
 
 // SGP.22 v2.5 section 5.6.3
+// SGP.22 v3.1 section 5.6.3
 // SGP.22 v3.1 section 4.5.2.2
-func (s *Store) VerifyEUICCChain(euiccDER, eumDER []byte, now time.Time) (*EUICCChain, error) {
+func (s *Store) VerifyEUICCChain(euiccDER, eumDER, ciSKI []byte, variants []Variant, now time.Time) (*EUICCChain, error) {
+	selected, ok := s.Lookup(ciSKI)
+	if !ok {
+		return nil, certError(RoleCI, nil, fmt.Errorf("%w: selected CI %X", ErrUnknownCI, ciSKI))
+	}
+
 	eum, err := ParseCertificate(eumDER)
 	if err != nil {
 		return nil, certError(RoleEUM, nil, err)
@@ -38,7 +45,7 @@ func (s *Store) VerifyEUICCChain(euiccDER, eumDER []byte, now time.Time) (*EUICC
 
 	ci, ok := s.Lookup(eum.AuthorityKeyId)
 	if !ok {
-		return nil, certError(RoleEUM, eum, fmt.Errorf("%w: authority key identifier %X", ErrUnknownCI, eum.AuthorityKeyId))
+		return nil, certError(RoleEUM, eum, fmt.Errorf("%w: %w: authority key identifier %X", ErrCIMismatch, ErrUnknownCI, eum.AuthorityKeyId))
 	}
 
 	if err := checkValidity(ci.Certificate, now); err != nil {
@@ -71,6 +78,26 @@ func (s *Store) VerifyEUICCChain(euiccDER, eumDER []byte, now time.Time) (*EUICC
 		return nil, certError(RoleEUICC, euicc, err)
 	}
 
+	if err := s.checkRevocation(RoleCI, ci.Certificate, ci.Certificate, now); err != nil {
+		return nil, err
+	}
+
+	if err := s.checkRevocation(RoleEUM, eum, ci.Certificate, now); err != nil {
+		return nil, err
+	}
+
+	if err := s.checkRevocation(RoleEUICC, euicc, eum, now); err != nil {
+		return nil, err
+	}
+
+	if ci != selected {
+		return nil, certError(RoleEUM, eum, fmt.Errorf("%w: chain ends at CI %X, selected %X", ErrCIMismatch, ci.SKI, selected.SKI))
+	}
+
+	if !slices.Contains(variants, variant) {
+		return nil, certError(RoleEUM, eum, fmt.Errorf("%w: variant %s, allowed %v", ErrCIMismatch, variant, variants))
+	}
+
 	return &EUICCChain{EUICC: euicc, EUM: eum, CI: ci, EID: eid, Variant: variant}, nil
 }
 
@@ -87,6 +114,12 @@ func eumVariant(eum *x509.Certificate) (Variant, error) {
 	}
 }
 
+type subtree struct {
+	orgs    []string
+	serials []string
+}
+
+// SGP.22 v2.5 section 4.5.2.2
 // SGP.22 v3.1 section 4.5.2.1.0.2
 // SGP.22 v3.1 section 4.5.2.2
 func checkEID(euicc, eum *x509.Certificate, variant Variant) (string, error) {
@@ -95,30 +128,35 @@ func checkEID(euicc, eum *x509.Certificate, variant Variant) (string, error) {
 		return "", fmt.Errorf("%w: subject serialNumber %q", ErrInvalidEID, eid)
 	}
 
-	orgs, nameEINs, err := nameConstraints(eum)
+	subtrees, err := nameConstraints(eum)
 	if err != nil {
 		return "", err
-	}
-
-	if len(orgs) == 0 {
-		return "", fmt.Errorf("%w: no permitted organization", ErrNameConstraints)
 	}
 
 	if len(euicc.Subject.Organization) == 0 {
 		return "", fmt.Errorf("%w: eUICC subject has no organization", ErrNameConstraints)
 	}
 
-	for _, o := range euicc.Subject.Organization {
-		if !slices.Contains(orgs, o) {
-			return "", fmt.Errorf("%w: organization %q not permitted", ErrNameConstraints, o)
+	var permitted []subtree
+
+	for _, st := range subtrees {
+		if organizationsPermitted(euicc.Subject.Organization, st.orgs) {
+			permitted = append(permitted, st)
 		}
 	}
 
-	eins := nameEINs
-	if variant != VariantO {
-		if eins, err = permittedEINs(eum); err != nil {
-			return "", err
+	if len(permitted) == 0 {
+		return "", fmt.Errorf("%w: organization %q not permitted", ErrNameConstraints, euicc.Subject.Organization)
+	}
+
+	var eins []string
+
+	if variant == VariantO {
+		for _, st := range permitted {
+			eins = append(eins, st.serials...)
 		}
+	} else if eins, err = permittedEINs(eum); err != nil {
+		return "", err
 	}
 
 	for _, ein := range eins {
@@ -130,14 +168,49 @@ func checkEID(euicc, eum *x509.Certificate, variant Variant) (string, error) {
 	return "", fmt.Errorf("%w: %s not in %v", ErrEIDNotPermitted, eid, eins)
 }
 
+func organizationsPermitted(subject, permitted []string) bool {
+	if len(permitted) == 0 {
+		return false
+	}
+
+	for _, o := range subject {
+		if !slices.ContainsFunc(permitted, func(p string) bool { return caseIgnoreMatch(o, p) }) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// RFC 5280 section 7.1
+func caseIgnoreMatch(a, b string) bool {
+	return strings.EqualFold(prepareString(a), prepareString(b))
+}
+
+func prepareString(s string) string {
+	var b strings.Builder
+
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteRune(' ')
+		case unicode.In(r, unicode.Cc, unicode.Cf):
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
 // RFC 5280 section 4.2.1.10
-func nameConstraints(eum *x509.Certificate) (orgs, serials []string, err error) {
+func nameConstraints(eum *x509.Certificate) ([]subtree, error) {
 	var raw []byte
 
 	for _, e := range eum.Extensions {
 		if e.Id.Equal(oidExtNameConstr) {
 			if !e.Critical {
-				return nil, nil, fmt.Errorf("%w: extension not critical", ErrNameConstraints)
+				return nil, fmt.Errorf("%w: extension not critical", ErrNameConstraints)
 			}
 
 			raw = e.Value
@@ -145,7 +218,7 @@ func nameConstraints(eum *x509.Certificate) (orgs, serials []string, err error) 
 	}
 
 	if raw == nil {
-		return nil, nil, fmt.Errorf("%w: missing extension", ErrNameConstraints)
+		return nil, fmt.Errorf("%w: missing extension", ErrNameConstraints)
 	}
 
 	var constraints, permitted cryptobyte.String
@@ -153,25 +226,29 @@ func nameConstraints(eum *x509.Certificate) (orgs, serials []string, err error) 
 	input := cryptobyte.String(raw)
 	if !input.ReadASN1(&constraints, cbasn1.SEQUENCE) || !input.Empty() ||
 		!constraints.ReadASN1(&permitted, cbasn1.Tag(0).Constructed().ContextSpecific()) {
-		return nil, nil, fmt.Errorf("%w: malformed or without permitted subtrees", ErrNameConstraints)
+		return nil, fmt.Errorf("%w: malformed or without permitted subtrees", ErrNameConstraints)
 	}
 
 	if !constraints.Empty() {
-		return nil, nil, fmt.Errorf("%w: excluded subtrees not supported", ErrNameConstraints)
+		return nil, fmt.Errorf("%w: excluded subtrees not supported", ErrNameConstraints)
 	}
 
-	for !permitted.Empty() {
-		var subtree, base cryptobyte.String
+	var subtrees []subtree
 
-		if !permitted.ReadASN1(&subtree, cbasn1.SEQUENCE) ||
-			!subtree.ReadASN1(&base, cbasn1.Tag(4).Constructed().ContextSpecific()) {
-			return nil, nil, fmt.Errorf("%w: only directoryName subtrees are supported", ErrNameConstraints)
+	for !permitted.Empty() {
+		var general, base cryptobyte.String
+
+		if !permitted.ReadASN1(&general, cbasn1.SEQUENCE) ||
+			!general.ReadASN1(&base, cbasn1.Tag(4).Constructed().ContextSpecific()) {
+			return nil, fmt.Errorf("%w: only directoryName subtrees are supported", ErrNameConstraints)
 		}
 
 		var rdns pkix.RDNSequence
 		if rest, err := asn1.Unmarshal(base, &rdns); err != nil || len(rest) != 0 {
-			return nil, nil, fmt.Errorf("%w: malformed directoryName", ErrNameConstraints)
+			return nil, fmt.Errorf("%w: malformed directoryName", ErrNameConstraints)
 		}
+
+		var st subtree
 
 		for _, rdn := range rdns {
 			for _, atv := range rdn {
@@ -179,19 +256,21 @@ func nameConstraints(eum *x509.Certificate) (orgs, serials []string, err error) 
 
 				switch {
 				case !ok:
-					return nil, nil, fmt.Errorf("%w: non-string attribute %s", ErrNameConstraints, atv.Type)
+					return nil, fmt.Errorf("%w: non-string attribute %s", ErrNameConstraints, atv.Type)
 				case atv.Type.Equal(oidAttrOrg):
-					orgs = append(orgs, value)
+					st.orgs = append(st.orgs, value)
 				case atv.Type.Equal(oidAttrSerial):
-					serials = append(serials, value)
+					st.serials = append(st.serials, value)
 				default:
-					return nil, nil, fmt.Errorf("%w: unsupported attribute %s", ErrNameConstraints, atv.Type)
+					return nil, fmt.Errorf("%w: unsupported attribute %s", ErrNameConstraints, atv.Type)
 				}
 			}
 		}
+
+		subtrees = append(subtrees, st)
 	}
 
-	return orgs, serials, nil
+	return subtrees, nil
 }
 
 // SGP.22 v3.1 section 2.4a.1.0

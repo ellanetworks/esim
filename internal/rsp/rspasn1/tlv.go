@@ -4,6 +4,7 @@ import (
 	"encoding/asn1"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/cryptobyte"
@@ -21,6 +22,7 @@ const (
 	tagUTF8String  Tag = 0x0C
 	tagSequence    Tag = 0x30
 
+	tagICCID     Tag = 0x5A
 	tagSignature Tag = 0x5F37
 
 	tagEUICCInfo1                Tag = 0xBF20
@@ -182,10 +184,15 @@ func readSingle(b []byte, tag Tag, name string) (element, error) {
 }
 
 type field struct {
-	name     string
-	tag      Tag
-	optional bool
-	decode   func(el element) error
+	name         string
+	tag          Tag
+	alternatives []Tag
+	optional     bool
+	decode       func(el element) error
+}
+
+func (f field) matches(tag Tag) bool {
+	return f.tag == tag || slices.Contains(f.alternatives, tag)
 }
 
 // SGP.22 v2.5 section 2.8
@@ -204,7 +211,7 @@ func decodeFields(name string, content cryptobyte.String, fields []field) error 
 		)
 
 		for i, f := range fields[next:] {
-			if f.tag == el.tag {
+			if f.matches(el.tag) {
 				match, skipped = &fields[next+i], fields[next:next+i]
 				break
 			}
@@ -212,7 +219,7 @@ func decodeFields(name string, content cryptobyte.String, fields []field) error 
 
 		if match == nil {
 			for _, f := range fields {
-				if f.tag == el.tag {
+				if f.matches(el.tag) {
 					return malformed("%s: field %s duplicated or out of order", name, f.name)
 				}
 			}
@@ -296,6 +303,44 @@ func addUTF8(b *cryptobyte.Builder, tag Tag, name, v string) {
 	addOctets(b, tag, []byte(v))
 }
 
+func addSizedUTF8(b *cryptobyte.Builder, tag Tag, name, v string, maxChars int) {
+	if n := utf8.RuneCountInString(v); n > maxChars {
+		b.SetError(fmt.Errorf("rspasn1: %s has %d characters, want at most %d", name, n, maxChars))
+		return
+	}
+
+	addUTF8(b, tag, name, v)
+}
+
+func addBool(b *cryptobyte.Builder, tag Tag, v bool) {
+	value := byte(0x00)
+	if v {
+		value = 0xFF
+	}
+
+	addOctets(b, tag, []byte{value})
+}
+
+func addNull(b *cryptobyte.Builder, tag Tag) {
+	addOctets(b, tag, nil)
+}
+
+func addOID(b *cryptobyte.Builder, tag Tag, name string, oid asn1.ObjectIdentifier) {
+	der, err := asn1.Marshal(oid)
+	if err != nil {
+		b.SetError(fmt.Errorf("rspasn1: %s: %w", name, err))
+		return
+	}
+
+	el, err := readSingle(der, Tag(cbasn1.OBJECT_IDENTIFIER), name)
+	if err != nil {
+		b.SetError(err)
+		return
+	}
+
+	addOctets(b, tag, el.content)
+}
+
 func addInt(b *cryptobyte.Builder, tag Tag, v int64) {
 	if !tag.lowForm() {
 		b.SetError(fmt.Errorf("rspasn1: INTEGER with tag %s not supported", tag))
@@ -305,7 +350,7 @@ func addInt(b *cryptobyte.Builder, tag Tag, v int64) {
 	b.AddASN1Int64WithTag(v, cbasn1.Tag(tag))
 }
 
-func addBitString(b *cryptobyte.Builder, tag Tag, name string, v asn1.BitString) {
+func addNamedBits(b *cryptobyte.Builder, tag Tag, name string, v asn1.BitString) {
 	padding := len(v.Bytes)*8 - v.BitLength
 	if padding < 0 || padding > 7 || (len(v.Bytes) == 0 && v.BitLength != 0) {
 		b.SetError(fmt.Errorf("rspasn1: %s has an invalid bit length", name))
@@ -316,6 +361,9 @@ func addBitString(b *cryptobyte.Builder, tag Tag, name string, v asn1.BitString)
 		b.SetError(fmt.Errorf("rspasn1: %s has non-zero padding bits", name))
 		return
 	}
+
+	v = trimNamedBits(v)
+	padding = len(v.Bytes)*8 - v.BitLength
 
 	addTLV(b, tag, func(c *cryptobyte.Builder) {
 		c.AddUint8(uint8(padding))
@@ -390,7 +438,7 @@ func integer(el element) (int64, error) {
 	return v, nil
 }
 
-func bitString(el element) (asn1.BitString, error) {
+func namedBits(el element) (asn1.BitString, error) {
 	if err := primitive(el); err != nil {
 		return asn1.BitString{}, err
 	}
@@ -410,7 +458,95 @@ func bitString(el element) (asn1.BitString, error) {
 		return asn1.BitString{}, malformed("non-zero BIT STRING padding bits")
 	}
 
-	return asn1.BitString{Bytes: append([]byte{}, data...), BitLength: len(data)*8 - padding}, nil
+	return trimNamedBits(asn1.BitString{Bytes: data, BitLength: len(data)*8 - padding}), nil
+}
+
+func trimNamedBits(v asn1.BitString) asn1.BitString {
+	n := v.BitLength
+	for n > 0 && v.At(n-1) == 0 {
+		n--
+	}
+
+	return asn1.BitString{Bytes: append([]byte{}, v.Bytes[:(n+7)/8]...), BitLength: n}
+}
+
+func boolean(el element) (bool, error) {
+	b, err := octets(el, 1, 1)
+	if err != nil {
+		return false, err
+	}
+
+	switch b[0] {
+	case 0x00:
+		return false, nil
+	case 0xFF:
+		return true, nil
+	default:
+		return false, malformed("BOOLEAN value %#x", b[0])
+	}
+}
+
+func null(el element) error {
+	_, err := octets(el, 0, 0)
+	return err
+}
+
+func objectIdentifier(el element) (asn1.ObjectIdentifier, error) {
+	if err := primitive(el); err != nil {
+		return nil, err
+	}
+
+	var (
+		oid asn1.ObjectIdentifier
+		b   cryptobyte.Builder
+	)
+
+	b.AddASN1(cbasn1.OBJECT_IDENTIFIER, func(b *cryptobyte.Builder) { b.AddBytes(el.content) })
+
+	der, err := b.Bytes()
+	if err != nil {
+		return nil, malformed("OBJECT IDENTIFIER: %v", err)
+	}
+
+	s := cryptobyte.String(der)
+	if !s.ReadASN1ObjectIdentifier(&oid) || !s.Empty() {
+		return nil, malformed("invalid OBJECT IDENTIFIER")
+	}
+
+	return oid, nil
+}
+
+func sizedUTF8String(el element, maxChars int) (string, error) {
+	s, err := utf8String(el)
+	if err != nil {
+		return "", err
+	}
+
+	if n := utf8.RuneCountInString(s); n > maxChars {
+		return "", malformed("%d characters, want at most %d", n, maxChars)
+	}
+
+	return s, nil
+}
+
+func sequenceOfCertificates(el element) ([][]byte, error) {
+	out := [][]byte{}
+	content := el.content
+
+	for !content.Empty() {
+		item, err := readElement(&content)
+		if err != nil {
+			return nil, err
+		}
+
+		if item.tag != tagSequence {
+			return nil, malformed("item tag %s, want %s", item.tag, tagSequence)
+		}
+
+		out = append(out, certificate(item))
+	}
+
+	return out, nil
 }
 
 func sequenceOfOctets(el element) ([][]byte, error) {

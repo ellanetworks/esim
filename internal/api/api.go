@@ -16,6 +16,7 @@ type Config struct {
 	Metrics      prometheus.Gatherer
 	Requests     *RequestMetrics
 	Auth         AuthStore
+	ProfileTypes ProfileTypeStore
 	JWTSecret    func() []byte
 	SecureCookie bool
 	BcryptCost   int
@@ -96,5 +97,11 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/users/{email}/api-tokens", PermManageUsers, a.needsLogin(ListAPITokens(a, userOfPath(cfg)))},
 		{"POST /api/v1/users/{email}/api-tokens", PermManageUsers, a.needsLogin(CreateAPIToken(a, userOfPath(cfg)))},
 		{"DELETE /api/v1/users/{email}/api-tokens/{id}", PermManageUsers, a.needsLogin(DeleteAPIToken(a, userOfPath(cfg)))},
+
+		{"GET /api/v1/profile-types", PermReadProfileTypes, ListProfileTypes(a)},
+		{"POST /api/v1/profile-types", PermWriteProfileTypes, CreateProfileType(a)},
+		{"GET /api/v1/profile-types/{name}", PermReadProfileTypes, GetProfileType(a)},
+		{"PUT /api/v1/profile-types/{name}", PermWriteProfileTypes, UpdateProfileType(a)},
+		{"DELETE /api/v1/profile-types/{name}", PermWriteProfileTypes, DeleteProfileType(a)},
 	}
 }

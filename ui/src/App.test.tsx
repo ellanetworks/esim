@@ -64,6 +64,7 @@ describe("App", () => {
         .map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual([
       ["Dashboard", "/dashboard"],
+      ["Profile Types", "/profile-types"],
       ["Users", "/users"],
     ]);
     expect(screen.getByRole("main")).toBeInTheDocument();
@@ -104,7 +105,7 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a Read Only user the Dashboard and not Users", async () => {
+  it("shows a Read Only user the Dashboard and Profile Types, not Users", async () => {
     serve(RoleID.ReadOnly);
     renderAt("/users");
 
@@ -115,7 +116,7 @@ describe("App", () => {
       within(screen.getByRole("navigation", { name: "Main" }))
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Dashboard"]);
+    ).toEqual(["Dashboard", "Profile Types"]);
   });
 
   it("opens the profile from the account menu", async () => {

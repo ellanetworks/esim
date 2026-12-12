@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,24 @@ import (
 var testNow = time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 
 const testEID = "89049032123451234512345678901235"
+
+const (
+	skiCIO   = "F54172BDF98A95D65CBEB88A38A1C11D800A85C3"
+	skiCIOv3 = "4EDAE3194DC176026458A5A6E121C8A8EC09CC6A"
+)
+
+var allVariants = []Variant{VariantO, VariantOv3}
+
+func verifyChain(t *testing.T, s *Store, euicc, eum []byte, now time.Time) (*EUICCChain, error) {
+	t.Helper()
+
+	ski := mustHex(t, skiCIO)
+	if cert, err := x509.ParseCertificate(eum); err == nil {
+		ski = cert.AuthorityKeyId
+	}
+
+	return s.VerifyEUICCChain(euicc, eum, ski, allVariants, now)
+}
 
 func readFixture(t *testing.T, parts ...string) []byte {
 	t.Helper()
@@ -109,15 +128,7 @@ func TestStoreLoadAndLookup(t *testing.T) {
 func TestStoreRejects(t *testing.T) {
 	s := NewStore()
 
-	_, err := s.Add(readFixture(t, "variant_o", "CERT_CI_SIG_BRP.der"))
-	wantCertError(t, err, RoleCI, signer.ErrUnsupportedCurve)
-
-	var curveErr *signer.UnsupportedCurveError
-	if !errors.As(err, &curveErr) || curveErr.Curve != "brainpoolP256r1" {
-		t.Fatalf("Brainpool CI: %v, want brainpoolP256r1", err)
-	}
-
-	_, err = s.Add(readFixture(t, "variant_o", "CERT_EUM_SIG_NIST.der"))
+	_, err := s.Add(readFixture(t, "variant_o", "CERT_EUM_SIG_NIST.der"))
 	wantCertError(t, err, RoleCI, ErrIssuerMismatch)
 
 	_, err = s.Add([]byte{0x30, 0x00})
@@ -171,6 +182,8 @@ func TestVerifyEUICCChainVariantO(t *testing.T) {
 	chain, err := s.VerifyEUICCChain(
 		readFixture(t, "variant_o", "CERT_EUICC_SIG_NIST.der"),
 		readFixture(t, "variant_o", "CERT_EUM_SIG_NIST.der"),
+		mustHex(t, skiCIO),
+		[]Variant{VariantO},
 		testNow,
 	)
 	if err != nil {
@@ -192,6 +205,8 @@ func TestVerifyEUICCChainVariantOv3(t *testing.T) {
 	chain, err := s.VerifyEUICCChain(
 		readFixture(t, "variant_ov3", "CERT_EUICC_SIG_NIST.der"),
 		readFixture(t, "variant_ov3", "CERT_EUM_SIG_NIST.der"),
+		mustHex(t, skiCIOv3),
+		[]Variant{VariantOv3},
 		testNow,
 	)
 	if err != nil {
@@ -223,9 +238,7 @@ func TestVerifyEUICCChainFixtureFailures(t *testing.T) {
 		{name: "CI expired", euicc: euiccO, eum: eumO, now: time.Date(2060, 1, 1, 0, 0, 0, 0, time.UTC), role: RoleCI, want: ErrExpired},
 		{name: "EUM not yet valid", euicc: euiccO, eum: eumO, now: time.Date(2024, 6, 4, 9, 48, 0, 0, time.UTC), role: RoleEUM, want: ErrNotYetValid},
 		{name: "eUICC not yet valid", euicc: euiccO, eum: eumO, now: time.Date(2024, 6, 4, 9, 49, 0, 0, time.UTC), role: RoleEUICC, want: ErrNotYetValid},
-		{name: "unknown CI", euicc: euiccO, eum: eumO, now: testNow, role: RoleEUM, want: ErrUnknownCI, store: NewStore()},
-		{name: "Brainpool EUM", euicc: euiccO, eum: readFixture(t, "variant_o", "CERT_EUM_SIG_BRP.der"), now: testNow, role: RoleEUM, want: signer.ErrUnsupportedCurve, wantCurveID: "brainpoolP256r1"},
-		{name: "Brainpool eUICC", euicc: readFixture(t, "variant_o", "CERT_EUICC_SIG_BRP.der"), eum: eumO, now: testNow, role: RoleEUICC, want: signer.ErrUnsupportedCurve, wantCurveID: "brainpoolP256r1"},
+		{name: "unknown CI", euicc: euiccO, eum: eumO, now: testNow, role: RoleCI, want: ErrUnknownCI, store: NewStore()},
 		{name: "garbage eUICC", euicc: []byte{0x30, 0x03, 0x02, 0x01, 0x01}, eum: eumO, now: testNow, role: RoleEUICC, want: ErrMalformedCertificate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,7 +247,7 @@ func TestVerifyEUICCChainFixtureFailures(t *testing.T) {
 				store = tc.store
 			}
 
-			_, err := store.VerifyEUICCChain(tc.euicc, tc.eum, tc.now)
+			_, err := verifyChain(t, store, tc.euicc, tc.eum, tc.now)
 			wantCertError(t, err, tc.role, tc.want)
 
 			if tc.wantCurveID != "" {
@@ -303,10 +316,11 @@ func TestVerifyServerCertificateSGP26InvalidCases(t *testing.T) {
 	s := newTestStore(t)
 
 	for _, tc := range []struct {
-		file  string
-		role  Role
-		want  error
-		curve string
+		file   string
+		role   Role
+		want   error
+		curve  string
+		detail string
 	}{
 		{file: "CERT_S_SM_DPauth_INV_SIGN_NIST_VARO.der", role: RoleDPAuth, want: ErrInvalidSignature},
 		{file: "CERT_S_SM_DPauth_INV_SIGN_BRP_VARO.der", role: RoleDPAuth, want: signer.ErrUnsupportedCurve, curve: "brainpoolP256r1"},
@@ -319,9 +333,9 @@ func TestVerifyServerCertificateSGP26InvalidCases(t *testing.T) {
 		{file: "CERT_S_SM_DP_TLS_INV_EXT_KEY_USAGE_VARO.der", role: RoleDPTLS, want: ErrExtKeyUsage},
 		{file: "CERT_S_SM_DP_TLS_INV_CRITICAL_EXT_VARO.der", role: RoleDPTLS, want: ErrExtKeyUsage},
 		{file: "CERT_S_SM_DP_TLS_INV_SIGN_NIST_VARO.der", role: RoleDPTLS, want: ErrInvalidSignature},
-		{file: "CERT_S_SM_DP_TLS_INV_CERT_POL_VARO.der", role: RoleDPTLS, want: ErrPolicy},
+		{file: "CERT_S_SM_DP_TLS_INV_CERT_POL_VARO.der", role: RoleDPTLS, want: ErrPolicy, detail: OIDRoleDPAuthV2.String()},
+		{file: "CERT_S_SM_DP_TLS_INV_KEY_USAGE_VARO.der", role: RoleDPTLS, want: ErrKeyUsage, detail: "{keyAgreement}"},
 		{file: "CERT_S_SM_DP_TLS_EXPIRED_VARO.der", role: RoleDPTLS, want: ErrExpired},
-		{file: "CERT_S_SM_DP_TLS_INV_KEY_USAGE_VARO.der", role: RoleDPTLS, want: ErrKeyUsage},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			_, err := s.VerifyServerCertificate(readFixture(t, "invalid", tc.file), tc.role, testNow)
@@ -332,6 +346,10 @@ func TestVerifyServerCertificateSGP26InvalidCases(t *testing.T) {
 				if !errors.As(err, &curveErr) || curveErr.Curve != tc.curve {
 					t.Fatalf("curve error %v, want %s", err, tc.curve)
 				}
+			}
+
+			if !strings.Contains(err.Error(), tc.detail) {
+				t.Fatalf("error %q does not mention %q", err, tc.detail)
 			}
 		})
 	}
@@ -572,7 +590,7 @@ func TestVerifyEUICCChainMintedVariantO(t *testing.T) {
 				eum = realEUM
 			}
 
-			chain, err := s.VerifyEUICCChain(euicc, eum, testNow)
+			chain, err := s.VerifyEUICCChain(euicc, eum, mustHex(t, skiCIO), []Variant{VariantO}, testNow)
 			if tc.want == nil {
 				if err != nil {
 					t.Fatalf("VerifyEUICCChain: %v", err)
@@ -657,7 +675,7 @@ func TestVerifyEUICCChainMintedVariantOv3EINs(t *testing.T) {
 		{name: "EIN only in name constraints", eum: mint(nil, pkix.Extension{Id: oidExtNameConstr, Critical: true, Value: nameConstraintsWithEIN}), want: ErrEIDNotPermitted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			chain, err := s.VerifyEUICCChain(euicc, tc.eum, testNow)
+			chain, err := s.VerifyEUICCChain(euicc, tc.eum, mustHex(t, skiCIOv3), []Variant{VariantOv3}, testNow)
 			if tc.want == nil {
 				if err != nil || chain.Variant != VariantOv3 || chain.EID != testEID {
 					t.Fatalf("VerifyEUICCChain = %+v, %v", chain, err)

@@ -2,9 +2,11 @@ package rspasn1
 
 import (
 	"bytes"
+	"encoding/asn1"
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +128,70 @@ func knownVectors() []struct {
 				EUMCertificate:   hexBytes("3003020102"),
 			}},
 		},
+		{name: "EUICCInfo1 v3 with only the V3 signing list", typ: "EUICCInfo1", hex: euiccInfo1V3Hex(), want: wantEUICCInfo1V3()},
+		{name: "ServerSigned1 v3 selecting a V3 CI", typ: "ServerSigned1", hex: serverSigned1V3Hex(true), want: wantServerSigned1V3(true)},
+		{name: "ServerSigned1 v3 without V3 CI", typ: "ServerSigned1", hex: serverSigned1V3Hex(false), want: wantServerSigned1V3(false)},
+		{name: "CtxParams1 v3 common authentication", typ: "CtxParams1", hex: ctxParamsV3Hex(), want: ptr(wantCtxParamsV3())},
+		{
+			name: "CtxParams1 device change",
+			typ:  "CtxParams1",
+			hex:  ctxParamsDeviceChangeHex(),
+			want: &CtxParams1{Unsupported: &UnsupportedCtxParams{Alternative: CtxParamsForDeviceChange, Raw: hexBytes(ctxParamsDeviceChangeHex())}},
+		},
+		{
+			name: "CtxParams1 profile recovery",
+			typ:  "CtxParams1",
+			hex:  tlv("a2", tlv("5a", testICCID)),
+			want: &CtxParams1{Unsupported: &UnsupportedCtxParams{Alternative: CtxParamsForProfileRecovery, Raw: hexBytes(tlv("a2", tlv("5a", testICCID)))}},
+		},
+		{
+			name: "CtxParams1 push service registration",
+			typ:  "CtxParams1",
+			hex:  tlv("a3", "8000"),
+			want: &CtxParams1{Unsupported: &UnsupportedCtxParams{Alternative: CtxParamsForPushServiceRegistration, Raw: hexBytes(tlv("a3", "8000"))}},
+		},
+		{
+			name: "AuthenticateServerRequest v3 without euiccCiPKIdToBeUsed",
+			typ:  "AuthenticateServerRequest",
+			hex:  authenticateServerRequestV3Hex(),
+			want: &AuthenticateServerRequest{
+				ServerSigned1:     *wantServerSigned1V3(true),
+				ServerSignature1:  []byte{1, 2},
+				ServerCertificate: hexBytes(fakeCertHex),
+				CtxParams1:        wantCtxParams(false),
+				OtherCertsInChain: [][]byte{hexBytes("3003020103")},
+				CRLList:           [][]byte{hexBytes("3003020104")},
+			},
+		},
+		{
+			name: "AuthenticateServerRequest v3 with empty euiccCiPKIdToBeUsed",
+			typ:  "AuthenticateServerRequest",
+			hex:  tlv("bf38", serverSigned1V3Hex(true), tlv("5f37", "0102"), "0400", fakeCertHex, ctxParamsHex(false)),
+			want: &AuthenticateServerRequest{
+				ServerSigned1:       *wantServerSigned1V3(true),
+				ServerSignature1:    []byte{1, 2},
+				EUICCCIPKIDToBeUsed: []byte{},
+				ServerCertificate:   hexBytes(fakeCertHex),
+				CtxParams1:          wantCtxParams(false),
+			},
+		},
+		{
+			name: "AuthenticateServerResponse v3 ok",
+			typ:  "AuthenticateServerResponse",
+			hex:  authenticateServerResponseOkV3Hex(),
+			want: &AuthenticateServerResponse{Ok: &AuthenticateResponseOk{
+				EUICCSigned1: func() EUICCSigned1 {
+					v := wantEUICCSigned1(wantMinimalEUICCInfo2())
+					v.CtxParams1 = wantCtxParamsV3()
+
+					return v
+				}(),
+				EUICCSignature1:   []byte{0xaa, 0xbb},
+				EUICCCertificate:  hexBytes(fakeCertHex),
+				EUMCertificate:    hexBytes("3003020102"),
+				OtherCertsInChain: [][]byte{hexBytes("3003020105"), hexBytes("3003020106")},
+			}},
+		},
 		{
 			name: "AuthenticateServerResponse error",
 			typ:  "AuthenticateServerResponse",
@@ -197,9 +263,9 @@ func TestSignedRawIsKept(t *testing.T) {
 
 func TestEUICCInfo2ToleratesExtensions(t *testing.T) {
 	for name, extra := range map[string][]string{
-		"v3 lpaMode, signing list V3 and highestSvn": {"900101", tlv("b1", tlv("04", skiO)), "9303030100"},
-		"high-tag private field":                     {"df7f0100"},
-		"constructed unknown field":                  {tlv("bf63", tlv("30", "0101ff"))},
+		"v3 lpaMode, additionalEuiccInfo and highestSvn": {"900101", "920100", "9303030100"},
+		"high-tag private field":                         {"df7f0100"},
+		"constructed unknown field":                      {tlv("bf63", tlv("30", "0101ff"))},
 	} {
 		got, err := DecodeEUICCInfo2(unhex(t, euiccInfo2Hex(extra...)))
 		if err != nil {
@@ -278,14 +344,28 @@ func TestStrictDERRejections(t *testing.T) {
 		{"transactionId too long", "ServerSigned1", tlv("30", tlv("80", "00112233445566778899aabbccddeeff00"), "8110"+serverSigned1Hex[18:50], "8300", "8410"+serverSigned1Hex[18:50])},
 		{"euiccChallenge too short", "ServerSigned1", tlv("30", "800101", "810100", "8300", "8410"+serverSigned1Hex[18:50])},
 		{"invalid UTF-8 serverAddress", "ServerSigned1", tlv("30", "800101", "8110"+serverSigned1Hex[18:50], "8301ff", "8410"+serverSigned1Hex[18:50])},
-		{"unknown CtxParams1 alternative", "CtxParams1", tlv("a1", "800101")},
+		{"unknown CtxParams1 alternative", "CtxParams1", tlv("a4", "800101")},
+		{"primitive CtxParams1 alternative", "CtxParams1", "8100"},
+		{"iccid too short", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("5a", "981021436587092143"))},
+		{"matchingIdSource none with content", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("a3", "800100"))},
+		{"matchingIdSource unknown alternative", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("a3", "8300"))},
+		{"matchingIdSource two alternatives", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("a3", "8000", "8100"))},
+		{"matchingIdSource bad OID", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("a3", "820188"))},
+		{"matchingIdSource empty OID", "CtxParams1", tlv("a0", ctxParamsHex(false)[4:], tlv("a3", "8200"))},
+		{"crlStaplingV3Used not DER", "ServerSigned1", tlv("30", serverSigned1Hex[4:], tlv("a5", "8003030100", "810101"))},
+		{"crlStaplingV3Used too long", "ServerSigned1", tlv("30", serverSigned1Hex[4:], tlv("a5", "8003030100", "8102ffff"))},
+		{"sessionContext missing serverSvn", "ServerSigned1", tlv("30", serverSigned1Hex[4:], tlv("a5", "8101ff"))},
+		{"EUICCInfo1 V3 list before signing list", "EUICCInfo1", tlv("bf20", "8203020200", "a900", "b100", "aa00")},
+		{"EUICCInfo1 bad highestSvn", "EUICCInfo1", tlv("bf20", "8203020200", "a900", "aa00", "930103")},
+		{"sasAcreditationNumber over 64 characters", "EUICCInfo2", tlv("bf22", "8103020300", "8203020200", "8303040100", "8400", "850100", "880100", "a900", "aa00", "0403000201", tlv("0c", utf8Hex(strings.Repeat("a", 65))))},
+		{"otherCertsInChain item not a certificate", "AuthenticateServerResponse", tlv("bf38", tlv("a0", euiccSigned1Hex(minimalEUICCInfo2Hex()), "5f3700", fakeCertHex, fakeCertHex, tlv("a0", "0400")))},
 		{"CtxParams1 trailing data", "CtxParams1", ctxParamsHex(false) + "00"},
 		{"unknown response alternative", "AuthenticateServerResponse", tlv("bf38", tlv("a2", "800101"))},
 		{"two response alternatives", "AuthenticateServerResponse", tlv("bf38", authenticateResponseErrorHex[6:], authenticateResponseErrorHex[6:])},
 		{"response missing eumCertificate", "AuthenticateServerResponse", tlv("bf38", tlv("a0", euiccSigned1Hex(minimalEUICCInfo2Hex()), "5f3700", fakeCertHex))},
 		{"error code not INTEGER", "AuthenticateServerResponse", tlv("bf38", tlv("a1", "8003010203", "040106"))},
 		{"request missing ctxParams1", "AuthenticateServerRequest", tlv("bf38", serverSigned1Hex, "5f3700", "0400", fakeCertHex)},
-		{"request bad certificate length", "AuthenticateServerRequest", tlv("bf38", serverSigned1Hex, "5f3700", "0400", "3005020101", ctxParamsHex(false))},
+		{"request bad certificate length", "AuthenticateServerRequest", tlv("bf38", serverSigned1Hex, "5f3700", "0400", "3005020101")},
 		{"EUICCInfo2 missing ppVersion", "EUICCInfo2", tlv("bf22", "8103020300", "8203020200", "8303040100", "8400", "850100", "880100", "a900", "aa00", "0c00")},
 		{"EUICCInfo2 bad additional version", "EUICCInfo2", tlv("bf22", "8103020300", "8203020200", "8303040100", "8400", "850100", "880100", "a900", "aa00", "0403000201", "0c00", tlv("af", "04020203"))},
 		{"empty input", "EUICCInfo2", ""},
@@ -314,7 +394,39 @@ func TestEncodeRejectsInvalidValues(t *testing.T) {
 		"long transactionId":        func() *ServerSigned1 { v := valid(); v.TransactionID = make([]byte, 17); return v }(),
 		"invalid UTF-8":             func() *ServerSigned1 { v := valid(); v.ServerAddress = "\xff"; return v }(),
 		"CtxParams1 without choice": &CtxParams1{},
-		"response without choice":   &AuthenticateServerResponse{},
+		"CtxParams1 with both choices": &CtxParams1{
+			CommonAuthentication: wantCtxParams(false).CommonAuthentication,
+			Unsupported:          &UnsupportedCtxParams{Alternative: CtxParamsForDeviceChange, Raw: hexBytes(ctxParamsDeviceChangeHex())},
+		},
+		"CtxParams1 unsupported alternative 0": &CtxParams1{Unsupported: &UnsupportedCtxParams{Raw: hexBytes(ctxParamsHex(false))}},
+		"CtxParams1 unsupported raw tag mismatch": &CtxParams1{
+			Unsupported: &UnsupportedCtxParams{Alternative: CtxParamsForProfileRecovery, Raw: hexBytes(ctxParamsDeviceChangeHex())},
+		},
+		"MatchingIdSource unknown kind": func() *CtxParams1 {
+			c := wantCtxParamsV3()
+			c.CommonAuthentication.MatchingIDSource = &MatchingIDSource{Kind: 7}
+
+			return &c
+		}(),
+		"MatchingIdSource invalid OID": func() *CtxParams1 {
+			c := wantCtxParamsV3()
+			c.CommonAuthentication.MatchingIDSource = &MatchingIDSource{Kind: MatchingIDSourceSMDS, SMDSOID: asn1.ObjectIdentifier{1}}
+
+			return &c
+		}(),
+		"sasAcreditationNumber over 64 characters": func() *EUICCInfo2 {
+			v := wantEUICCInfo2()
+			v.SASAccreditationNumber = strings.Repeat("é", 65)
+
+			return v
+		}(),
+		"otherCertsInChain item not a certificate": &AuthenticateServerResponse{Ok: &AuthenticateResponseOk{
+			EUICCSigned1:      wantEUICCSigned1(wantMinimalEUICCInfo2()),
+			EUICCCertificate:  hexBytes(fakeCertHex),
+			EUMCertificate:    hexBytes(fakeCertHex),
+			OtherCertsInChain: [][]byte{{0x04, 0x00}},
+		}},
+		"response without choice": &AuthenticateServerResponse{},
 		"response with both": &AuthenticateServerResponse{
 			Ok:    &AuthenticateResponseOk{},
 			Error: &AuthenticateResponseError{TransactionID: TransactionID{1}},
@@ -348,15 +460,167 @@ func TestAuthenticateErrorCodeString(t *testing.T) {
 		AuthenticateErrorInvalidCertificate:     "invalidCertificate",
 		AuthenticateErrorInvalidSignature:       "invalidSignature",
 		AuthenticateErrorUnsupportedCurve:       "unsupportedCurve",
-		AuthenticateErrorNoSessionContext:       "noSessionContext",
+		AuthenticateErrorNoSession:              "noSession",
 		AuthenticateErrorInvalidOID:             "invalidOid",
 		AuthenticateErrorEUICCChallengeMismatch: "euiccChallengeMismatch",
 		AuthenticateErrorCIPKUnknown:            "ciPKUnknown",
+		8:                                       "transactionIdError",
+		9:                                       "missingCrl",
+		10:                                      "invalidCrlSignature",
+		11:                                      "revokedCert",
+		12:                                      "invalidCertOrCrlTime",
+		13:                                      "invalidCertOrCrlConfiguration",
+		14:                                      "invalidIccid",
 		AuthenticateErrorUndefined:              "undefinedError",
 		AuthenticateErrorCode(99):               "unknown",
 	} {
 		if got := code.String(); got != want {
 			t.Errorf("%d: %s, want %s", code, got, want)
 		}
+	}
+}
+
+func TestAuthenticateErrorNoSessionAlias(t *testing.T) {
+	if AuthenticateErrorNoSessionContext != AuthenticateErrorNoSession || AuthenticateErrorNoSession != 4 {
+		t.Fatalf("noSessionContext %d, noSession %d, want both 4", AuthenticateErrorNoSessionContext, AuthenticateErrorNoSession)
+	}
+}
+
+func TestEUICCInfo2V3SigningList(t *testing.T) {
+	got, err := DecodeEUICCInfo2(unhex(t, euiccInfo2Hex("900101", tlv("b1", tlv("04", skiOv3)), "9303030100")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := wantEUICCInfo2()
+	want.CIPKIDsForSigningV3 = [][]byte{hexBytes(skiOv3)}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+
+	want.CIPKIDsForSigningV3 = [][]byte{}
+
+	out, err := want.Encode()
+	if err != nil || !bytes.Equal(out, unhex(t, euiccInfo2Hex("b100"))) {
+		t.Fatalf("empty V3 list encodes to %x, %v", out, err)
+	}
+}
+
+func TestNamedBitStringsAreDER(t *testing.T) {
+	v := wantMinimalEUICCInfo2()
+	v.UICCCapability = asn1.BitString{Bytes: []byte{0xc0, 0x00}, BitLength: 16}
+	v.RSPCapability = asn1.BitString{Bytes: []byte{0x00}, BitLength: 8}
+	v.TREProperties = &asn1.BitString{Bytes: []byte{0x80}, BitLength: 3}
+
+	out, err := v.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := tlv("bf22", "8103020300", "8203020200", "8303040100", "8400", "850206c0", "880100", "a900", "aa00", "0403000201", "0c00", "8d020780")
+	if !bytes.Equal(out, unhex(t, want)) {
+		t.Fatalf("encode:\n got %x\nwant %s", out, want)
+	}
+
+	lenient := tlv("bf22", "8103020300", "8203020200", "8303040100", "8400", "850300c000", "88020000", "a900", "aa00", "0403000201", "0c00", "8d020580")
+
+	got, err := DecodeEUICCInfo2(unhex(t, lenient))
+	if err != nil {
+		t.Fatalf("decode of non-minimal named bits: %v", err)
+	}
+
+	again, err := got.Encode()
+	if err != nil || !bytes.Equal(again, out) {
+		t.Fatalf("re-encode = %x, %v, want %x", again, err, out)
+	}
+}
+
+func TestOperationTypeDefault(t *testing.T) {
+	for name, operationType := range map[string]string{
+		"absent":                  "",
+		"explicit default":        "82020780",
+		"default with zero bits":  "82020680",
+		"default with zero bytes": "8203008000",
+	} {
+		input := tlv("a0", ctxParamsHex(false)[4:], operationType)
+
+		got, err := DecodeCtxParams1(unhex(t, input))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		c := got.CommonAuthentication
+		if c.OperationType != nil || c.Operations().At(OperationTypeProfileDownload) != 1 || c.Operations().At(OperationTypeRPM) != 0 {
+			t.Fatalf("%s: OperationType %v, Operations %v", name, c.OperationType, c.Operations())
+		}
+
+		c.OperationType = &asn1.BitString{Bytes: []byte{0x80, 0x00}, BitLength: 16}
+
+		out, err := got.Encode()
+		if err != nil || !bytes.Equal(out, unhex(t, ctxParamsHex(false))) {
+			t.Fatalf("%s: encode = %x, %v, want default omitted", name, out, err)
+		}
+	}
+
+	got, err := DecodeCtxParams1(unhex(t, ctxParamsV3Hex()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ops := got.CommonAuthentication.Operations(); ops.At(OperationTypeProfileDownload) != 0 || ops.At(OperationTypeRPM) != 1 {
+		t.Fatalf("rpm only: %v", ops)
+	}
+}
+
+func TestSessionContextFalseAndSizeLimits(t *testing.T) {
+	v := wantServerSigned1V3(false)
+	v.SessionContext.CRLStaplingV3Used = false
+
+	out, err := v.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := DecodeServerSigned1(out)
+	if err != nil || got.SessionContext == nil || got.SessionContext.CRLStaplingV3Used || !bytes.Contains(out, unhex(t, "810100")) {
+		t.Fatalf("crlStaplingV3Used false: %x, %+v, %v", out, got, err)
+	}
+
+	info := wantEUICCInfo2()
+	info.SASAccreditationNumber = strings.Repeat("é", 64)
+
+	out, err = info.Encode()
+	if err != nil {
+		t.Fatalf("64 two-byte characters: %v", err)
+	}
+
+	back, err := DecodeEUICCInfo2(out)
+	if err != nil || back.SASAccreditationNumber != info.SASAccreditationNumber {
+		t.Fatalf("decode 64 characters: %v", err)
+	}
+}
+
+func TestUnsupportedCtxParamsInsideSignedData(t *testing.T) {
+	signed := tlv("30",
+		"8003010203",
+		tlv("83", utf8Hex("smdp.example.com")),
+		"8410ffeeddccbbaa99887766554433221100",
+		minimalEUICCInfo2Hex(),
+		ctxParamsDeviceChangeHex(),
+	)
+
+	got, err := DecodeAuthenticateServerResponse(unhex(t, tlv("bf38", tlv("a0", signed, "5f3700", fakeCertHex, fakeCertHex))))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := got.Ok.EUICCSigned1.CtxParams1
+	if c.CommonAuthentication != nil || c.Unsupported == nil || c.Unsupported.Alternative != CtxParamsForDeviceChange {
+		t.Fatalf("CtxParams1 = %+v", c)
+	}
+
+	if c.Unsupported.Alternative.String() != "ctxParamsForDeviceChange" {
+		t.Fatalf("alternative name %s", c.Unsupported.Alternative)
 	}
 }

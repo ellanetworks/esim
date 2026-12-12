@@ -29,6 +29,7 @@ nav = [
       { "Initialize" = "reference/api/initialize.md" },
       { "Authentication" = "reference/api/auth.md" },
       { "Users" = "reference/api/users.md" },
+      { "Profile Types" = "reference/api/profile_types.md" },
       { "Status" = "reference/api/status.md" },
       { "Metrics" = "reference/api/metrics.md" },
     ] },

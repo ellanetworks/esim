@@ -128,3 +128,59 @@ export async function deleteUserIfPresent(
     );
   }
 }
+
+export const profileTypePath = (name: string) =>
+  `/api/v1/profile-types/${encodeURIComponent(name)}`;
+
+export const profileTypeSettings = {
+  isim: true,
+  five_g: true,
+  suci_protection_scheme: "profile_a",
+  spn: "Ella",
+  smsc_address: "",
+  hplmnwact: [{ mcc: "001", mnc: "01", access_technologies: ["eutran"] }],
+  oplmnwact: [],
+  fplmn: [],
+  usim_services: [],
+  isim_services: [],
+  pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
+};
+
+export async function ensureProfileType(
+  request: APIRequestContext,
+  token: string,
+  name: string,
+): Promise<void> {
+  if ((await send(request, "get", profileTypePath(name), { token })).ok()) {
+    return;
+  }
+
+  const response = await send(request, "post", "/api/v1/profile-types", {
+    token,
+    data: { name, ...profileTypeSettings },
+  });
+
+  if (
+    !response.ok() &&
+    !(await send(request, "get", profileTypePath(name), { token })).ok()
+  ) {
+    throw new Error(
+      `could not create ${name}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}
+
+export async function deleteProfileTypeIfPresent(
+  request: APIRequestContext,
+  token: string,
+  name: string,
+): Promise<void> {
+  const response = await send(request, "delete", profileTypePath(name), {
+    token,
+  });
+  if (!response.ok() && response.status() !== 404) {
+    throw new Error(
+      `could not delete ${name}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}

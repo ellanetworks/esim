@@ -6,6 +6,8 @@ import Dashboard from "@/pages/Dashboard";
 import Initialize from "@/pages/Initialize";
 import Login from "@/pages/Login";
 import Profile from "@/pages/Profile";
+import ProfileTypeDetail from "@/pages/ProfileTypeDetail";
+import ProfileTypes from "@/pages/ProfileTypes";
 import UserDetail from "@/pages/UserDetail";
 import Users from "@/pages/Users";
 
@@ -36,6 +38,16 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
       path: "/users/:email",
       element: <UserDetail />,
       permission: "user:admin",
+    },
+    {
+      path: "/profile-types",
+      element: <ProfileTypes />,
+      permission: "profile_type:read",
+    },
+    {
+      path: "/profile-types/:name",
+      element: <ProfileTypeDetail />,
+      permission: "profile_type:read",
     },
   ];
 

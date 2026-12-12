@@ -6,6 +6,7 @@ import (
 	"encoding/asn1"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/signer"
@@ -64,18 +65,21 @@ type profile struct {
 	maxPathLen       int
 	policy           asn1.ObjectIdentifier
 	policyCritical   bool
+	policyOptional   bool
 	extKeyUsage      []x509.ExtKeyUsage
 	handledCritical  []asn1.ObjectIdentifier
 }
 
+// SGP.22 v2.5 section 4.5.2.1.0.1
 // SGP.22 v3.1 section 4.5.2.1.0.1
 var ciProfile = profile{
-	role:           RoleCI,
-	keyUsage:       x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-	ca:             true,
-	maxPathLen:     -1,
-	policy:         OIDRoleCI,
-	policyCritical: true,
+	role:             RoleCI,
+	keyUsage:         x509.KeyUsageCertSign,
+	optionalKeyUsage: x509.KeyUsageCRLSign,
+	ca:               true,
+	maxPathLen:       -1,
+	policy:           OIDRoleCI,
+	policyCritical:   true,
 }
 
 // SGP.22 v3.1 section 4.5.2.1.0.3
@@ -120,6 +124,7 @@ var euiccProfiles = map[Variant]profile{
 	},
 }
 
+// SGP.22 v2.5 section 4.5.2.2
 // SGP.22 v3.1 section 4.5.2.1.0.4
 // SGP.22 v3.1 section 4.5.2.1.0.5
 var serverProfiles = map[Role]profile{
@@ -143,6 +148,7 @@ var serverProfiles = map[Role]profile{
 		maxPathLen:     -1,
 		policy:         OIDRoleDPTLSV2,
 		policyCritical: false,
+		policyOptional: true,
 		extKeyUsage:    []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	},
 }
@@ -179,7 +185,7 @@ func (p profile) check(cert *x509.Certificate) error {
 	}
 
 	if cert.KeyUsage&p.keyUsage != p.keyUsage || cert.KeyUsage&^(p.keyUsage|p.optionalKeyUsage) != 0 {
-		return fmt.Errorf("%w: %#x", ErrKeyUsage, cert.KeyUsage)
+		return fmt.Errorf("%w: %s, want %s", ErrKeyUsage, keyUsageString(cert.KeyUsage), keyUsageString(p.keyUsage))
 	}
 
 	if err := p.checkBasicConstraints(cert); err != nil {
@@ -191,6 +197,39 @@ func (p profile) check(cert *x509.Certificate) error {
 	}
 
 	return p.checkExtKeyUsage(cert)
+}
+
+var keyUsageNames = []string{
+	"digitalSignature",
+	"nonRepudiation",
+	"keyEncipherment",
+	"dataEncipherment",
+	"keyAgreement",
+	"keyCertSign",
+	"cRLSign",
+	"encipherOnly",
+	"decipherOnly",
+}
+
+// RFC 5280 section 4.2.1.3
+func keyUsageString(ku x509.KeyUsage) string {
+	var names []string
+
+	for i, name := range keyUsageNames {
+		if ku&(1<<i) != 0 {
+			names = append(names, name)
+		}
+	}
+
+	if rest := ku &^ (1<<len(keyUsageNames) - 1); rest != 0 {
+		names = append(names, fmt.Sprintf("unknown(%d)", int(rest)))
+	}
+
+	if len(names) == 0 {
+		return "none"
+	}
+
+	return "{" + strings.Join(names, ", ") + "}"
 }
 
 // RFC 5280 section 4.2.1.9
@@ -222,15 +261,19 @@ func (p profile) checkBasicConstraints(cert *x509.Certificate) error {
 func (p profile) checkPolicy(cert *x509.Certificate) error {
 	critical, present := extension(cert, oidExtPolicies)
 	if !present {
-		return fmt.Errorf("%w: missing certificate policies", ErrPolicy)
-	}
+		if p.policyOptional {
+			return nil
+		}
 
-	if critical != p.policyCritical {
-		return fmt.Errorf("%w: certificate policies critical=%t, want %t", ErrPolicy, critical, p.policyCritical)
+		return fmt.Errorf("%w: missing certificate policies", ErrPolicy)
 	}
 
 	if len(cert.Policies) != 1 || !cert.Policies[0].EqualASN1OID(p.policy) {
 		return fmt.Errorf("%w: %v, want %s", ErrPolicy, cert.Policies, p.policy)
+	}
+
+	if critical != p.policyCritical {
+		return fmt.Errorf("%w: certificate policies critical=%t, want %t", ErrPolicy, critical, p.policyCritical)
 	}
 
 	return nil

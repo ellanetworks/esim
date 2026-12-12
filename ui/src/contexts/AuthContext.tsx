@@ -18,12 +18,22 @@ import {
 } from "@/queries/utils";
 import { decodeAccessToken } from "@/utils/jwt";
 
-export type Permission = "user:self" | "user:admin";
+export type Permission =
+  "user:self" | "user:admin" | "profile_type:read" | "profile_type:write";
 
 const permissions: Record<RoleID, Permission[]> = {
-  [RoleID.Admin]: ["user:self", "user:admin"],
-  [RoleID.ReadOnly]: ["user:self"],
-  [RoleID.NetworkManager]: ["user:self"],
+  [RoleID.Admin]: [
+    "user:self",
+    "user:admin",
+    "profile_type:read",
+    "profile_type:write",
+  ],
+  [RoleID.ReadOnly]: ["user:self", "profile_type:read"],
+  [RoleID.NetworkManager]: [
+    "user:self",
+    "profile_type:read",
+    "profile_type:write",
+  ],
 };
 
 export interface Auth {

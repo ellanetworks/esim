@@ -137,7 +137,7 @@ func (c *DeviceCapabilities) decode(el element) error {
 
 	fields = append(fields,
 		field{name: "catSupportedClasses", tag: ctx(12), optional: true, decode: func(el element) error {
-			bs, err := bitString(el)
+			bs, err := namedBits(el)
 			c.CATSupportedClasses = &bs
 
 			return err
@@ -170,7 +170,7 @@ func (c *DeviceCapabilities) add(b *cryptobyte.Builder) {
 		}
 
 		if c.CATSupportedClasses != nil {
-			addBitString(b, ctx(12), "catSupportedClasses", *c.CATSupportedClasses)
+			addNamedBits(b, ctx(12), "catSupportedClasses", *c.CATSupportedClasses)
 		}
 
 		if c.EUICCFormFactorType != nil {

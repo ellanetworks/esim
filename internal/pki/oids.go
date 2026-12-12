@@ -65,12 +65,15 @@ var (
 )
 
 var (
-	oidExtNameConstr  = asn1.ObjectIdentifier{2, 5, 29, 30}
-	oidExtKeyUsage    = asn1.ObjectIdentifier{2, 5, 29, 15}
-	oidExtBasicConstr = asn1.ObjectIdentifier{2, 5, 29, 19}
-	oidExtPolicies    = asn1.ObjectIdentifier{2, 5, 29, 32}
-	oidExtExtKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 37}
-	oidAttrOrg        = asn1.ObjectIdentifier{2, 5, 4, 10}
-	oidAttrSerial     = asn1.ObjectIdentifier{2, 5, 4, 5}
-	oidECPublicKey    = asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}
+	oidExtSubjectKeyID   = asn1.ObjectIdentifier{2, 5, 29, 14}
+	oidExtSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
+	oidExtNameConstr     = asn1.ObjectIdentifier{2, 5, 29, 30}
+	oidExtKeyUsage       = asn1.ObjectIdentifier{2, 5, 29, 15}
+	oidExtBasicConstr    = asn1.ObjectIdentifier{2, 5, 29, 19}
+	oidExtPolicies       = asn1.ObjectIdentifier{2, 5, 29, 32}
+	oidExtExtKeyUsage    = asn1.ObjectIdentifier{2, 5, 29, 37}
+	oidAttrCommonName    = asn1.ObjectIdentifier{2, 5, 4, 3}
+	oidAttrOrg           = asn1.ObjectIdentifier{2, 5, 4, 10}
+	oidAttrSerial        = asn1.ObjectIdentifier{2, 5, 4, 5}
+	oidECPublicKey       = asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}
 )

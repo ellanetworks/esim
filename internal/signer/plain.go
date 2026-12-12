@@ -21,6 +21,7 @@ var (
 )
 
 // BSI TR-03111 v2.10 section 5.2.1
+// BSI TR-03111 v2.10 section 5.2.2
 func DERToPlain(der []byte, scalarSize int) ([]byte, error) {
 	var (
 		inner cryptobyte.String
@@ -45,6 +46,7 @@ func DERToPlain(der []byte, scalarSize int) ([]byte, error) {
 }
 
 // BSI TR-03111 v2.10 section 5.2.1
+// BSI TR-03111 v2.10 section 5.2.2
 func PlainToDER(plain []byte, scalarSize int) ([]byte, error) {
 	if scalarSize <= 0 || len(plain) != 2*scalarSize {
 		return nil, fmt.Errorf("%w: plain signature of %d bytes, want %d", ErrMalformedSignature, len(plain), 2*scalarSize)
@@ -66,7 +68,8 @@ func PlainToDER(plain []byte, scalarSize int) ([]byte, error) {
 	return b.Bytes()
 }
 
-// SGP.22 v3.1 section 2.6.9
+// SGP.22 v2.5 section 2.6.7.2
+// SGP.22 v3.1 section 2.6.5
 func SignPlain(signer crypto.Signer, message []byte) ([]byte, error) {
 	if _, err := P256PublicKey(signer.Public()); err != nil {
 		return nil, err
@@ -82,7 +85,8 @@ func SignPlain(signer crypto.Signer, message []byte) ([]byte, error) {
 	return DERToPlain(der, P256ScalarSize)
 }
 
-// SGP.22 v3.1 section 2.6.9
+// SGP.22 v2.5 section 2.6.7.2
+// SGP.22 v3.1 section 2.6.5
 func VerifyPlain(pub crypto.PublicKey, message, signature []byte) error {
 	key, err := P256PublicKey(pub)
 	if err != nil {

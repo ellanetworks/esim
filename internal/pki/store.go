@@ -16,7 +16,8 @@ type CI struct {
 }
 
 type Store struct {
-	cis []*CI
+	cis        []*CI
+	revocation RevocationChecker
 }
 
 func NewStore() *Store { return &Store{} }
@@ -125,4 +126,31 @@ func (s *Store) Select(euiccPKIDs [][]byte, usable func(*CI) bool) (*CI, error) 
 	}
 
 	return nil, ErrNoCommonCI
+}
+
+type SigningCISelection struct {
+	CI         *CI
+	V3         bool
+	Variants   []Variant
+	ToBeUsed   []byte
+	ToBeUsedV3 []byte
+}
+
+// SGP.22 v3.1 section 5.6.1
+func (s *Store) SelectSigningCI(signingV3, signing [][]byte, lpaCertChainV3 bool, usable func(*CI) bool) (*SigningCISelection, error) {
+	if ci, err := s.Select(signingV3, usable); err == nil {
+		sel := &SigningCISelection{CI: ci, V3: true, Variants: []Variant{VariantOv3}, ToBeUsedV3: slices.Clone(ci.SKI)}
+		if !lpaCertChainV3 {
+			sel.ToBeUsed = []byte{}
+		}
+
+		return sel, nil
+	}
+
+	ci, err := s.Select(signing, usable)
+	if err != nil {
+		return nil, err
+	}
+
+	return &SigningCISelection{CI: ci, Variants: []Variant{VariantO}, ToBeUsed: slices.Clone(ci.SKI)}, nil
 }

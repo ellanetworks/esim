@@ -1,6 +1,8 @@
 package rspasn1
 
 import (
+	"bytes"
+	"encoding/asn1"
 	"fmt"
 
 	"golang.org/x/crypto/cryptobyte"
@@ -15,10 +17,13 @@ type Octet16 [16]byte
 
 type TransactionID []byte
 
+type ICCID [iccidLen]byte
+
 const (
 	maxTransactionIDLen = 16
 	tacLen              = 4
 	imeiLen             = 8
+	iccidLen            = 10
 )
 
 func addVersion(b *cryptobyte.Builder, tag Tag, v VersionType) {
@@ -70,4 +75,16 @@ func addCertificate(b *cryptobyte.Builder, name string, der []byte) {
 
 func certificate(el element) []byte {
 	return append([]byte{}, el.raw...)
+}
+
+func addCertificates(b *cryptobyte.Builder, tag Tag, name string, items [][]byte) {
+	addTLV(b, tag, func(b *cryptobyte.Builder) {
+		for _, der := range items {
+			addCertificate(b, name, der)
+		}
+	})
+}
+
+func bitStringEqual(a, b asn1.BitString) bool {
+	return a.BitLength == b.BitLength && bytes.Equal(a.Bytes, b.Bytes)
 }

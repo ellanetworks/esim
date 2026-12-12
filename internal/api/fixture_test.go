@@ -38,11 +38,12 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 	t.Helper()
 
 	return api.Config{
-		Auth:       store,
-		JWTSecret:  func() []byte { return testJWTSecret },
-		BcryptCost: bcrypt.MinCost,
-		Now:        func() time.Time { return testNow },
-		Logger:     slog.New(slog.DiscardHandler),
+		Auth:         store,
+		ProfileTypes: store,
+		JWTSecret:    func() []byte { return testJWTSecret },
+		BcryptCost:   bcrypt.MinCost,
+		Now:          func() time.Time { return testNow },
+		Logger:       slog.New(slog.DiscardHandler),
 	}
 }
 

@@ -108,7 +108,7 @@ func TestPlainToDERRejects(t *testing.T) {
 	}
 }
 
-// BSI TR-03111 v2.10 section 5.2.1
+// BSI TR-03111 v2.10 section 5.2.2
 func FuzzDERToPlain(f *testing.F) {
 	ff := strings.Repeat("ff", 32)
 

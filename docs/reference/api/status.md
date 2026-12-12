@@ -6,6 +6,8 @@ description: RESTful API reference for viewing the status and health of Ella eSI
 
 ## Get the Status
 
+This path returns the version of Ella eSIM and whether it is initialized.
+
 | Method | Path             |
 | ------ | ---------------- |
 | GET    | `/api/v1/status` |
@@ -32,13 +34,15 @@ description: RESTful API reference for viewing the status and health of Ella eSI
 
 ## Check Liveness
 
+This path answers `204 No Content` while Ella eSIM runs.
+
 | Method | Path             |
 | ------ | ---------------- |
 | GET    | `/api/v1/livez`  |
 
-It answers `204 No Content`.
-
 ## Check Readiness
+
+This path returns whether Ella eSIM is ready to serve requests.
 
 | Method | Path             |
 | ------ | ---------------- |

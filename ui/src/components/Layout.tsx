@@ -32,6 +32,7 @@ import {
   Menu as MenuIcon,
   OpenInNew as OpenInNewIcon,
   Person as PersonIcon,
+  SimCard as SimCardIcon,
 } from "@mui/icons-material";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import DeploymentIdentity from "@/components/DeploymentIdentity";
@@ -89,6 +90,12 @@ const navSections: { title?: string; items: NavItem[] }[] = [
         label: "Dashboard",
         icon: <DashboardIcon color="primary" />,
         permission: "user:self",
+      },
+      {
+        to: "/profile-types",
+        label: "Profile Types",
+        icon: <SimCardIcon color="primary" />,
+        permission: "profile_type:read",
       },
       {
         to: "/users",

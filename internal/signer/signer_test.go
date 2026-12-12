@@ -156,7 +156,7 @@ func mustDER(t *testing.T, plain []byte) []byte {
 	return der
 }
 
-func TestBrainpoolKeyIsUnsupported(t *testing.T) {
+func TestBrainpoolKeyNotYetSupported(t *testing.T) {
 	_, err := LoadFile(filepath.Join("testdata", "SK_S_SM_DPauth_VARO_SIG_BRP.pem"))
 	if !errors.Is(err, ErrUnsupportedCurve) {
 		t.Fatalf("LoadFile = %v, want ErrUnsupportedCurve", err)

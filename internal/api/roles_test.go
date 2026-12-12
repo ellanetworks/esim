@@ -36,6 +36,11 @@ func TestRoles(t *testing.T) {
 		"GET /api/v1/users/{email}/api-tokens":         admin,
 		"POST /api/v1/users/{email}/api-tokens":        admin,
 		"DELETE /api/v1/users/{email}/api-tokens/{id}": admin,
+		"GET /api/v1/profile-types":                    all,
+		"POST /api/v1/profile-types":                   admin | networkManager,
+		"GET /api/v1/profile-types/{name}":             all,
+		"PUT /api/v1/profile-types/{name}":             admin | networkManager,
+		"DELETE /api/v1/profile-types/{name}":          admin | networkManager,
 	}
 
 	store := openAuthStore(t)
@@ -95,7 +100,7 @@ func TestRoles(t *testing.T) {
 		}
 	}
 
-	path := strings.NewReplacer("{id}", "1", "{email}", "nobody@example.com")
+	path := strings.NewReplacer("{id}", "1", "{email}", "nobody@example.com", "{name}", "default")
 
 	for route, allowedRoles := range want {
 		method, pattern, _ := strings.Cut(route, " ")

@@ -46,12 +46,12 @@ func fuzzCodec(f *testing.F, typ string, seeds ...string) {
 
 // SGP.22 v2.5 section 5.7.8
 func FuzzDecodeEUICCInfo1(f *testing.F) {
-	fuzzCodec(f, "EUICCInfo1", euiccInfo1Hex, tlv("bf20", "8203020200", "a900", "aa00", "df7f0100"))
+	fuzzCodec(f, "EUICCInfo1", euiccInfo1Hex, tlv("bf20", "8203020200", "a900", "aa00", "df7f0100"), euiccInfo1V3Hex())
 }
 
 // SGP.22 v2.5 section 5.7.8
 func FuzzDecodeEUICCInfo2(f *testing.F) {
-	fuzzCodec(f, "EUICCInfo2", euiccInfo2Hex(), minimalEUICCInfo2Hex(), euiccInfo2Hex("900101", "9303030100"))
+	fuzzCodec(f, "EUICCInfo2", euiccInfo2Hex(), minimalEUICCInfo2Hex(), euiccInfo2Hex("900101", "9303030100"), euiccInfo2Hex(tlv("b1", tlv("04", skiOv3))))
 }
 
 // SGP.22 v2.5 section 4.2
@@ -61,12 +61,12 @@ func FuzzDecodeDeviceInfo(f *testing.F) {
 
 // SGP.22 v2.5 section 5.7.13
 func FuzzDecodeServerSigned1(f *testing.F) {
-	fuzzCodec(f, "ServerSigned1", serverSigned1Hex)
+	fuzzCodec(f, "ServerSigned1", serverSigned1Hex, serverSigned1V3Hex(true), serverSigned1V3Hex(false))
 }
 
 // SGP.22 v2.5 section 5.7.13
 func FuzzDecodeCtxParams1(f *testing.F) {
-	fuzzCodec(f, "CtxParams1", ctxParamsHex(true), ctxParamsHex(false))
+	fuzzCodec(f, "CtxParams1", ctxParamsHex(true), ctxParamsHex(false), ctxParamsV3Hex(), ctxParamsDeviceChangeHex())
 }
 
 // SGP.22 v2.5 section 5.7.13
@@ -76,10 +76,10 @@ func FuzzDecodeEUICCSigned1(f *testing.F) {
 
 // SGP.22 v2.5 section 5.7.13
 func FuzzDecodeAuthenticateServerRequest(f *testing.F) {
-	fuzzCodec(f, "AuthenticateServerRequest", authenticateServerRequestHex())
+	fuzzCodec(f, "AuthenticateServerRequest", authenticateServerRequestHex(), authenticateServerRequestV3Hex())
 }
 
 // SGP.22 v2.5 section 5.7.13
 func FuzzDecodeAuthenticateServerResponse(f *testing.F) {
-	fuzzCodec(f, "AuthenticateServerResponse", authenticateServerResponseOkHex(minimalEUICCInfo2Hex()), authenticateResponseErrorHex)
+	fuzzCodec(f, "AuthenticateServerResponse", authenticateServerResponseOkHex(minimalEUICCInfo2Hex()), authenticateResponseErrorHex, authenticateServerResponseOkV3Hex())
 }

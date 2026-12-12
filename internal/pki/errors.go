@@ -23,6 +23,10 @@ var (
 	ErrInvalidEID                 = errors.New("pki: invalid EID in eUICC certificate")
 	ErrEIDNotPermitted            = errors.New("pki: EID not permitted by the EUM certificate")
 	ErrUnhandledCriticalExtension = errors.New("pki: unhandled critical extension")
+	ErrCIMismatch                 = errors.New("pki: chain does not match the selected CI or variant")
+	ErrRevoked                    = errors.New("pki: certificate revoked")
+	ErrSubjectAltName             = errors.New("pki: invalid subject alternative name")
+	ErrDPCertificateMismatch      = errors.New("pki: SM-DP+ certificates are not consistent")
 )
 
 type CertificateError struct {

@@ -77,6 +77,25 @@ var migrations = []string{
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		secret BLOB NOT NULL CHECK (length(secret) >= 32)
 	);`,
+	`CREATE TABLE profile_types (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 64),
+		isim INTEGER NOT NULL CHECK (isim IN (0, 1)),
+		five_g INTEGER NOT NULL CHECK (five_g IN (0, 1)),
+		suci_scheme TEXT NOT NULL CHECK (suci_scheme IN ('none', 'null', 'profile_a', 'profile_b')),
+		spn TEXT NOT NULL,
+		hplmnwact TEXT NOT NULL CHECK (json_valid(hplmnwact)),
+		oplmnwact TEXT NOT NULL CHECK (json_valid(oplmnwact)),
+		fplmn TEXT NOT NULL CHECK (json_valid(fplmn)),
+		usim_services TEXT NOT NULL CHECK (json_valid(usim_services)),
+		isim_services TEXT NOT NULL CHECK (json_valid(isim_services)),
+		pin1_enabled INTEGER NOT NULL CHECK (pin1_enabled IN (0, 1)),
+		pin_attempts INTEGER NOT NULL CHECK (pin_attempts BETWEEN 1 AND 15),
+		puk_attempts INTEGER NOT NULL CHECK (puk_attempts BETWEEN 1 AND 15),
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);`,
+	`ALTER TABLE profile_types ADD COLUMN smsc_address TEXT NOT NULL DEFAULT '';`,
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {

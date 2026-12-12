@@ -62,6 +62,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			Metrics:      newRegistry(database, requests),
 			Requests:     requests,
 			Auth:         database,
+			ProfileTypes: database,
 			JWTSecret:    func() []byte { return secret },
 			SecureCookie: cfg.TLS != nil,
 			BcryptCost:   cfg.BcryptCost,
