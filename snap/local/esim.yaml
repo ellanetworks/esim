@@ -1,0 +1,14 @@
+# Ella eSIM configuration file.
+# After modifying it, restart Ella eSIM with
+# `sudo snap restart ella-esim.esimd` for the changes to take effect.
+logging:
+  level: info
+db:
+  path: /var/snap/ella-esim/common/esim.db
+api:
+  address: 0.0.0.0
+  port: 5040
+  # Optional: serve over HTTPS.
+  # tls:
+  #   cert: /path/to/cert.pem
+  #   key: /path/to/key.pem

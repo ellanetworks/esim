@@ -2,7 +2,6 @@ name: Main workflow
 
 permissions:
   contents: read
-  packages: write
 
 on:
   pull_request:
@@ -12,14 +11,67 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   go-unit-test:
     uses: ./.github/workflows/go-unittest.yaml
-  go-vet:
-    uses: ./.github/workflows/go-vet.yaml
   go-lint:
     uses: ./.github/workflows/go-lint.yaml
   go-sec:
     uses: ./.github/workflows/go-sec.yaml
-  go-build:
-    uses: ./.github/workflows/go-build.yaml
+  ui-lint:
+    uses: ./.github/workflows/ui-lint.yaml
+  ui-typecheck:
+    uses: ./.github/workflows/ui-typecheck.yaml
+  ui-test:
+    uses: ./.github/workflows/ui-test.yaml
+  ui-e2e:
+    uses: ./.github/workflows/ui-e2e.yaml
+  docs-build:
+    uses: ./.github/workflows/docs-build.yaml
+  chart-lint:
+    uses: ./.github/workflows/chart-lint.yaml
+  image-build:
+    uses: ./.github/workflows/image-build.yaml
+  snap-build:
+    uses: ./.github/workflows/snap-build.yaml
+  binary-build:
+    uses: ./.github/workflows/binary-build.yaml
+  snap-strict-test:
+    needs: [snap-build]
+    uses: ./.github/workflows/snap-strict-test.yaml
+  k8s-smoke:
+    needs: [image-build]
+    uses: ./.github/workflows/k8s-smoke.yaml
+  image-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, image-build, chart-lint, k8s-smoke]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: false
+  image-build-ubi:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/image-build-ubi.yaml
+  image-publish-ubi:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, image-build-ubi, chart-lint, k8s-smoke]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: false
+      artifact: ellaesim-ubi-image
+      tag-suffix: -ubi
+  snap-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, snap-build, snap-strict-test]
+    uses: ./.github/workflows/snap-publish.yaml
+    secrets:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}

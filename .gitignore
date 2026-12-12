@@ -1,9 +1,19 @@
-# Binary
-main
-
-# Certificates and Keys
-*.pem
-
-# Databases
+/esim
 *.db
-*.db-*
+*.db-shm
+*.db-wal
+/main
+*.rock
+*.snap
+ui/node_modules/*
+ui/dist/*
+!ui/dist/.gitkeep
+ui/npm-debug.log*
+ui/*.tsbuildinfo
+ui/.env*.local
+ui/test-results/
+ui/playwright-report/
+ui/e2e/.auth/
+ui/e2e/.build/
+.cache
+site

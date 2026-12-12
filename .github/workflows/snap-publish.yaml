@@ -1,0 +1,50 @@
+name: Snap Publish
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+    secrets:
+      SNAPCRAFT_STORE_CREDENTIALS:
+        required: true
+
+jobs:
+  publish-snap:
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: version
+          path: src
+
+      - name: Determine snap track
+        id: track
+        run: |
+          version="$(cat src/version/VERSION)"
+          version="${version#v}"
+          echo "track=${version%.*}" >>$GITHUB_OUTPUT
+
+      - name: Download locally built snap artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snap-${{ matrix.arch }}
+
+      - name: Determine snap file name
+        id: find-snap
+        run: |
+          SNAP_FILE=$(ls *.snap)
+          echo "Found snap file: $SNAP_FILE"
+          echo "snap_file=${SNAP_FILE}" >>$GITHUB_OUTPUT
+
+      - name: Publish snap
+        uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.find-snap.outputs.snap_file }}
+          release: ${{ steps.track.outputs.track }}/edge

@@ -1,0 +1,32 @@
+version: "2"
+linters:
+  enable:
+    - asciicheck
+    - bodyclose
+    - dogsled
+    - godox
+    - gomodguard_v2
+    - misspell
+    - nakedret
+    - noctx
+    - predeclared
+    - sloglint
+    - staticcheck
+    - unconvert
+    - unparam
+    - whitespace
+    - govet
+    - wsl_v5
+  settings:
+    sloglint:
+      context: scope
+issues:
+  new-from-rev: ""
+  new: false
+severity:
+  default: error
+formatters:
+  enable:
+    - gci
+    - gofmt
+    - gofumpt

@@ -1,0 +1,78 @@
+name: Release workflow
+
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  check-version:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the tag against version/VERSION
+        run: |
+          version="$(cat version/VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version/VERSION (${version})"
+            exit 1
+          fi
+  chart-lint:
+    needs: [check-version]
+    uses: ./.github/workflows/chart-lint.yaml
+  image-build:
+    needs: [check-version]
+    uses: ./.github/workflows/image-build.yaml
+  k8s-smoke:
+    needs: [image-build]
+    uses: ./.github/workflows/k8s-smoke.yaml
+  image-publish:
+    needs: [image-build, k8s-smoke]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: true
+  image-build-ubi:
+    needs: [check-version]
+    uses: ./.github/workflows/image-build-ubi.yaml
+  image-publish-ubi:
+    needs: [image-build-ubi]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: true
+      artifact: ellaesim-ubi-image
+      tag-suffix: -ubi
+  image-scan:
+    needs: [image-publish]
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/image-scan.yaml
+  chart-publish:
+    needs: [chart-lint, image-publish]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/chart-publish.yaml
+  binary-build:
+    needs: [check-version]
+    uses: ./.github/workflows/binary-build.yaml
+  binary-publish:
+    needs: [binary-build]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/binary-publish.yaml
+    with:
+      tag: ${{ github.ref_name }}

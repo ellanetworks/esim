@@ -1,0 +1,54 @@
+name: ella-esim
+title: Ella eSIM
+base: core26
+adopt-info: esim-release-data
+summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
+description: |
+  Ella eSIM provisions eSIM profiles onto devices over the air. It is an SM-DP+ for GSMA SGP.22 consumer Remote SIM Provisioning.
+
+source-code: https://github.com/ellanetworks/esim
+issues:
+  - https://github.com/ellanetworks/esim/issues
+website:
+  - https://docs.ellanetworks.com/esim/
+grade: stable
+confinement: strict
+license: BUSL-1.1
+icon: snap/gui/icon.svg
+
+apps:
+  esimd:
+    daemon: simple
+    install-mode: disable
+    command: bin/esim --config $SNAP_COMMON/esim.yaml
+    restart-condition: on-failure
+    plugs:
+      - network-bind
+
+parts:
+  esim:
+    plugin: go
+    source: .
+    source-type: local
+    build-packages:
+      - gcc
+      - git
+    build-snaps:
+      - go/1.27/stable
+      - node/24/stable
+    override-build: |
+      npm ci --prefix ui
+      npm run build --prefix ui
+      REVISION=`git rev-parse HEAD`
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/esim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/esim
+
+  config:
+    plugin: dump
+    source: snap/local
+
+  esim-release-data:
+    plugin: nil
+    source: .
+    override-build: |
+      version="$(cat version/VERSION)"
+      craftctl set version="$version"

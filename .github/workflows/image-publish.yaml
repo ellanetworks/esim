@@ -1,0 +1,98 @@
+name: Image Publish
+
+permissions:
+  contents: read
+  packages: write
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Tag the image with version/VERSION instead of sha-<commit>.
+        type: boolean
+        required: true
+      artifact:
+        description: "Prefix of the image artifacts, one per architecture"
+        type: string
+        default: ellaesim-image
+      tag-suffix:
+        description: "Suffix appended to every tag, e.g. -ubi"
+        type: string
+        default: ""
+
+jobs:
+  publish-image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}-${{ matrix.arch }}
+
+      - name: Import and push to github package (${{ matrix.arch }})
+        env:
+          SUFFIX: ${{ inputs.tag-suffix }}
+        run: |
+          tag="sha-${GITHUB_SHA::12}${SUFFIX}"
+          if [ "${{ inputs.release }}" = true ]; then
+            tag="$(cat version/VERSION)${SUFFIX}"
+          fi
+
+          docker load -i ellaesim_latest-${{ matrix.arch }}.tar
+
+          docker tag ella-esim:latest ghcr.io/ellanetworks/ella-esim:${tag}-${{ matrix.arch }}
+
+          docker push ghcr.io/ellanetworks/ella-esim:${tag}-${{ matrix.arch }}
+
+  make-manifest:
+    needs: publish-image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push manifest
+        env:
+          SUFFIX: ${{ inputs.tag-suffix }}
+        run: |
+          tag="sha-${GITHUB_SHA::12}${SUFFIX}"
+          if [ "${{ inputs.release }}" = true ]; then
+            tag="$(cat version/VERSION)${SUFFIX}"
+          fi
+
+          docker manifest create ghcr.io/ellanetworks/ella-esim:${tag} \
+            ghcr.io/ellanetworks/ella-esim:${tag}-amd64 \
+            ghcr.io/ellanetworks/ella-esim:${tag}-arm64
+
+          docker manifest create ghcr.io/ellanetworks/ella-esim:latest${SUFFIX} \
+            ghcr.io/ellanetworks/ella-esim:${tag}-amd64 \
+            ghcr.io/ellanetworks/ella-esim:${tag}-arm64
+
+          docker manifest push ghcr.io/ellanetworks/ella-esim:${tag}
+          docker manifest push ghcr.io/ellanetworks/ella-esim:latest${SUFFIX}

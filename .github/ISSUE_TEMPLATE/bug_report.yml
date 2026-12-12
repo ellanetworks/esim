@@ -1,6 +1,6 @@
 name: Bug Report
-description: File an enhancement proposal
-labels: ["enhancement"]
+description: File a bug report
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -21,8 +21,9 @@ body:
       label: Environment
       description: >
         Include any relevant information about your environment. For example:
+          - Ella eSIM version: 0.0.1
           - Ella Core version: 1.2.1
-          - OS: Ubuntu 24.04
+          - OS: Ubuntu 26.04
     validations:
       required: true
   - type: textarea
@@ -37,7 +38,7 @@ body:
           3. Scroll down to '....'
           4. See error
     validations:
-        required: true
+      required: true
   - type: textarea
     id: expected
     attributes:

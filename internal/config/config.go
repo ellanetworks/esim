@@ -1,83 +1,115 @@
 package config
 
 import (
+	"bytes"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/netip"
 	"os"
 
-	"gopkg.in/yaml.v2"
+	"gopkg.in/yaml.v3"
 )
 
-type TLSConfigYaml struct {
+const defaultAPIPort = 5040
+
+type Config struct {
+	Logging Logging `yaml:"logging"`
+	DB      DB      `yaml:"db"`
+	API     API     `yaml:"api"`
+}
+
+type Logging struct {
+	Level slog.Level `yaml:"level"`
+}
+
+type DB struct {
+	Path string `yaml:"path"`
+}
+
+type API struct {
+	Address netip.Addr `yaml:"address"`
+	Port    int        `yaml:"port"`
+	TLS     *TLS       `yaml:"tls"`
+}
+
+type TLS struct {
 	Cert string `yaml:"cert"`
 	Key  string `yaml:"key"`
 }
 
-type DBConfigYaml struct {
-	Path string
-}
+func (t *TLS) Load() (*tls.Config, error) {
+	if t == nil {
+		return nil, nil //nolint:nilnil
+	}
 
-type ConfigYAML struct {
-	TLS TLSConfigYaml `yaml:"tls"`
-	DB  DBConfigYaml  `db:"tls"`
-}
-
-type TLSConfig struct {
-	Cert string
-	Key  string
-}
-
-type DBConfig struct {
-	Path string
-}
-
-type Config struct {
-	TLS TLSConfig
-	DB  DBConfig
-}
-
-func Validate(filePath string) (Config, error) {
-	config := Config{}
-
-	configYaml, err := os.ReadFile(filePath) // #nosec: G304
+	cert, err := tls.LoadX509KeyPair(t.Cert, t.Key)
 	if err != nil {
-		return Config{}, fmt.Errorf("cannot read config file: %w", err)
+		return nil, fmt.Errorf("load the API certificate: %w", err)
 	}
 
-	c := ConfigYAML{}
+	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}, nil
+}
 
-	if err := yaml.Unmarshal(configYaml, &c); err != nil {
-		return Config{}, fmt.Errorf("cannot unmarshal config file")
+func (t *TLS) validate(prefix string) error {
+	if t == nil {
+		return nil
 	}
 
-	if c.TLS.Cert == "" || c.TLS.Key == "" {
-		return Config{}, fmt.Errorf("TLS cert and key must be provided in the config file")
+	if t.Cert == "" || t.Key == "" {
+		return fmt.Errorf("%s.tls.cert and %s.tls.key must both be set", prefix, prefix)
 	}
 
-	if _, err := os.Stat(c.TLS.Cert); os.IsNotExist(err) {
-		return Config{}, fmt.Errorf("cert file %s does not exist", c.TLS.Cert)
+	for _, f := range []struct{ name, path string }{{prefix + ".tls.cert", t.Cert}, {prefix + ".tls.key", t.Key}} {
+		if _, err := os.Stat(f.path); err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
+		}
 	}
 
-	if _, err := os.Stat(c.TLS.Key); os.IsNotExist(err) {
-		return Config{}, fmt.Errorf("key file %s does not exist", c.TLS.Key)
+	return nil
+}
+
+func (a API) ListenAddress() string {
+	return netip.AddrPortFrom(a.Address, uint16(a.Port)).String()
+}
+
+func Load(path string) (Config, error) {
+	raw, err := os.ReadFile(path) // #nosec G304
+	if err != nil {
+		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 
-	if c.DB == (DBConfigYaml{}) {
-		return Config{}, errors.New("db is empty")
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+
+	var cfg Config
+	if err := dec.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("parse config: %w", err)
 	}
 
-	if c.DB.Path == "" {
-		return Config{}, errors.New("db.path is empty")
+	if !cfg.API.Address.IsValid() {
+		cfg.API.Address = netip.IPv4Unspecified()
 	}
 
-	config.TLS = TLSConfig{
-		Cert: c.TLS.Cert,
-		Key:  c.TLS.Key,
+	if cfg.API.Port == 0 {
+		cfg.API.Port = defaultAPIPort
 	}
 
-	config.DB = DBConfig{
-		Path: c.DB.Path,
+	if err := cfg.validate(); err != nil {
+		return Config{}, err
 	}
 
-	return config, nil
+	return cfg, nil
+}
+
+func (c Config) validate() error {
+	switch {
+	case c.DB.Path == "":
+		return errors.New("db.path is required")
+	case c.API.Port < 1 || c.API.Port > 65535:
+		return errors.New("api.port must be between 1 and 65535")
+	}
+
+	return c.API.TLS.validate("api")
 }
