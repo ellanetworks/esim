@@ -35,7 +35,7 @@ type NewSession struct {
 }
 
 func (d *DB) CreateSession(ctx context.Context, s NewSession, maxPerUser int) (_ int64, err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "CreateSession", poolWrite, &err)()
 
 	return write(ctx, d, "create session", func(tx querier) (int64, error) {
 		return createSession(ctx, tx, s, maxPerUser)
@@ -63,14 +63,14 @@ func createSession(ctx context.Context, tx querier, s NewSession, maxPerUser int
 }
 
 func (d *DB) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (_ Session, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetSessionByTokenHash", poolRead, &err)()
 
 	return getSession(d.reader().QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE token_hash = ?`,
 		tokenHash))
 }
 
 func (d *DB) GetSession(ctx context.Context, id int64) (_ Session, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetSession", poolRead, &err)()
 
 	return getSession(d.reader().QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, id))
 }
@@ -101,7 +101,7 @@ func getSession(row scanner) (Session, error) {
 }
 
 func (d *DB) DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "DeleteSessionByTokenHash", poolWrite, &err)()
 
 	return d.exec(ctx, "delete session", func(tx querier) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
@@ -111,7 +111,7 @@ func (d *DB) DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) (er
 }
 
 func (d *DB) DeleteExpiredSessions(ctx context.Context, now time.Time) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "DeleteExpiredSessions", poolWrite, &err)()
 
 	return d.exec(ctx, "delete expired sessions", func(tx querier) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano())

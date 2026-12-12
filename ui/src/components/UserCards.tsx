@@ -79,9 +79,11 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 export function UserAccountCard({
   user,
   onEditRole,
+  editRoleReason,
 }: {
   user: User;
-  onEditRole?: () => void;
+  onEditRole: () => void;
+  editRoleReason?: string;
 }) {
   return (
     <Card variant="outlined" sx={{ height: "100%" }}>
@@ -102,15 +104,21 @@ export function UserAccountCard({
             variant="outlined"
           />
           <Box sx={{ flex: 1 }} />
-          {onEditRole && (
-            <IconButton
-              size="small"
-              onClick={onEditRole}
-              aria-label="Edit role"
-            >
-              <EditIcon fontSize="small" color="primary" />
-            </IconButton>
-          )}
+          <Tooltip title={editRoleReason ?? ""}>
+            <span>
+              <IconButton
+                size="small"
+                onClick={onEditRole}
+                aria-label="Edit role"
+                disabled={editRoleReason !== undefined}
+              >
+                <EditIcon
+                  fontSize="small"
+                  color={editRoleReason === undefined ? "primary" : "disabled"}
+                />
+              </IconButton>
+            </span>
+          </Tooltip>
         </InfoRow>
       </CardContent>
     </Card>
@@ -133,7 +141,7 @@ export function UserPasswordCard({
           Password
         </Typography>
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-          {disabledReason ?? description}
+          {description}
         </Typography>
         <Tooltip title={disabledReason ?? ""}>
           <span>
@@ -286,7 +294,7 @@ export function UserAPITokensCard({
                   <TableRow>
                     <TableCell colSpan={5}>
                       <Typography variant="body2" color="textSecondary">
-                        No API tokens.
+                        No API tokens yet. Click "Create Token" to add one.
                       </Typography>
                     </TableCell>
                   </TableRow>
@@ -346,7 +354,7 @@ export function UserAPITokensCard({
       {deleting && (
         <ConfirmDialog
           title="Delete API Token"
-          description={`Delete the API token "${deleting.name}"? The programs that use it can no longer call the API.`}
+          description={`Delete the API token "${deleting.name}"?`}
           confirmLabel="Delete"
           pending={remove.isPending}
           onConfirm={() => remove.mutate(deleting)}
@@ -424,7 +432,7 @@ function CreateAPITokenDialog({
         value={name}
         onChange={(e) => setName(e.target.value)}
         error={nameError !== undefined}
-        helperText={nameError ?? "What uses it, such as your monitoring."}
+        helperText={nameError ?? " "}
         required
         autoFocus
       />
@@ -435,7 +443,6 @@ function CreateAPITokenDialog({
         onChange={(e) => setExpiry(e.target.value)}
         disabled={noExpiry}
         required={!noExpiry}
-        helperText="The token works through this day."
         slotProps={{ inputLabel: { shrink: true }, htmlInput: { min } }}
       />
       <FormControlLabel

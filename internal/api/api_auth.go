@@ -146,20 +146,20 @@ func Refresh(a *auth) http.Handler {
 	cfg := a.cfg
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		unauthorized := func(message string, err error) {
+		unauthorized := func(ctx context.Context, message string, err error) {
 			a.clearSessionCookie(w)
-			writeError(r.Context(), w, http.StatusUnauthorized, message, err, cfg.Logger)
+			writeError(ctx, w, http.StatusUnauthorized, message, err, cfg.Logger)
 		}
 
 		hash := a.sessionHash(r)
 		if hash == nil {
-			unauthorized("No valid session", nil)
+			unauthorized(r.Context(), "No valid session", nil)
 			return
 		}
 
 		s, err := cfg.Auth.GetSessionByTokenHash(r.Context(), hash)
 		if errors.Is(err, db.ErrNotFound) {
-			unauthorized("No valid session", err)
+			unauthorized(r.Context(), "No valid session", err)
 			return
 		}
 
@@ -169,18 +169,18 @@ func Refresh(a *auth) http.Handler {
 		}
 
 		if !cfg.Now().Before(s.ExpiresAt) {
-			if err := cfg.Auth.DeleteSessionByTokenHash(r.Context(), hash); err != nil {
+			if err := cfg.Auth.DeleteSessionByTokenHash(context.WithoutCancel(r.Context()), hash); err != nil {
 				cfg.Logger.WarnContext(r.Context(), "failed to delete an expired session", "error", err)
 			}
 
-			unauthorized("Session expired", nil)
+			unauthorized(r.Context(), "Session expired", nil)
 
 			return
 		}
 
 		u, err := cfg.Auth.GetUserByID(r.Context(), s.UserID)
 		if errors.Is(err, db.ErrNotFound) {
-			unauthorized("No valid session", err)
+			unauthorized(r.Context(), "No valid session", err)
 			return
 		}
 
@@ -229,22 +229,22 @@ func Initialize(a *auth) http.Handler {
 			return
 		}
 
-		initialized := func() bool {
-			n, err := cfg.Auth.CountUsers(r.Context())
+		initialized := func(ctx context.Context) bool {
+			n, err := cfg.Auth.CountUsers(ctx)
 			if err != nil {
-				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to initialize", err, cfg.Logger)
+				writeError(ctx, w, http.StatusInternalServerError, "Failed to initialize", err, cfg.Logger)
 				return true
 			}
 
 			if n > 0 {
-				writeError(r.Context(), w, http.StatusForbidden, "System already initialized", nil, cfg.Logger)
+				writeError(ctx, w, http.StatusForbidden, "System already initialized", nil, cfg.Logger)
 				return true
 			}
 
 			return false
 		}
 
-		if initialized() {
+		if initialized(r.Context()) {
 			return
 		}
 
@@ -273,7 +273,7 @@ func Initialize(a *auth) http.Handler {
 		a.initialize.Lock()
 		defer a.initialize.Unlock()
 
-		if initialized() {
+		if initialized(r.Context()) {
 			return
 		}
 
