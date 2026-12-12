@@ -205,7 +205,7 @@ func TestLoadSMDPErrors(t *testing.T) {
 		"readable key":      {"dpauth:\n    file:\n      path: " + filepath.Join(dir, "dp.key"), "dpauth:\n    file:\n      path: " + open, "signing.dpauth.file.path"},
 		"pkcs11 signing":    {"dpauth:\n", "dpauth:\n    type: pkcs11\n", "signing.dpauth.type"},
 		"readable tls key":  {"    key: " + filepath.Join(dir, "dp.key") + "\n", "    key: " + open + "\n", "es9plus.tls.key"},
-		"pkcs11 encryption": {"db:\n", "encryption:\n  key:\n    type: pkcs11\ndb:\n", "encryption.key.type"},
+		"pkcs11 encryption": {"db:\n", "encryption:\n  key:\n    type: pkcs11\ndb:\n", "encryption.key.pkcs11"},
 		"no smdp":           {"smdp:\n  address", "smdx:\n  address", "parse config"},
 	}
 

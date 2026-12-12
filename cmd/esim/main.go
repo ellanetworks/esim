@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/config"
-	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/es9plus"
 	"github.com/ellanetworks/esim/internal/logging"
 	"github.com/ellanetworks/esim/internal/server"
@@ -79,12 +77,6 @@ func start(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
-	rootKey, err := loadRootKey(ctx, cfg.Encryption, logger)
-	if err != nil {
-		return err
-	}
-	defer rootKey.Zeroize()
-
 	var (
 		es9        *server.ES9Plus
 		smdpAddr   string
@@ -125,28 +117,10 @@ func start(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 
 	return server.Run(ctx, server.Config{
-		Listener: ln, TLS: tlsConfig, DBPath: cfg.DB.Path, RootKey: rootKey, SMDPAddress: smdpAddr, ES9Plus: es9,
-		EncryptionKey: cfg.Encryption.Key.Type, OTLPEndpoint: otlpEndpoint,
+		Listener: ln, TLS: tlsConfig, DBPath: cfg.DB.Path, SMDPAddress: smdpAddr, ES9Plus: es9,
+		Encryption: cfg.Encryption, OTLPEndpoint: otlpEndpoint,
 		Frontend: ui.FS(), Logger: logger,
 	})
-}
-
-func loadRootKey(ctx context.Context, e config.Encryption, logger *slog.Logger) (*encryption.FileKey, error) {
-	path := e.Key.File.Path
-
-	k, err := encryption.LoadFileKey(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		k, err = encryption.GenerateFileKey(path)
-		if err == nil {
-			logger.InfoContext(ctx, "generated the encryption root key", "path", path, "fingerprint", k.Fingerprint())
-		}
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("encryption root key: %w", err)
-	}
-
-	return k, nil
 }
 
 func loadES9Plus(cfg config.Config) (*server.ES9Plus, error) {

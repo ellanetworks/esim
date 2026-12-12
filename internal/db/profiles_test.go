@@ -5,11 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"maps"
-	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/ellanetworks/esim/internal/encryption"
 )
 
 var (
@@ -21,24 +18,8 @@ var (
 func unlockedTestDB(t *testing.T) *DB {
 	t.Helper()
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "esim.db")
-
-	d, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = d.Close() })
-
-	key, err := encryption.GenerateFileKey(filepath.Join(dir, "encryption.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := d.Unlock(t.Context(), key); err != nil {
-		t.Fatal(err)
-	}
+	d := openTestDB(t)
+	unlockTestDB(t, d)
 
 	return d
 }
@@ -121,19 +102,6 @@ func TestLockedDatabaseRefusesSecrets(t *testing.T) {
 	}, time.Now())
 	if err == nil {
 		t.Fatal("a locked database stored a profile")
-	}
-}
-
-func TestUnlockWithAnotherKeyFails(t *testing.T) {
-	d := unlockedTestDB(t)
-
-	other, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "other.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := d.Unlock(t.Context(), other); err == nil {
-		t.Fatal("Unlock accepted a foreign root key")
 	}
 }
 

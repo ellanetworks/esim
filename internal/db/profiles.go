@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/upp"
 	"github.com/mattn/go-sqlite3"
 )
@@ -85,8 +86,11 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 
 	sealed := map[string][]byte{}
 
-	for column, plain := range map[string][]byte{"ki": p.Ki, "opc": p.OPc, "codes": codes, "upp": p.UPP} {
-		if sealed[column], err = d.seal(tableProfiles, column, p.ICCID, plain); err != nil {
+	for _, v := range []struct {
+		secret rowSecret
+		plain  []byte
+	}{{kiSecret, p.Ki}, {opcSecret, p.OPc}, {codesSecret, codes}, {uppSecret, p.UPP}} {
+		if sealed[v.secret.column], err = d.sealSecret(v.plain, v.secret.at(p.ICCID)); err != nil {
 			return 0, err
 		}
 	}
@@ -305,7 +309,7 @@ func (d *DB) ProfileUPP(ctx context.Context, id int64) (_ []byte, err error) {
 		return nil, fmt.Errorf("read profile package: %w", err)
 	}
 
-	return d.open(tableProfiles, "upp", iccid, sealed)
+	return d.openSecretOf(sealed, uppSecret.at(iccid))
 }
 
 func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, err error) {
@@ -326,8 +330,11 @@ func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, er
 
 	plain := map[string][]byte{}
 
-	for column, v := range map[string][]byte{"ki": ki, "opc": opc, "codes": codes, "upp": pkg} {
-		if plain[column], err = d.open(tableProfiles, column, iccid, v); err != nil {
+	for _, v := range []struct {
+		secret rowSecret
+		raw    []byte
+	}{{kiSecret, ki}, {opcSecret, opc}, {codesSecret, codes}, {uppSecret, pkg}} {
+		if plain[v.secret.column], err = d.openSecretOf(v.raw, v.secret.at(iccid)); err != nil {
 			return NewProfile{}, err
 		}
 	}
@@ -356,6 +363,7 @@ type Order struct {
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
+	SecretsErr       error
 }
 
 type NewOrder struct {
@@ -376,7 +384,7 @@ func MatchingIDHash(matchingID string) []byte {
 func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err error) {
 	defer d.observe(ctx, "CreateOrder", poolWrite, &err)()
 
-	mid, err := d.seal(tableOrders, "matching_id", o.ICCID, []byte(o.MatchingID))
+	mid, err := d.sealSecret([]byte(o.MatchingID), matchingIDSecret.at(o.ICCID))
 	if err != nil {
 		return err
 	}
@@ -384,7 +392,7 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 	var cc []byte
 
 	if o.CCHash != nil {
-		if cc, err = d.seal(tableOrders, "cc_hash", o.ICCID, o.CCHash); err != nil {
+		if cc, err = d.sealSecret(o.CCHash, ccHashSecret.at(o.ICCID)); err != nil {
 			return err
 		}
 	}
@@ -444,7 +452,7 @@ func (d *DB) scanOrder(s scanner) (Order, error) {
 		return Order{}, err
 	}
 
-	plain, err := d.open(tableOrders, "matching_id", o.ICCID, mid)
+	plain, err := d.openRowSecret(&o, mid, matchingIDSecret.at(o.ICCID))
 	if err != nil {
 		return Order{}, err
 	}
@@ -560,7 +568,7 @@ func (d *DB) OrderCCHash(ctx context.Context, o Order) (_ []byte, err error) {
 		return nil, nil
 	}
 
-	return d.open(tableOrders, "cc_hash", o.ICCID, sealed)
+	return d.openSecretOf(sealed, ccHashSecret.at(o.ICCID))
 }
 
 func (d *DB) OrderBPP(ctx context.Context, o Order) (_ []byte, err error) {
@@ -575,5 +583,37 @@ func (d *DB) OrderBPP(ctx context.Context, o Order) (_ []byte, err error) {
 		return nil, nil
 	}
 
-	return d.open(tableOrders, "bpp", o.ICCID, sealed)
+	return d.openSecretOf(sealed, bppSecret.at(o.ICCID))
+}
+
+func (d *DB) openRowSecret(o *Order, raw []byte, at encryption.Location) ([]byte, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+
+	plaintext, err := d.openSecret(raw, at)
+
+	switch {
+	case err == nil:
+		return plaintext, nil
+	case errors.Is(err, encryption.ErrLocked), d.leaveOut(err):
+		if o != nil && o.SecretsErr == nil {
+			o.SecretsErr = fmt.Errorf("the %s of profile %s: %w", at.Column, at.Row, err)
+		}
+
+		return nil, nil
+	}
+
+	return nil, fmt.Errorf("decrypt the %s.%s of profile %s: %w", at.Table, at.Column, at.Row, err)
+}
+
+func (d *DB) openSecretOf(raw []byte, at encryption.Location) ([]byte, error) {
+	plaintext, err := d.openSecret(raw, at)
+	if err != nil {
+		d.leaveOut(err)
+
+		return nil, fmt.Errorf("decrypt the %s.%s of profile %s: %w", at.Table, at.Column, at.Row, err)
+	}
+
+	return plaintext, nil
 }

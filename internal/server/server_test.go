@@ -15,22 +15,10 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
-	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/logging/logtest"
 	"github.com/ellanetworks/esim/internal/server"
 	"golang.org/x/crypto/bcrypt"
 )
-
-func rootKey(t *testing.T) *encryption.FileKey {
-	t.Helper()
-
-	k, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "encryption.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return k
-}
 
 type running struct {
 	base string
@@ -56,7 +44,6 @@ func start(t *testing.T, frontend fstest.MapFS) *running {
 		done <- server.Run(ctx, server.Config{
 			Listener:   ln,
 			DBPath:     filepath.Join(t.TempDir(), "esim.db"),
-			RootKey:    rootKey(t),
 			Frontend:   frontend,
 			BcryptCost: bcrypt.MinCost,
 			Logger:     rec.Logger(),
@@ -283,7 +270,7 @@ func TestRunFailsWhenListenerCloses(t *testing.T) {
 	}
 
 	if err := server.Run(t.Context(), server.Config{
-		Listener: ln, DBPath: filepath.Join(t.TempDir(), "esim.db"), RootKey: rootKey(t), Frontend: fstest.MapFS{},
+		Listener: ln, DBPath: filepath.Join(t.TempDir(), "esim.db"), Frontend: fstest.MapFS{},
 		Logger: rec.Logger(),
 	}); err == nil {
 		t.Fatal("Run returned nil, want a serve error")

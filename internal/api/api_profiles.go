@@ -491,6 +491,10 @@ func GetActivationCode(a *auth) http.Handler {
 			return
 		}
 
+		if err == nil {
+			err = o.SecretsErr
+		}
+
 		if err != nil {
 			writeError(ctx, w, http.StatusInternalServerError, "Failed to retrieve download order", err, cfg.Logger)
 			return

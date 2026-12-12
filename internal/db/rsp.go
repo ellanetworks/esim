@@ -316,7 +316,7 @@ func (d *DB) GetOrderBinding(ctx context.Context, orderID int64) (_ OrderBinding
 func (d *DB) Bind(ctx context.Context, o Order, b Binding, now time.Time) (err error) {
 	defer d.observe(ctx, "Bind", poolWrite, &err)()
 
-	sealed, err := d.seal(tableOrders, "bpp", o.ICCID, b.BPP)
+	sealed, err := d.sealSecret(b.BPP, bppSecret.at(o.ICCID))
 	if err != nil {
 		return err
 	}

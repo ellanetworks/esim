@@ -29,6 +29,9 @@ Go runtime and process metrics, with the `go_` and `process_` prefixes.
 | `ellaesim_database_query_errors_total` | Failed database calls, labeled by `pool`. | Counter |
 | `ellaesim_database_storage_bytes` | Size of the database on disk, labeled by `file`. | Gauge |
 | `ellaesim_ready_check` | 1 when a readiness check passes, labeled by `check`. | Gauge |
+| `ellaesim_encryption_node_locked` | 1 when Ella eSIM is locked. | Gauge |
+| `ellaesim_encryption_key_available` | 1 when the encryption key is available. | Gauge |
+| `ellaesim_encryption_undecryptable_reads_total` | Secrets that could not be decrypted. | Counter |
 
 ## 2. Logs
 

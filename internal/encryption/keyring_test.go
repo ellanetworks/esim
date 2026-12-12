@@ -28,8 +28,52 @@ func TestSealedKeyringKnownAnswer(t *testing.T) {
 	}
 }
 
+func TestRotate(t *testing.T) {
+	k := NewKeyring()
+
+	old, err := k.encrypt([]byte("before"), tpdu)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next, _, err := k.rotate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if next.ActiveTerm() != 2 || !slices.Equal(next.Terms(), []uint32{1, 2}) {
+		t.Fatalf("active %d, terms %v", next.ActiveTerm(), next.Terms())
+	}
+
+	if bytes.Equal(next.terms[1], next.terms[2]) {
+		t.Fatal("the new term repeats the old data key")
+	}
+
+	k.Zeroize()
+
+	if got, err := next.decrypt(old, tpdu); err != nil || string(got) != "before" {
+		t.Fatalf("old value after rotation = %q, %v", got, err)
+	}
+
+	fresh, err := next.encrypt([]byte("after"), tpdu)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if term, _ := Term(fresh); term != 2 {
+		t.Fatalf("new value under term %d", term)
+	}
+
+	if _, _, err := (&Keyring{active: math.MaxUint32, terms: map[uint32][]byte{math.MaxUint32: seq(0, 32)}}).rotate(); !errors.Is(err, ErrInvalidKeyring) {
+		t.Fatalf("rotate past the last term: %v", err)
+	}
+}
+
 func TestSealKeyring(t *testing.T) {
-	k := withNextTerm(NewKeyring())
+	k, _, err := NewKeyring().rotate()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	root := randomBytes(KeySize)
 
@@ -117,18 +161,11 @@ func TestZeroize(t *testing.T) {
 		t.Fatalf("encrypt with a zeroized keyring: %v", err)
 	}
 
+	if _, _, err := k.rotate(); !errors.Is(err, ErrLocked) {
+		t.Fatalf("rotate a zeroized keyring: %v", err)
+	}
+
 	if _, err := sealKeyring(randomBytes(KeySize), k); !errors.Is(err, ErrLocked) {
 		t.Fatalf("seal a zeroized keyring: %v", err)
 	}
-}
-
-func withNextTerm(k *Keyring) *Keyring {
-	next := &Keyring{id: bytes.Clone(k.id), active: k.active + 1, terms: map[uint32][]byte{}}
-	for term, dek := range k.terms {
-		next.terms[term] = bytes.Clone(dek)
-	}
-
-	next.terms[next.active] = randomBytes(KeySize)
-
-	return next
 }

@@ -20,9 +20,17 @@ Ella eSIM is configured using a YAML file. Start Ella eSIM with the `--config` f
         - `key` (string): The path to the PEM private key.
 - `encryption` (object, optional): The encryption of secrets in the database.
     - `key` (object, optional): The root key.
-        - `type` (string, optional): The kind of root key: `file`. Default `file`.
+        - `type` (string, optional): The kind of root key: `file`, or `pkcs11` for a key on an HSM. Default `file`.
         - `file` (object, optional): The root key file.
             - `path` (string, optional): The path to the root key file. Created on first start. Default `encryption.key` in the directory of `db.path`. One line: at least 32 bytes, base64-encoded.
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
+            - `library` (string): The absolute path to the HSM's PKCS#11 library.
+            - `token_label` (string): The label of the token. Either `token_label` or `slot` must be set.
+            - `slot` (int): The slot number. Either `token_label` or `slot` must be set.
+            - `pin_file` (string): The path to a file holding the user PIN, on one line.
+            - `key_label` (string): The label of the key.
+            - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256.
+    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`. Must differ from `key`.
 - `smdp` (object, optional): The SM-DP+ identity. Needed to create download orders.
     - `address` (string): The SM-DP+ address, a fully qualified domain name with an optional port. The port, if set, is not `443`.
     - `ci_certificates` (list of strings): The paths to the PEM or DER certificates of the trusted certificate issuers (CI).

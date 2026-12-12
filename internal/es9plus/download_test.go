@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/db"
-	"github.com/ellanetworks/esim/internal/encryption"
+	"github.com/ellanetworks/esim/internal/db/dbtest"
 	"github.com/ellanetworks/esim/internal/es9plus"
 	"github.com/ellanetworks/esim/internal/euiccsim"
 	"github.com/ellanetworks/esim/internal/labpki"
@@ -151,14 +151,7 @@ func newEnv(t *testing.T, opts options) *env {
 
 	t.Cleanup(func() { _ = database.Close() })
 
-	key, err := encryption.GenerateFileKey(filepath.Join(dir, "encryption.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := database.Unlock(ctx, key); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.Unlock(t, database)
 
 	c := &clock{t: now}
 	rec := &logtest.Recorder{}

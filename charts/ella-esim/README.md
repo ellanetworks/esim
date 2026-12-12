@@ -16,11 +16,13 @@ See [Install](https://docs.ellanetworks.com/esim/how_to/install/).
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `config` | logging at `info` | [Configuration file](https://docs.ellanetworks.com/esim/reference/config_file/) content, merged over the database and API settings that the chart sets. |
+| `config` | logging at `info` | [Configuration file](https://docs.ellanetworks.com/esim/reference/config_file/) content, merged over the database, API and encryption settings that the chart sets. |
 | `service.type` | `ClusterIP` | Type of the `<release>` Service, for the API on port `5040`. |
 | `service.externalTrafficPolicy` | | External traffic policy, when `service.type` is `NodePort` or `LoadBalancer`. |
 | `service.annotations` | `{}` | Annotations of the `<release>` Service. |
 | `api.tls.secretName` | | `kubernetes.io/tls` Secret for HTTPS served by the pod itself. The probes and `helm test` then use HTTPS. With an Ingress, set the controller's annotation for HTTPS to the backend. |
+| `encryption.secretName` | | Secret that holds the encryption key in its `key` key. Without it, the chart generates the key in the `<release>-encryption` Secret, which uninstalling the release keeps. Required with `helm template` and tools that render with it, such as Argo CD, which generate a new key on every render. Unused when `config.encryption.key` is set. |
+| `encryption.previousSecretName` | | Secret that holds the previous encryption key in its `key` key, while changing the encryption key. |
 | `ingress.enabled` | `false` | Create an Ingress that exposes the API and UI. |
 | `ingress.className` | | IngressClass name. Empty uses the cluster default. |
 | `ingress.host` | | Host name of the API and UI. Required when the Ingress is enabled. |

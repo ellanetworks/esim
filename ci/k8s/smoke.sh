@@ -163,6 +163,12 @@ running="$(api /status | jq -r .result.version)"
 echo "version ${running} at ${ESIM_ADDR}:${API_PORT}"
 endstep
 
+step "Check encryption at rest"
+k get secret ella-esim-encryption >/dev/null || fail "the chart did not create the ella-esim-encryption Secret"
+api /status | jq -e '.result.encryption_key == "file" and .result.encryption_locked == false' >/dev/null ||
+  fail "the encryption keys are locked: $(api /status)"
+endstep
+
 step "Restart the pod"
 uid="$(k get pod ella-esim-0 -o jsonpath='{.metadata.uid}')"
 k logs -f ella-esim-0 >"${WORK}/stopped.log" 2>&1 &
@@ -182,6 +188,7 @@ tail -n 3 "${WORK}/stopped.log"
 
 api /users/me | jq -e --arg email "${ADMIN_EMAIL}" '.result.email == $email' >/dev/null \
   || fail "the API token does not work after the restart"
+api /status | jq -e '.result.encryption_locked == false' >/dev/null || fail "the encryption keys are locked after the restart"
 echo "the database survived the restart"
 endstep
 

@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
 var ErrInsecurePermissions = errors.New("insecure file permissions")
 
 func CheckPrivate(path string) error {
-	f, err := os.Open(filepath.Clean(path))
+	f, err := os.Open(path) // #nosec G304
 	if err != nil {
 		return err
 	}

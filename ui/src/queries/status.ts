@@ -5,6 +5,7 @@ export interface Status {
   revision: string;
   initialized: boolean;
   encryption_key?: "file" | "pkcs11";
+  encryption_locked?: boolean;
   smdp_address?: string;
 }
 

@@ -5,12 +5,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,8 +20,6 @@ import (
 const (
 	defaultAPIPort      = 5040
 	defaultES9PlusPort  = 443
-	defaultKeyFile      = "encryption.key"
-	KeyTypeFile         = "file"
 	maxFQDNLength       = 253
 	defaultHTTPSPortStr = "443"
 )
@@ -48,15 +44,6 @@ type Config struct {
 type Telemetry struct {
 	Enabled      bool   `yaml:"enabled"`
 	OTLPEndpoint string `yaml:"otlp_endpoint"`
-}
-
-type Encryption struct {
-	Key EncryptionKey `yaml:"key"`
-}
-
-type EncryptionKey struct {
-	Type string  `yaml:"type"`
-	File KeyFile `yaml:"file"`
 }
 
 type KeyFile struct {
@@ -188,13 +175,7 @@ func Load(path string) (Config, error) {
 }
 
 func (c *Config) applyDefaults() {
-	if c.Encryption.Key.Type == "" {
-		c.Encryption.Key.Type = KeyTypeFile
-	}
-
-	if c.Encryption.Key.File.Path == "" && c.DB.Path != "" {
-		c.Encryption.Key.File.Path = filepath.Join(filepath.Dir(c.DB.Path), defaultKeyFile)
-	}
+	c.Encryption.applyDefaults(c.DB.Path)
 
 	if s := c.Signing; s != nil {
 		for _, k := range []*SigningKey{&s.DPAuth, &s.DPPb} {
@@ -273,23 +254,6 @@ func (c Config) validateES9Plus() error {
 	}
 
 	return c.Signing.DPPb.validate("signing.dppb")
-}
-
-func (e Encryption) validate() error {
-	k := e.Key
-
-	if k.Type != KeyTypeFile {
-		return fmt.Errorf("encryption.key.type %q is not supported: use %q", k.Type, KeyTypeFile)
-	}
-
-	_, err := encryption.LoadFileKey(k.File.Path)
-
-	switch {
-	case err == nil, errors.Is(err, fs.ErrNotExist):
-		return nil
-	default:
-		return fmt.Errorf("encryption.key.file.path: %w", err)
-	}
 }
 
 func (s SMDP) validate() error {

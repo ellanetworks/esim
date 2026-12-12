@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard, {
   certificatesHealth,
@@ -47,13 +47,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const serve = (metrics: () => Response) =>
+const serve = (
+  metrics: () => Response,
+  encryption: { key: string | null; locked: boolean } = {
+    key: "file",
+    locked: false,
+  },
+) =>
   vi.stubGlobal(
     "fetch",
     vi.fn(
       stubApi({
         "/api/v1/metrics": metrics,
-        "/api/v1/status": () => Response.json(STATUS),
+        "/api/v1/status": () =>
+          Response.json({
+            result: {
+              ...STATUS.result,
+              encryption_key: encryption.key,
+              encryption_locked: encryption.locked,
+            },
+          }),
       }),
     ),
   );
@@ -88,6 +101,37 @@ describe("Dashboard", () => {
     expect(
       within(await item("Encryption Key")).getByText("File"),
     ).toBeVisible();
+  });
+
+  it.each([
+    ["pkcs11", false, "HSM"],
+    ["file", false, "File"],
+    [null, false, "N/A"],
+    ["file", true, "Locked"],
+  ] as const)(
+    "shows the %s encryption key, locked %s, as %s",
+    async (key, locked, label) => {
+      serve(() => new Response(METRICS, { status: 200 }), { key, locked });
+      renderDashboard();
+
+      expect(
+        await within(await item("Encryption Key")).findByText(label),
+      ).toBeVisible();
+    },
+  );
+
+  it("explains a locked encryption key on hover", async () => {
+    serve(() => new Response(METRICS, { status: 200 }), {
+      key: "file",
+      locked: true,
+    });
+    renderDashboard();
+
+    const system = await screen.findByRole("region", { name: "System" });
+    fireEvent.mouseOver(await within(system).findByText("Locked"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "cannot use its encryption key",
+    );
   });
 
   it("shows the profiles and the soonest certificate expiry", async () => {

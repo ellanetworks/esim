@@ -6,7 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ellanetworks/esim/internal/encryption"
 )
+
+const testKeyFile = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 func openTestDB(t *testing.T) *DB {
 	t.Helper()
@@ -19,6 +23,52 @@ func openTestDB(t *testing.T) *DB {
 	t.Cleanup(func() { _ = d.Close() })
 
 	return d
+}
+
+func testKey(t testing.TB) *encryption.FileKey {
+	t.Helper()
+
+	k, err := encryption.ParseFileKey([]byte(testKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return k
+}
+
+func unlockTestDB(t testing.TB, d *DB) {
+	t.Helper()
+
+	k := testKey(t)
+	keys := &encryption.Keys{}
+	d.SetKeys(keys)
+
+	st, err := d.EncryptionKeys(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if st.Initialized() {
+		keyring, err := encryption.Unlock(k, st.Wraps, st.Keyring, st.KeyringID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		keys.Install(keyring)
+
+		return
+	}
+
+	sealed, keyring, err := encryption.Initialize(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys.Install(keyring)
+
+	if err := d.InitializeEncryption(t.Context(), sealed); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestOpenReachesLatestVersion(t *testing.T) {

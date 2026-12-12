@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -79,6 +80,9 @@ const (
 	PermReadOrders        Permission = "profile:order"
 	PermReadProfileCodes  Permission = "profile:codes"
 	PermReadPprof         Permission = "pprof:read"
+	PermManageEncryption  Permission = "encryption:manage"
+	PermBackup            Permission = "backup:create"
+	PermRestore           Permission = "backup:restore"
 )
 
 var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles}
@@ -86,7 +90,9 @@ var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfi
 var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, PermReadOrders}
 
 var permissions = map[db.Role][]Permission{
-	db.RoleAdmin:          slices.Concat(readPermissions, writePermissions, []Permission{PermManageUsers, PermReadProfileCodes, PermReadPprof}),
+	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
+		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermManageEncryption, PermBackup, PermRestore,
+	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
 }
@@ -304,8 +310,22 @@ type claims struct {
 	jwt.RegisteredClaims
 }
 
+func (a *auth) jwtSecret() ([]byte, error) {
+	key := a.cfg.JWTSecret()
+	if len(key) == 0 {
+		return nil, encryption.ErrLocked
+	}
+
+	return key, nil
+}
+
 func (a *auth) accessToken(u db.User, sessionID int64) (string, error) {
 	now := a.cfg.Now()
+
+	key, err := a.jwtSecret()
+	if err != nil {
+		return "", err
+	}
 
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		ID:        u.ID,
@@ -316,13 +336,17 @@ func (a *auth) accessToken(u db.User, sessionID int64) (string, error) {
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenDuration)),
 		},
-	}).SignedString(a.cfg.JWTSecret())
+	}).SignedString(key)
 }
 
 func (a *auth) checkAccessToken(ctx context.Context, token string) (int64, error) {
 	var c claims
 
-	if _, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return a.cfg.JWTSecret(), nil },
+	if _, err := a.jwtSecret(); err != nil {
+		return 0, fmt.Errorf("%w: %w", errUnavailable, err)
+	}
+
+	if _, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return a.jwtSecret() },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(), jwt.WithTimeFunc(a.cfg.Now)); err != nil {
 		return 0, err
