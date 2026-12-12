@@ -53,5 +53,32 @@ func clearRaw(v any) {
 		if x.Ok != nil {
 			x.Ok.EUICCSigned1.Raw = nil
 		}
+	case *SmdpSigned2:
+		x.Raw = nil
+	case *EUICCSigned2:
+		x.Raw = nil
+	case *PrepareDownloadResponse:
+		if x.Ok != nil {
+			x.Ok.EUICCSigned2.Raw = nil
+		}
+	case *NotificationMetadata:
+		x.Raw = nil
+	case *ProfileInstallationResult:
+		x.Data.Raw = nil
+		x.Data.NotificationMetadata.Raw = nil
+	case *PendingNotification:
+		if x.ProfileInstallationResult != nil {
+			clearRaw(x.ProfileInstallationResult)
+		}
+
+		if x.OtherSignedNotification != nil {
+			x.OtherSignedNotification.TBSOtherNotification.Raw = nil
+		}
+	case *BoundProfilePackage:
+		x.ISCRaw = nil
+	case *CancelSessionResponse:
+		if x.Ok != nil {
+			x.Ok.Signed.Raw = nil
+		}
 	}
 }

@@ -5,19 +5,97 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 
+	"github.com/ellanetworks/esim/internal/encryption"
 	"gopkg.in/yaml.v3"
 )
 
-const defaultAPIPort = 5040
+const (
+	defaultAPIPort      = 5040
+	defaultES9PlusPort  = 443
+	defaultKeyFile      = "encryption.key"
+	KeyTypeFile         = "file"
+	maxFQDNLength       = 253
+	defaultHTTPSPortStr = "443"
+)
+
+var fqdnRE = regexp.MustCompile(`^(?i)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func ValidFQDN(host string) bool {
+	return host != "" && len(host) <= maxFQDNLength && fqdnRE.MatchString(host)
+}
 
 type Config struct {
-	Logging Logging `yaml:"logging"`
-	DB      DB      `yaml:"db"`
-	API     API     `yaml:"api"`
+	Logging    Logging    `yaml:"logging"`
+	DB         DB         `yaml:"db"`
+	API        API        `yaml:"api"`
+	Encryption Encryption `yaml:"encryption"`
+	SMDP       *SMDP      `yaml:"smdp"`
+	Signing    *Signing   `yaml:"signing"`
+	ES9Plus    *ES9Plus   `yaml:"es9plus"`
+	Telemetry  Telemetry  `yaml:"telemetry"`
+}
+
+type Telemetry struct {
+	Enabled      bool   `yaml:"enabled"`
+	OTLPEndpoint string `yaml:"otlp_endpoint"`
+}
+
+type Encryption struct {
+	Key EncryptionKey `yaml:"key"`
+}
+
+type EncryptionKey struct {
+	Type string  `yaml:"type"`
+	File KeyFile `yaml:"file"`
+}
+
+type KeyFile struct {
+	Path string `yaml:"path"`
+}
+
+type SMDP struct {
+	Address        string   `yaml:"address"`
+	CICertificates []string `yaml:"ci_certificates"`
+}
+
+type Signing struct {
+	DPAuth SigningKey `yaml:"dpauth"`
+	DPPb   SigningKey `yaml:"dppb"`
+}
+
+type SigningKey struct {
+	Type        string  `yaml:"type"`
+	File        KeyFile `yaml:"file"`
+	Certificate string  `yaml:"certificate"`
+}
+
+type ES9Plus struct {
+	Address netip.Addr `yaml:"address"`
+	Port    int        `yaml:"port"`
+	TLS     *TLS       `yaml:"tls"`
+}
+
+func (e ES9Plus) ListenAddress() string {
+	return netip.AddrPortFrom(e.Address, uint16(e.Port)).String()
+}
+
+func (s SMDP) Host() string {
+	host, _, err := net.SplitHostPort(s.Address)
+	if err != nil {
+		return s.Address
+	}
+
+	return host
 }
 
 type Logging struct {
@@ -67,6 +145,10 @@ func (t *TLS) validate(prefix string) error {
 		}
 	}
 
+	if err := encryption.CheckPrivate(t.Key); err != nil {
+		return fmt.Errorf("%s.tls.key: %w", prefix, err)
+	}
+
 	return nil
 }
 
@@ -96,11 +178,41 @@ func Load(path string) (Config, error) {
 		cfg.API.Port = defaultAPIPort
 	}
 
+	cfg.applyDefaults()
+
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
 
 	return cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Encryption.Key.Type == "" {
+		c.Encryption.Key.Type = KeyTypeFile
+	}
+
+	if c.Encryption.Key.File.Path == "" && c.DB.Path != "" {
+		c.Encryption.Key.File.Path = filepath.Join(filepath.Dir(c.DB.Path), defaultKeyFile)
+	}
+
+	if s := c.Signing; s != nil {
+		for _, k := range []*SigningKey{&s.DPAuth, &s.DPPb} {
+			if k.Type == "" {
+				k.Type = KeyTypeFile
+			}
+		}
+	}
+
+	if e := c.ES9Plus; e != nil {
+		if !e.Address.IsValid() {
+			e.Address = netip.IPv4Unspecified()
+		}
+
+		if e.Port == 0 {
+			e.Port = defaultES9PlusPort
+		}
+	}
 }
 
 func (c Config) validate() error {
@@ -109,7 +221,125 @@ func (c Config) validate() error {
 		return errors.New("db.path is required")
 	case c.API.Port < 1 || c.API.Port > 65535:
 		return errors.New("api.port must be between 1 and 65535")
+	case c.Telemetry.Enabled && c.Telemetry.OTLPEndpoint == "":
+		return errors.New("telemetry.otlp_endpoint is required when telemetry.enabled is true")
 	}
 
-	return c.API.TLS.validate("api")
+	if err := c.API.TLS.validate("api"); err != nil {
+		return err
+	}
+
+	if err := c.Encryption.validate(); err != nil {
+		return err
+	}
+
+	if c.SMDP != nil {
+		if err := c.SMDP.validate(); err != nil {
+			return err
+		}
+	}
+
+	if c.ES9Plus == nil {
+		if c.Signing != nil {
+			return errors.New("signing is set but es9plus is not")
+		}
+
+		return nil
+	}
+
+	return c.validateES9Plus()
+}
+
+func (c Config) validateES9Plus() error {
+	e := c.ES9Plus
+
+	switch {
+	case c.SMDP == nil:
+		return errors.New("smdp is required when es9plus is set")
+	case c.Signing == nil:
+		return errors.New("signing is required when es9plus is set")
+	case e.Port < 1 || e.Port > 65535:
+		return errors.New("es9plus.port must be between 1 and 65535")
+	case e.TLS == nil:
+		return errors.New("es9plus.tls is required")
+	}
+
+	if err := e.TLS.validate("es9plus"); err != nil {
+		return err
+	}
+
+	if err := c.Signing.DPAuth.validate("signing.dpauth"); err != nil {
+		return err
+	}
+
+	return c.Signing.DPPb.validate("signing.dppb")
+}
+
+func (e Encryption) validate() error {
+	k := e.Key
+
+	if k.Type != KeyTypeFile {
+		return fmt.Errorf("encryption.key.type %q is not supported: use %q", k.Type, KeyTypeFile)
+	}
+
+	_, err := encryption.LoadFileKey(k.File.Path)
+
+	switch {
+	case err == nil, errors.Is(err, fs.ErrNotExist):
+		return nil
+	default:
+		return fmt.Errorf("encryption.key.file.path: %w", err)
+	}
+}
+
+func (s SMDP) validate() error {
+	host, port := s.Address, ""
+
+	if h, p, err := net.SplitHostPort(s.Address); err == nil {
+		host, port = h, p
+	}
+
+	if !ValidFQDN(host) {
+		return fmt.Errorf("smdp.address %q must be a fully qualified domain name with an optional port", s.Address)
+	}
+
+	if port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || port == defaultHTTPSPortStr || strings.HasPrefix(port, "0") {
+			return fmt.Errorf("smdp.address %q has an invalid port", s.Address)
+		}
+	}
+
+	if len(s.CICertificates) == 0 {
+		return errors.New("smdp.ci_certificates needs at least one certificate")
+	}
+
+	for i, path := range s.CICertificates {
+		if _, err := os.Stat(path); err != nil {
+			return fmt.Errorf("smdp.ci_certificates[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+func (k SigningKey) validate(name string) error {
+	if k.Type != KeyTypeFile {
+		return fmt.Errorf("%s.type %q is not supported: use %q", name, k.Type, KeyTypeFile)
+	}
+
+	for _, f := range []struct{ name, path string }{{name + ".file.path", k.File.Path}, {name + ".certificate", k.Certificate}} {
+		if f.path == "" {
+			return fmt.Errorf("%s is required", f.name)
+		}
+
+		if _, err := os.Stat(f.path); err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
+		}
+	}
+
+	if err := encryption.CheckPrivate(k.File.Path); err != nil {
+		return fmt.Errorf("%s.file.path: %w", name, err)
+	}
+
+	return nil
 }

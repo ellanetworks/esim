@@ -21,26 +21,46 @@ func TestRoles(t *testing.T) {
 	)
 
 	want := map[string]int{
-		"GET /api/v1/users/me":                         all,
-		"PUT /api/v1/users/me/password":                all,
-		"GET /api/v1/users/me/api-tokens":              all,
-		"POST /api/v1/users/me/api-tokens":             all,
-		"DELETE /api/v1/users/me/api-tokens/{id}":      all,
-		"GET /api/v1/users":                            admin,
-		"POST /api/v1/users":                           admin,
-		"GET /api/v1/users/{email}":                    admin,
-		"PUT /api/v1/users/{email}":                    admin,
-		"DELETE /api/v1/users/{email}":                 admin,
-		"PUT /api/v1/users/{email}/password":           admin,
-		"DELETE /api/v1/users/{email}/password":        admin,
-		"GET /api/v1/users/{email}/api-tokens":         admin,
-		"POST /api/v1/users/{email}/api-tokens":        admin,
-		"DELETE /api/v1/users/{email}/api-tokens/{id}": admin,
-		"GET /api/v1/profile-types":                    all,
-		"POST /api/v1/profile-types":                   admin | networkManager,
-		"GET /api/v1/profile-types/{name}":             all,
-		"PUT /api/v1/profile-types/{name}":             admin | networkManager,
-		"DELETE /api/v1/profile-types/{name}":          admin | networkManager,
+		"GET /api/v1/users/me":                               all,
+		"PUT /api/v1/users/me/password":                      all,
+		"GET /api/v1/users/me/api-tokens":                    all,
+		"POST /api/v1/users/me/api-tokens":                   all,
+		"DELETE /api/v1/users/me/api-tokens/{id}":            all,
+		"GET /api/v1/users":                                  admin,
+		"POST /api/v1/users":                                 admin,
+		"GET /api/v1/users/{email}":                          admin,
+		"PUT /api/v1/users/{email}":                          admin,
+		"DELETE /api/v1/users/{email}":                       admin,
+		"PUT /api/v1/users/{email}/password":                 admin,
+		"DELETE /api/v1/users/{email}/password":              admin,
+		"GET /api/v1/users/{email}/api-tokens":               admin,
+		"POST /api/v1/users/{email}/api-tokens":              admin,
+		"DELETE /api/v1/users/{email}/api-tokens/{id}":       admin,
+		"GET /api/v1/profile-types":                          all,
+		"POST /api/v1/profile-types":                         admin | networkManager,
+		"GET /api/v1/profile-types/{name}":                   all,
+		"PUT /api/v1/profile-types/{name}":                   admin | networkManager,
+		"DELETE /api/v1/profile-types/{name}":                admin | networkManager,
+		"GET /api/v1/profiles":                               all,
+		"POST /api/v1/profiles":                              admin | networkManager,
+		"GET /api/v1/profiles/{iccid}":                       all,
+		"DELETE /api/v1/profiles/{iccid}":                    admin | networkManager,
+		"GET /api/v1/profiles/{iccid}/codes":                 admin,
+		"GET /api/v1/profiles/{iccid}/order":                 all,
+		"GET /api/v1/profiles/{iccid}/order/activation-code": admin | networkManager,
+		"POST /api/v1/profiles/{iccid}/order":                admin | networkManager,
+		"DELETE /api/v1/profiles/{iccid}/order":              admin | networkManager,
+		"GET /api/v1/pprof/{$}":                              admin,
+		"GET /api/v1/pprof/allocs":                           admin,
+		"GET /api/v1/pprof/goroutine":                        admin,
+		"GET /api/v1/pprof/goroutineleak":                    admin,
+		"GET /api/v1/pprof/heap":                             admin,
+		"GET /api/v1/pprof/threadcreate":                     admin,
+		"GET /api/v1/pprof/cmdline":                          admin,
+		"GET /api/v1/pprof/profile":                          admin,
+		"GET /api/v1/pprof/symbol":                           admin,
+		"POST /api/v1/pprof/symbol":                          admin,
+		"GET /api/v1/pprof/trace":                            admin,
 	}
 
 	store := openAuthStore(t)
@@ -100,7 +120,7 @@ func TestRoles(t *testing.T) {
 		}
 	}
 
-	path := strings.NewReplacer("{id}", "1", "{email}", "nobody@example.com", "{name}", "default")
+	path := strings.NewReplacer("{id}", "1", "{email}", "nobody@example.com", "{name}", "default", "{$}", "")
 
 	for route, allowedRoles := range want {
 		method, pattern, _ := strings.Cut(route, " ")

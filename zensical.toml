@@ -19,8 +19,9 @@ nav = [
   { "How-to Guides" = [
     "how_to/index.md",
     { "Install" = "how_to/install.md" },
-    { "Serve the API over HTTPS" = "how_to/serve_the_api_over_https.md" },
-    { "Manage Users" = "how_to/manage_users.md" },
+    { "Mint Lab Certificates" = "how_to/mint_lab_certificates.md" },
+    { "Run a Test Download" = "how_to/run_a_test_download.md" },
+    { "Back Up and Restore" = "how_to/back_up_and_restore.md" },
   ] },
   { "Reference" = [
     "reference/index.md",
@@ -30,8 +31,10 @@ nav = [
       { "Authentication" = "reference/api/auth.md" },
       { "Users" = "reference/api/users.md" },
       { "Profile Types" = "reference/api/profile_types.md" },
+      { "Profiles" = "reference/api/profiles.md" },
       { "Status" = "reference/api/status.md" },
       { "Metrics" = "reference/api/metrics.md" },
+      { "Pprof" = "reference/api/pprof.md" },
     ] },
     { "Configuration File" = "reference/config_file.md" },
     { "Connectivity" = "reference/connectivity.md" },
@@ -40,6 +43,8 @@ nav = [
   { "Explanation" = [
     "explanation/index.md",
     { "Architecture" = "explanation/architecture.md" },
+    { "Security" = "explanation/security.md" },
+    { "Encryption at Rest" = "explanation/encryption_at_rest.md" },
   ] },
 ]
 

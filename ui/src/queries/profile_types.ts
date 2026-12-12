@@ -7,7 +7,7 @@ import {
 
 export type SUCIScheme = "none" | "null" | "profile_a" | "profile_b";
 
-export type AccessTechnology = "utran" | "eutran" | "ngran" | "gsm";
+export type AccessTechnology = "ngran" | "eutran";
 
 export interface PLMN {
   mcc: string;
@@ -26,7 +26,6 @@ export interface PINPolicy {
 
 export interface ProfileTypeSettings {
   isim: boolean;
-  five_g: boolean;
   suci_protection_scheme: SUCIScheme;
   spn: string;
   smsc_address: string;
@@ -40,9 +39,34 @@ export interface ProfileTypeSettings {
 
 export interface ProfileType extends ProfileTypeSettings {
   name: string;
+  profile_count: number;
   created_at: string;
   updated_at: string;
 }
+
+export const profileTypeSettings = ({
+  isim,
+  suci_protection_scheme,
+  spn,
+  smsc_address,
+  hplmnwact,
+  oplmnwact,
+  fplmn,
+  usim_services,
+  isim_services,
+  pin,
+}: ProfileTypeSettings): ProfileTypeSettings => ({
+  isim,
+  suci_protection_scheme,
+  spn,
+  smsc_address,
+  hplmnwact,
+  oplmnwact,
+  fplmn,
+  usim_services,
+  isim_services,
+  pin,
+});
 
 export const suciSchemeLabels: Record<SUCIScheme, string> = {
   none: "None",
@@ -52,30 +76,54 @@ export const suciSchemeLabels: Record<SUCIScheme, string> = {
 };
 
 export const accessTechnologyLabels: Record<AccessTechnology, string> = {
-  utran: "UTRAN",
-  eutran: "E-UTRAN",
-  ngran: "NG-RAN",
-  gsm: "GSM",
+  ngran: "5G",
+  eutran: "LTE",
 };
 
-export const ACCESS_TECHNOLOGIES: AccessTechnology[] = [
-  "eutran",
-  "ngran",
-  "utran",
-  "gsm",
-];
+export const ACCESS_TECHNOLOGIES: AccessTechnology[] = ["ngran", "eutran"];
 
 export const MAX_PLMNS = 50;
-export const MAX_USIM_SERVICE = 136;
-export const MAX_ISIM_SERVICE = 112;
-export const RESERVED_USIM_SERVICES = [
-  19, 20, 27, 33, 42, 43, 85, 122, 123, 124, 125, 126, 133,
-];
-export const ISIM_EXCLUSIVE_USIM_SERVICES = [95, 99, 115];
+export const MAX_FPLMNS = 50;
+
+export const USIM_SERVICES: Record<number, string> = {
+  2: "Fixed Dialling Numbers",
+  10: "Short Message Storage",
+  28: "Data download via SMS-PP",
+  30: "Call Control by USIM",
+  31: "MO-SMS Control by USIM",
+  32: "RUN AT COMMAND command",
+  34: "Enabled Services Table",
+  38: "GSM security context",
+  54: "Call control on GPRS by USIM",
+  70: "Data download via USSD",
+  72: "Additional TERMINAL PROFILE after UICC activation",
+  77: "Terminal Applications",
+  87: "Call control on EPS PDN connection by USIM",
+  93: "Communication Control for IMS by USIM",
+  94: "Extended Terminal Applications",
+  99: "URI support by UICC",
+  100: "Extended EARFCN support",
+  103: "Media Type support",
+  104: "IMS call disconnection cause",
+  105: "URI support for MO SHORT MESSAGE CONTROL",
+  113: "URI support for SMS-PP DOWNLOAD",
+  127: "Control plane-based steering of UE in VPLMN",
+  128: "Call control on PDU Session by USIM",
+};
+
+export const ISIM_SERVICES: Record<number, string> = {
+  9: "Communication Control for IMS by ISIM",
+  11: "URI support by UICC",
+  12: "Media Type support",
+  13: "IMS call disconnection cause",
+  14: "URI support for MO SHORT MESSAGE CONTROL",
+  16: "URI support for SMS-PP DOWNLOAD",
+};
+
+export const ISIM_EXCLUSIVE_USIM_SERVICES = [99];
 
 export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
   isim: false,
-  five_g: true,
   suci_protection_scheme: "none",
   spn: "",
   smsc_address: "",
@@ -88,8 +136,8 @@ export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
 });
 
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;
-const SPN = /^[\x20-\x7e]{0,16}$/;
-const SMSC_ADDRESS = /^[0-9]{0,15}$/;
+const SPN = /^[ -#%-?A-Za-z]{0,16}$/;
+const SMSC_ADDRESS = /^[0-9]{1,15}$/;
 const MCC = /^[0-9]{3}$/;
 const MNC = /^[0-9]{2,3}$/;
 
@@ -99,14 +147,17 @@ export const nameError = (name: string): string | undefined =>
     : "1 to 64 letters, digits, dots, underscores or hyphens.";
 
 export const spnError = (spn: string): string | undefined =>
-  SPN.test(spn) && !/[@$_`]/.test(spn)
+  SPN.test(spn)
     ? undefined
-    : "At most 16 printable ASCII characters, without @, $, _ or `.";
+    : "At most 16 letters, digits, spaces or !\"#%&'()*+,-./:;<=>?";
 
 export const smscAddressError = (address: string): string | undefined =>
   SMSC_ADDRESS.test(address)
     ? undefined
-    : "An E.164 number of at most 15 digits, without +.";
+    : "An E.164 number of 1 to 15 digits, without +.";
+
+export const samePLMN = (a: PLMN, b: PLMN) =>
+  a.mcc === b.mcc && a.mnc === b.mnc;
 
 export const plmnError = (p: PLMN): string | undefined => {
   if (!MCC.test(p.mcc)) return "MCC: 3 digits.";
@@ -117,39 +168,23 @@ export const plmnError = (p: PLMN): string | undefined => {
 export const attemptsError = (n: number): string | undefined =>
   Number.isInteger(n) && n >= 1 && n <= 15 ? undefined : "1 to 15.";
 
-export const parseServices = (text: string): number[] | undefined => {
-  const parts = text
-    .split(/[\s,]+/)
-    .map((s) => s.trim())
-    .filter((s) => s !== "");
-  const numbers = parts.map((s) => (/^[0-9]+$/.test(s) ? Number(s) : NaN));
-  return numbers.some(Number.isNaN) ? undefined : numbers;
-};
-
 export const usimServicesError = (
-  services: number[] | undefined,
+  services: number[],
   isim: boolean,
 ): string | undefined => {
-  if (services === undefined) return "Numbers, separated by commas.";
   const bad = services.find(
-    (s) =>
-      s < 1 ||
-      s > MAX_USIM_SERVICE ||
-      RESERVED_USIM_SERVICES.includes(s) ||
-      (isim && ISIM_EXCLUSIVE_USIM_SERVICES.includes(s)),
+    (s) => isim && ISIM_EXCLUSIVE_USIM_SERVICES.includes(s),
   );
-  return bad === undefined ? undefined : `Service ${bad} cannot be listed.`;
+  return bad === undefined
+    ? undefined
+    : `USIM service ${bad} conflicts with the ISIM.`;
 };
 
 export const isimServicesError = (
-  services: number[] | undefined,
+  services: number[],
   isim: boolean,
-): string | undefined => {
-  if (services === undefined) return "Numbers, separated by commas.";
-  if (services.length > 0 && !isim) return "Needs an ISIM.";
-  const bad = services.find((s) => s < 1 || s > MAX_ISIM_SERVICE);
-  return bad === undefined ? undefined : `Service ${bad} cannot be listed.`;
-};
+): string | undefined =>
+  services.length > 0 && !isim ? "ISIM services need an ISIM." : undefined;
 
 export const formatPLMN = (p: PLMN) => `${p.mcc}-${p.mnc}`;
 
@@ -169,7 +204,7 @@ export const getProfileType = (name: string) =>
 
 export const createProfileType = (
   name: string,
-  settings: ProfileTypeSettings,
+  settings: Partial<ProfileTypeSettings>,
 ) =>
   apiFetch<void>("/api/v1/profile-types", {
     method: "POST",

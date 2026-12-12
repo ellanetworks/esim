@@ -14,6 +14,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/api"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/encryption"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -40,6 +41,8 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 	return api.Config{
 		Auth:         store,
 		ProfileTypes: store,
+		Profiles:     store,
+		SMDPAddress:  "smdp.example.com",
 		JWTSecret:    func() []byte { return testJWTSecret },
 		BcryptCost:   bcrypt.MinCost,
 		Now:          func() time.Time { return testNow },
@@ -50,12 +53,21 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 func openStore(t *testing.T) *db.DB {
 	t.Helper()
 
-	store, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "esim.db"))
+	store, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "esim.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = store.Close() })
+
+	key, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "encryption.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Unlock(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
 
 	return store
 }

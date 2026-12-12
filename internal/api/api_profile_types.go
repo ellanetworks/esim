@@ -40,7 +40,6 @@ type PLMNAccess struct {
 
 type ProfileTypeSettings struct {
 	ISIM                 bool         `json:"isim"`
-	FiveG                bool         `json:"five_g"`
 	SUCIProtectionScheme string       `json:"suci_protection_scheme"`
 	SPN                  string       `json:"spn"`
 	SMSCAddress          string       `json:"smsc_address"`
@@ -60,8 +59,9 @@ type CreateProfileTypeParams struct {
 type ProfileType struct {
 	Name string `json:"name"`
 	ProfileTypeSettings
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ProfileCount int    `json:"profile_count"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 type ListProfileTypesResponse struct {
@@ -87,7 +87,6 @@ func (s ProfileTypeSettings) toType(name string) upp.Type {
 	t := upp.Type{
 		Name:         name,
 		ISIM:         s.ISIM,
-		FiveG:        s.FiveG,
 		SUCIScheme:   upp.SUCIScheme(s.SUCIProtectionScheme),
 		SPN:          s.SPN,
 		SMSCAddress:  s.SMSCAddress,
@@ -133,7 +132,6 @@ func profileTypeResponse(p db.ProfileType) ProfileType {
 	t := p.Type
 	s := ProfileTypeSettings{
 		ISIM:                 t.ISIM,
-		FiveG:                t.FiveG,
 		SUCIProtectionScheme: string(t.SUCIScheme),
 		SPN:                  t.SPN,
 		SMSCAddress:          t.SMSCAddress,
@@ -150,7 +148,8 @@ func profileTypeResponse(p db.ProfileType) ProfileType {
 	}
 
 	return ProfileType{
-		Name: t.Name, ProfileTypeSettings: s, CreatedAt: formatTime(p.CreatedAt), UpdatedAt: formatTime(p.UpdatedAt),
+		Name: t.Name, ProfileTypeSettings: s, ProfileCount: p.ProfileCount, CreatedAt: formatTime(p.CreatedAt),
+		UpdatedAt: formatTime(p.UpdatedAt),
 	}
 }
 
@@ -293,6 +292,11 @@ func DeleteProfileType(a *auth) http.Handler {
 		err := cfg.ProfileTypes.DeleteProfileType(r.Context(), name)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile type not found", nil, cfg.Logger)
+			return
+		}
+
+		if errors.Is(err, db.ErrProfileTypeUsed) {
+			writeError(r.Context(), w, http.StatusConflict, "Profiles use this profile type", nil, cfg.Logger)
 			return
 		}
 

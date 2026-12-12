@@ -5,16 +5,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func testType() Type {
 	return Type{
-		Name:       "ella-default",
-		ISIM:       true,
-		FiveG:      true,
-		SUCIScheme: SUCIProfileA,
-		SPN:        "Ella",
+		Name:        "ella-default",
+		ISIM:        true,
+		SUCIScheme:  SUCIProfileA,
+		SPN:         "Ella",
+		SMSCAddress: "15550100",
 		HPLMNwAcT: []PLMNAccess{
 			{PLMN: PLMN{"001", "01"}, AccessTechnologies: []AccessTechnology{AccessEUTRAN, AccessNGRAN}},
 		},
@@ -32,6 +33,7 @@ func testSubscriber() Subscriber {
 		Ki:          h("000102030405060708090A0B0C0D0E0F"),
 		OPc:         h("0102030405060708090A0B0C0D0E0F00"),
 		LastUsedSQN: 0x20 * 1000,
+		MSISDN:      "15551234",
 		SUCI:        &SUCIParameters{KeyID: 1, PublicKey: bytes.Repeat([]byte{0x5a}, 32), RoutingIndicator: "17"},
 		PIN1:        "1234",
 		PUK1:        "12345678",
@@ -40,7 +42,10 @@ func testSubscriber() Subscriber {
 }
 
 func minimalType() Type {
-	return Type{Name: "minimal", SUCIScheme: SUCINone, PIN: PINPolicy{PIN1Enabled: true, PINAttempts: 3, PUKAttempts: 10}}
+	return Type{
+		Name: "minimal", SUCIScheme: SUCINone, SMSCAddress: "15550100",
+		PIN: PINPolicy{PIN1Enabled: true, PINAttempts: 3, PUKAttempts: 10},
+	}
 }
 
 func kinds(p Package) []Kind {
@@ -149,7 +154,7 @@ func TestBuildFullProfile(t *testing.T) {
 
 	hexEqual(t, fileContent(t, p, KindMF, "ef-iccid"), "98001032547698103214")
 	hexEqual(t, fileContent(t, p, KindUSIM, "ef-imsi"), "080910101032547698")
-	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust"), "0000040001060000000010000000002A00")
+	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust"), "0008140001060000000010000000002A00")
 	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ad"), "00000002")
 	hexEqual(t, fileContent(t, p, KindUSIM, "ef-acc"), "0200")
 	hexEqual(t, fileContent(t, p, KindUSIM, "ef-fplmn"), "99F999FFFFFFFFFFFFFFFFFF")
@@ -194,8 +199,8 @@ func TestBuildFullProfile(t *testing.T) {
 		}
 	}
 
-	if hasFile(p, KindUSIM, "ef-smsp") || hasFile(p, KindOptUSIM, "ef-msisdn") {
-		t.Fatal("EF SMSP or EF MSISDN emitted without an SMSC address or MSISDN")
+	if !hasFile(p, KindUSIM, "ef-smsp") || !hasFile(p, KindOptUSIM, "ef-msisdn") {
+		t.Fatal("EF SMSP or EF MSISDN missing")
 	}
 
 	puk := p.Find(KindPUKCodes)[0].(*PUKCodes)
@@ -222,19 +227,20 @@ func TestBuildMinimalProfile(t *testing.T) {
 	s := testSubscriber()
 	s.SUCI = nil
 	s.LastUsedSQN = 0
+	s.MSISDN = ""
 
 	p, _ := mustBuild(t, minimalType(), s)
 
 	want := []Kind{
 		KindHeader, KindMF, KindPUKCodes, KindPINCodes, KindUSIM, KindPINCodes, KindOptUSIM, KindAKAParameter,
-		KindSecurityDomain, KindEnd,
+		KindDF5GS, KindSecurityDomain, KindEnd,
 	}
 	if got := kinds(p); !slices.Equal(got, want) {
 		t.Fatalf("PE sequence %v, want %v", got, want)
 	}
 
-	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust"), "0000000001040000000010000000000000")
-	hexEqual(t, fileContent(t, p, KindOptUSIM, "ef-hplmnwact"), "00F1104000")
+	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust"), "0008000001040000000010000000002200")
+	hexEqual(t, fileContent(t, p, KindOptUSIM, "ef-hplmnwact"), "00F1104800")
 
 	if hasFile(p, KindUSIM, "ef-fplmn") {
 		t.Fatal("ef-fplmn emitted without an FPLMN list")
@@ -251,7 +257,7 @@ func TestBuildMinimalProfile(t *testing.T) {
 	}
 
 	hdr := p.Elements[0].(*Header)
-	if len(hdr.GFSTE) != 3 || slices.Contains(hdr.Services, ServiceISIM) {
+	if len(hdr.GFSTE) != 4 || slices.Contains(hdr.Services, ServiceISIM) {
 		t.Fatalf("header %+v", hdr)
 	}
 }
@@ -419,12 +425,17 @@ func TestBuildDefaultISIMIdentities(t *testing.T) {
 
 func TestBuildExtraServices(t *testing.T) {
 	ty := minimalType()
-	ty.USIMServices = []int{2, 89}
+	ty.USIMServices = []int{2, 30}
 	s := testSubscriber()
 	s.SUCI = nil
+	s.MSISDN = ""
 
 	p, _ := mustBuild(t, ty, s)
-	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust")[:12], "020000000104000000001001")
+	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust")[:5], "0208002003")
+
+	ty.USIMServices = []int{30}
+	p, _ = mustBuild(t, ty, s)
+	hexEqual(t, fileContent(t, p, KindUSIM, "ef-ust")[:5], "0008002001")
 }
 
 func TestTypeValidation(t *testing.T) {
@@ -437,9 +448,13 @@ func TestTypeValidation(t *testing.T) {
 		{"name", func(t *Type) { t.Name = "bad name" }, ErrProfileTypeName, "name"},
 		{"empty name", func(t *Type) { t.Name = "" }, ErrProfileTypeName, "name"},
 		{"scheme", func(t *Type) { t.SUCIScheme = "profile_c" }, ErrSUCIScheme, "suci_protection_scheme"},
-		{"scheme without 5G", func(t *Type) { t.FiveG = false }, ErrSUCIRequires5G, "suci_protection_scheme"},
 		{"spn length", func(t *Type) { t.SPN = "ABCDEFGHIJKLMNOPQ" }, ErrSPNTooLong, "spn"},
 		{"spn charset", func(t *Type) { t.SPN = "café" }, ErrSPNTooLong, "spn"},
+		{"spn bracket", func(t *Type) { t.SPN = "Ella[1]" }, ErrSPNTooLong, "spn"},
+		{"spn tilde", func(t *Type) { t.SPN = "Ella~" }, ErrSPNTooLong, "spn"},
+		{"spn dollar", func(t *Type) { t.SPN = "Ella$" }, ErrSPNTooLong, "spn"},
+		{"spn underscore", func(t *Type) { t.SPN = "Ella_" }, ErrSPNTooLong, "spn"},
+		{"smsc missing", func(t *Type) { t.SMSCAddress = "" }, ErrSMSCAddressFormat, "smsc_address"},
 		{"smsc plus", func(t *Type) { t.SMSCAddress = "+15550100" }, ErrSMSCAddressFormat, "smsc_address"},
 		{"smsc long", func(t *Type) { t.SMSCAddress = "1234567890123456" }, ErrSMSCAddressFormat, "smsc_address"},
 		{"mcc", func(t *Type) { t.HPLMNwAcT[0].MCC = "01" }, ErrPLMNFormat, "hplmnwact[0]"},
@@ -451,9 +466,15 @@ func TestTypeValidation(t *testing.T) {
 		{"fplmn length", func(t *Type) { t.FPLMN = make([]PLMN, maxFPLMN+1) }, ErrPLMNListTooLong, "fplmn"},
 		{"service range", func(t *Type) { t.USIMServices = []int{137} }, ErrServiceNumber, "usim_services"},
 		{"service zero", func(t *Type) { t.USIMServices = []int{0} }, ErrServiceNumber, "usim_services"},
-		{"reserved service", func(t *Type) { t.USIMServices = []int{124} }, ErrServiceConflict, "usim_services"},
-		{"isim exclusive service", func(t *Type) { t.USIMServices = []int{95} }, ErrServiceConflict, "usim_services"},
-		{"ist without isim", func(t *Type) { t.ISIM = false; t.ISIMServices = []int{1} }, ErrServiceConflict, "isim_services"},
+		{"reserved service", func(t *Type) { t.USIMServices = []int{124} }, ErrServiceNotAllowed, "usim_services"},
+		{"service without file", func(t *Type) { t.USIMServices = []int{89} }, ErrServiceNotAllowed, "usim_services"},
+		{"opl without pnn", func(t *Type) { t.USIMServices = []int{46} }, ErrServicePNN, "usim_services"},
+		{"opl5g without pnn", func(t *Type) { t.USIMServices = []int{129} }, ErrServicePNN, "usim_services"},
+		{"pnn without file", func(t *Type) { t.USIMServices = []int{45, 46} }, ErrServiceNotAllowed, "usim_services"},
+		{"isim exclusive service", func(t *Type) { t.USIMServices = []int{99} }, ErrServiceConflict, "usim_services"},
+		{"ist without file", func(t *Type) { t.ISIMServices = []int{1} }, ErrServiceNotAllowed, "isim_services"},
+		{"ist without isim", func(t *Type) { t.ISIM = false; t.ISIMServices = []int{9} }, ErrServiceConflict, "isim_services"},
+		{"fplmn hplmnwact", func(t *Type) { t.FPLMN = []PLMN{{"001", "01"}} }, ErrFPLMNHome, "fplmn[0]"},
 		{"ist range", func(t *Type) { t.ISIMServices = []int{113} }, ErrServiceNumber, "isim_services"},
 		{"pin attempts", func(t *Type) { t.PIN.PINAttempts = 0 }, ErrAttempts, "pin.pin_attempts"},
 		{"puk attempts", func(t *Type) { t.PIN.PUKAttempts = 16 }, ErrAttempts, "pin.puk_attempts"},
@@ -494,6 +515,10 @@ func TestSubscriberValidation(t *testing.T) {
 		{"puk2", func(s *Subscriber) { s.PUK2 = "1234" }, ErrPUKFormat, "puk2"},
 		{"msisdn", func(s *Subscriber) { s.MSISDN = "+15551234" }, ErrMSISDNFormat, "msisdn"},
 		{"msisdn long", func(s *Subscriber) { s.MSISDN = "1234567890123456" }, ErrMSISDNFormat, "msisdn"},
+		{"msisdn with isim", func(s *Subscriber) { s.MSISDN = "" }, ErrMSISDNRequired, "msisdn"},
+		{"ims domain too long for identities", func(s *Subscriber) {
+			s.IMSDomain = strings.Repeat(strings.Repeat("a", 60)+".", 3) + strings.Repeat("b", 60)
+		}, ErrIMSDomainTooLong, "ims_domain"},
 		{"ims domain", func(s *Subscriber) { s.IMSDomain = "ims" }, ErrIMSDomain, "ims_domain"},
 		{"ims domain label", func(s *Subscriber) { s.IMSDomain = "-ims.example.org" }, ErrIMSDomain, "ims_domain"},
 		{"pin2", func(s *Subscriber) { s.PIN2, s.PUK2 = "123456789", "12345678" }, ErrPINFormat, "pin2"},
@@ -518,6 +543,21 @@ func TestSubscriberValidation(t *testing.T) {
 			_, err := Build(testType(), s)
 			checkFieldError(t, err, tc.err, tc.field)
 		})
+	}
+}
+
+func TestFPLMNHomeOfIMSI(t *testing.T) {
+	ty := minimalType()
+	ty.FPLMN = []PLMN{{"001", "01"}}
+	s := testSubscriber()
+	s.SUCI = nil
+
+	_, err := Build(ty, s)
+	checkFieldError(t, err, ErrFPLMNHome, "fplmn")
+
+	s.MNCLength = 3
+	if _, err := Build(ty, s); err != nil {
+		t.Fatalf("Build with a 3-digit MNC: %v", err)
 	}
 }
 

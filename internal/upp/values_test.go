@@ -3,6 +3,7 @@ package upp
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"testing"
 )
@@ -44,8 +45,8 @@ func TestDecodeIMSIRejectsMalformed(t *testing.T) {
 }
 
 func TestEncodeICCID(t *testing.T) {
-	hexEqual(t, encodeICCID("89000123456789012341"), "98001032547698103214")
-	hexEqual(t, encodeICCID("8988211000000000003"), "988812010000000000F3")
+	hexEqual(t, EncodeICCID("89000123456789012341"), "98001032547698103214")
+	hexEqual(t, EncodeICCID("8988211000000000003"), "988812010000000000F3")
 	hexEqual(t, headerICCID("89000123456789012341"), "89000123456789012341")
 	hexEqual(t, headerICCID("8988211000000000003"), "8988211000000000003F")
 }
@@ -82,13 +83,13 @@ func TestEncodePLMN(t *testing.T) {
 
 func TestEncodePLMNAccessList(t *testing.T) {
 	list := []PLMNAccess{
-		{PLMN: PLMN{"246", "81"}, AccessTechnologies: []AccessTechnology{AccessUTRAN, AccessEUTRAN, AccessNGRAN, AccessGSM}},
+		{PLMN: PLMN{"246", "81"}, AccessTechnologies: []AccessTechnology{AccessNGRAN, AccessEUTRAN}},
 		{PLMN: PLMN{"001", "01"}, AccessTechnologies: []AccessTechnology{AccessEUTRAN}},
 		{PLMN: PLMN{"310", "410"}},
 	}
 
-	hexEqual(t, encodePLMNAccessList(list, 1), "42F618C880"+"00F1104000"+"1300140000")
-	hexEqual(t, encodePLMNAccessList(list[:1], 3), "42F618C880"+"FFFFFF0000"+"FFFFFF0000")
+	hexEqual(t, encodePLMNAccessList(list, 1), "42F6184800"+"00F1104000"+"1300140000")
+	hexEqual(t, encodePLMNAccessList(list[:1], 3), "42F6184800"+"FFFFFF0000"+"FFFFFF0000")
 	hexEqual(t, encodePLMNAccessList(nil, 1), "FFFFFF0000")
 }
 
@@ -153,14 +154,22 @@ func TestDirRecord(t *testing.T) {
 }
 
 func TestRecordFile(t *testing.T) {
-	fcp, content := recordFile([][]byte{h("0102"), h("030405")})
+	fcp, content, err := recordFile([][]byte{h("0102"), h("030405")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	hexEqual(t, fcp.FileDescriptor, "42210003")
 	hexEqual(t, fcp.EFFileSize, "06")
 	hexEqual(t, content, "0102FF030405")
 
-	fcp, _ = recordFile(accessRules)
+	fcp, _, _ = recordFile(accessRules)
 	hexEqual(t, fcp.FileDescriptor, "42210021")
 	hexEqual(t, fcp.EFFileSize, "01CE")
+
+	if _, _, err := recordFile([][]byte{make([]byte, 256)}); !errors.Is(err, ErrRecordTooLong) {
+		t.Fatalf("err = %v, want ErrRecordTooLong", err)
+	}
 }
 
 func TestHomeDomain(t *testing.T) {
@@ -182,5 +191,13 @@ func TestHomeDomain(t *testing.T) {
 		"sip:001010123456789@ims.mnc001.mcc001.3gppnetwork.org", "sip:+15551234@ims.example.org", "tel:+15551234",
 	}) {
 		t.Fatalf("%+v", id)
+	}
+}
+
+func TestDecodeICCID(t *testing.T) {
+	for _, iccid := range []string{"89000123456789012341", "8988211000000000003"} {
+		if got := DecodeICCID(EncodeICCID(iccid)); got != iccid {
+			t.Errorf("DecodeICCID = %s, want %s", got, iccid)
+		}
 	}
 }

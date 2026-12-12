@@ -88,3 +88,45 @@ func addCertificates(b *cryptobyte.Builder, tag Tag, name string, items [][]byte
 func bitStringEqual(a, b asn1.BitString) bool {
 	return a.BitLength == b.BitLength && bytes.Equal(a.Bytes, b.Bytes)
 }
+
+func SignatureTLV(sig []byte) ([]byte, error) {
+	return encode(func(b *cryptobyte.Builder) { addOctets(b, tagSignature, sig) })
+}
+
+func OctetStringTLV(v []byte) ([]byte, error) {
+	return encode(func(b *cryptobyte.Builder) { addOctets(b, tagOctetString, v) })
+}
+
+func DecodeSignatureTLV(b []byte) ([]byte, error) {
+	el, err := readSingle(b, tagSignature, "signature")
+	if err != nil {
+		return nil, err
+	}
+
+	return anyOctets(el)
+}
+
+func DecodeOctetStringTLV(b []byte) ([]byte, error) {
+	el, err := readSingle(b, tagOctetString, "OCTET STRING")
+	if err != nil {
+		return nil, err
+	}
+
+	return anyOctets(el)
+}
+
+// SGP.22 v3.1 section 5.6.1
+func DecodeLPARSPCapability(b []byte) (asn1.BitString, error) {
+	s := cryptobyte.String(b)
+
+	el, err := readElement(&s)
+	if err != nil {
+		return asn1.BitString{}, err
+	}
+
+	if !s.Empty() {
+		return asn1.BitString{}, malformed("lpaRspCapability: trailing data")
+	}
+
+	return namedBits(el)
+}

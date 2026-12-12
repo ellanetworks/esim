@@ -26,8 +26,8 @@ A role sets what a user can do.
 | Role            | `role_id` | Allows |
 | --------------- | --------- | ------ |
 | Admin           | `1`       | Everything. |
-| Read Only       | `2`       | Reading the settings and the state of Ella eSIM. |
-| Network Manager | `3`       | Read Only, plus changing the settings. Not managing users. |
+| Read Only       | `2`       | Reading the settings and the state of Ella eSIM, without activation codes and profile codes. |
+| Network Manager | `3`       | Read Only, plus reading activation codes and changing the settings. Not reading profile codes or managing users. |
 
 An API token has the role of its user, but cannot create API tokens, change a password, or manage users.
 

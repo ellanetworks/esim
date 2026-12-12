@@ -74,14 +74,19 @@ const (
 	PermManageUsers       Permission = "user:admin"
 	PermReadProfileTypes  Permission = "profile_type:read"
 	PermWriteProfileTypes Permission = "profile_type:write"
+	PermReadProfiles      Permission = "profile:read"
+	PermWriteProfiles     Permission = "profile:write"
+	PermReadOrders        Permission = "profile:order"
+	PermReadProfileCodes  Permission = "profile:codes"
+	PermReadPprof         Permission = "pprof:read"
 )
 
-var readPermissions = []Permission{PermSelf, PermReadProfileTypes}
+var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles}
 
-var writePermissions = []Permission{PermWriteProfileTypes}
+var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, PermReadOrders}
 
 var permissions = map[db.Role][]Permission{
-	db.RoleAdmin:          slices.Concat(readPermissions, writePermissions, []Permission{PermManageUsers}),
+	db.RoleAdmin:          slices.Concat(readPermissions, writePermissions, []Permission{PermManageUsers, PermReadProfileCodes, PermReadPprof}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
 }
@@ -286,7 +291,7 @@ func (a *auth) touch(ctx context.Context, id int64, now time.Time) {
 	a.touched[id] = now
 	a.mu.Unlock()
 
-	if err := a.cfg.Auth.TouchAPIToken(ctx, id, now); err != nil {
+	if err := a.cfg.Auth.TouchAPIToken(context.WithoutCancel(ctx), id, now); err != nil {
 		a.cfg.Logger.WarnContext(ctx, "failed to store the last use of an API token", slog.Any("error", err))
 	}
 }

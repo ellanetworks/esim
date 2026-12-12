@@ -2,7 +2,9 @@ package upp
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
+	"strings"
 )
 
 func digitsOnly(s string) bool {
@@ -92,8 +94,25 @@ func swappedBCD(digits string, size int) []byte {
 }
 
 // TS 102 221 clause 13.2
-func encodeICCID(iccid string) []byte {
+func EncodeICCID(iccid string) []byte {
 	return swappedBCD(iccid, 10)
+}
+
+// TS 102 221 clause 13.2
+func DecodeICCID(b []byte) string {
+	var sb strings.Builder
+
+	for _, v := range b {
+		for _, d := range []byte{v & 0x0f, v >> 4} {
+			if d > 9 {
+				return sb.String()
+			}
+
+			sb.WriteByte('0' + d)
+		}
+	}
+
+	return sb.String()
 }
 
 // TCA eUICC Profile Package v3.4.1 section 8.2.1
@@ -158,20 +177,16 @@ func encodePLMN(p PLMN) []byte {
 type AccessTechnology string
 
 const (
-	AccessUTRAN  AccessTechnology = "utran"
-	AccessEUTRAN AccessTechnology = "eutran"
 	AccessNGRAN  AccessTechnology = "ngran"
-	AccessGSM    AccessTechnology = "gsm"
+	AccessEUTRAN AccessTechnology = "eutran"
 )
 
-var AccessTechnologies = []AccessTechnology{AccessUTRAN, AccessEUTRAN, AccessNGRAN, AccessGSM}
+var AccessTechnologies = []AccessTechnology{AccessNGRAN, AccessEUTRAN}
 
 // TS 31.102 clause 4.2.5
 var accessTechnologyBits = map[AccessTechnology]uint16{
-	AccessUTRAN:  0x8000,
 	AccessEUTRAN: 0x4000,
 	AccessNGRAN:  0x0800,
-	AccessGSM:    0x0080,
 }
 
 type PLMNAccess struct {
@@ -337,10 +352,14 @@ var accessRules = [][]byte{
 	h("80015EA40683010A950108"),
 }
 
-func recordFile(records [][]byte) (FCP, []byte) {
+func recordFile(records [][]byte) (FCP, []byte, error) {
 	size := 0
 	for _, r := range records {
 		size = max(size, len(r))
+	}
+
+	if size > maxRecordSize {
+		return FCP{}, nil, fmt.Errorf("%w: %d bytes", ErrRecordTooLong, size)
 	}
 
 	var content []byte
@@ -349,7 +368,7 @@ func recordFile(records [][]byte) (FCP, []byte) {
 		content = append(content, bytes.Repeat([]byte{0xff}, size-len(r))...)
 	}
 
-	return FCP{FileDescriptor: []byte{0x42, 0x21, 0x00, byte(size)}, EFFileSize: encodeSize(len(content))}, content
+	return FCP{FileDescriptor: []byte{0x42, 0x21, 0x00, byte(size)}, EFFileSize: encodeSize(len(content))}, content, nil
 }
 
 func encodeSize(n int) []byte {

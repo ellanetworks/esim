@@ -33,6 +33,8 @@ func TestMetricsCountRequestsByRouteAndCode(t *testing.T) {
 		t.Fatalf("GET missing user: %d", code)
 	}
 
+	serve(h, request(http.MethodGet, "/api/v1/pprof/cmdline", "", token))
+
 	rec := serve(h, request(http.MethodGet, "/api/v1/metrics", "", ""))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/metrics: %d", rec.Code)
@@ -49,5 +51,9 @@ func TestMetricsCountRequestsByRouteAndCode(t *testing.T) {
 		if !strings.Contains(body, "\n"+s+"\n") {
 			t.Errorf("metrics do not have %q", s)
 		}
+	}
+
+	if strings.Contains(body, `route="/api/v1/pprof/`) {
+		t.Error("metrics have the pprof routes")
 	}
 }

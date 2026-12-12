@@ -1,9 +1,13 @@
 package db
 
 import (
-	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +18,6 @@ func testProfileType(name string) upp.Type {
 	return upp.Type{
 		Name:        name,
 		ISIM:        true,
-		FiveG:       true,
 		SUCIScheme:  upp.SUCIProfileA,
 		SPN:         "Ella",
 		SMSCAddress: "15550100",
@@ -31,7 +34,7 @@ func testProfileType(name string) upp.Type {
 }
 
 func TestProfileTypes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	d := openTestDB(t)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
@@ -106,7 +109,7 @@ func TestProfileTypes(t *testing.T) {
 }
 
 func TestProfileTypeConstraints(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	d := openTestDB(t)
 
 	bad := testProfileType("bad")
@@ -121,5 +124,63 @@ func TestProfileTypeConstraints(t *testing.T) {
 
 	if _, err := d.CreateProfileType(ctx, bad, time.Now()); err == nil {
 		t.Fatal("out of range PIN attempts stored")
+	}
+}
+
+func TestMigrationDropsFiveG(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "esim.db")
+
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dropFiveG := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, "DROP COLUMN five_g") })
+
+	for _, m := range migrations[:dropFiveG] {
+		if _, err := raw.ExecContext(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := raw.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", dropFiveG)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := raw.ExecContext(ctx, `INSERT INTO profile_types (name, isim, five_g, suci_scheme, spn, hplmnwact, oplmnwact,
+		fplmn, usim_services, isim_services, pin1_enabled, pin_attempts, puk_attempts, created_at, updated_at)
+		VALUES ('old', 1, 0, 'none', 'Ella', '[]', '[]', '[]', '[]', '[]', 0, 3, 10, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = d.Close() })
+
+	var columns int
+	if err := d.writer.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('profile_types') WHERE name = 'five_g'`).
+		Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+
+	if columns != 0 {
+		t.Fatal("five_g is still a column of profile_types")
+	}
+
+	pt, err := d.GetProfileType(ctx, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !pt.Type.ISIM || pt.Type.SPN != "Ella" || pt.Type.PIN.PUKAttempts != 10 {
+		t.Fatalf("migrated profile type %+v", pt.Type)
 	}
 }

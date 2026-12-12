@@ -19,7 +19,14 @@ import {
 import { decodeAccessToken } from "@/utils/jwt";
 
 export type Permission =
-  "user:self" | "user:admin" | "profile_type:read" | "profile_type:write";
+  | "user:self"
+  | "user:admin"
+  | "profile_type:read"
+  | "profile_type:write"
+  | "profile:read"
+  | "profile:write"
+  | "profile:order"
+  | "profile:codes";
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -27,12 +34,19 @@ const permissions: Record<RoleID, Permission[]> = {
     "user:admin",
     "profile_type:read",
     "profile_type:write",
+    "profile:read",
+    "profile:write",
+    "profile:order",
+    "profile:codes",
   ],
-  [RoleID.ReadOnly]: ["user:self", "profile_type:read"],
+  [RoleID.ReadOnly]: ["user:self", "profile_type:read", "profile:read"],
   [RoleID.NetworkManager]: [
     "user:self",
     "profile_type:read",
     "profile_type:write",
+    "profile:read",
+    "profile:write",
+    "profile:order",
   ],
 };
 

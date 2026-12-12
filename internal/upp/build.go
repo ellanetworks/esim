@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -20,7 +22,6 @@ type PINPolicy struct {
 type Type struct {
 	Name         string       `json:"name"`
 	ISIM         bool         `json:"isim"`
-	FiveG        bool         `json:"five_g"`
 	SUCIScheme   SUCIScheme   `json:"suci_protection_scheme"`
 	SPN          string       `json:"spn"`
 	SMSCAddress  string       `json:"smsc_address"`
@@ -91,31 +92,47 @@ var (
 
 // TS 31.102 clause 4.2.8
 const (
-	serviceSMSP            = 12
-	serviceSPN             = 19
-	serviceMSISDN          = 21
-	servicePLMNwAcT        = 20
-	serviceOPLMNwAcT       = 42
-	serviceHPLMNwAcT       = 43
-	servicePacketSwitched  = 33
-	serviceEPSMobility     = 85
-	service5GSMobility     = 122
-	serviceSUCI            = 124
-	serviceSUCIByUSIM      = 125
-	serviceUACAccessIDs    = 126
-	serviceGSMAccess       = 27
-	service5GSSecurity     = 123
-	service5GSSecurityMore = 133
+	serviceFDN            = 2
+	serviceBDN            = 6
+	serviceSMSP           = 12
+	serviceSPN            = 19
+	serviceMSISDN         = 21
+	servicePacketSwitched = 33
+	serviceEST            = 34
+	serviceACL            = 35
+	serviceOPLMNwAcT      = 42
+	serviceHPLMNwAcT      = 43
+	servicePNN            = 45
+	serviceOPL            = 46
+	serviceEPSMobility    = 85
+	service5GSMobility    = 122
+	serviceSUCI           = 124
+	serviceUACAccessIDs   = 126
+	serviceOPL5G          = 129
 )
 
 // TS 31.102 clause 4.2.8
 var isimExclusiveUSIMServices = []int{95, 99, 115}
 
-var reservedUSIMServices = []int{
-	serviceSPN, servicePLMNwAcT, serviceOPLMNwAcT, serviceHPLMNwAcT, servicePacketSwitched, serviceEPSMobility,
-	service5GSMobility, service5GSSecurity, serviceSUCI, serviceSUCIByUSIM, serviceUACAccessIDs, serviceGSMAccess,
-	service5GSSecurityMore,
+// TS 31.102 clause 4.2.8
+var AllowedUSIMServices = []int{
+	2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127, 128,
 }
+
+// TS 31.103 clause 4.2.7
+var AllowedISIMServices = []int{9, 11, 12, 13, 14, 16}
+
+const maxRecordSize = 255
+
+var gsmASCII = func() [128]bool {
+	var set [128]bool
+
+	for c := 0x20; c < 0x7f; c++ {
+		set[c] = c != '$' && c != '@' && (c < 0x5b || c > 0x60) && c < 0x7b
+	}
+
+	return set
+}()
 
 func (t Type) Validate() error {
 	if !nameRE.MatchString(t.Name) {
@@ -126,15 +143,11 @@ func (t Type) Validate() error {
 		return fieldError("suci_protection_scheme", ErrSUCIScheme)
 	}
 
-	if t.SUCIScheme != SUCINone && !t.FiveG {
-		return fieldError("suci_protection_scheme", ErrSUCIRequires5G)
-	}
-
-	if len(t.SPN) > 16 || strings.ContainsFunc(t.SPN, func(r rune) bool { return r < 0x20 || r > 0x7e || r == '@' || r == '$' || r == '_' || r == '`' }) {
+	if len(t.SPN) > 16 || strings.ContainsFunc(t.SPN, func(r rune) bool { return r >= 0x80 || !gsmASCII[r] }) {
 		return fieldError("spn", ErrSPNTooLong)
 	}
 
-	if t.SMSCAddress != "" && !e164(t.SMSCAddress) {
+	if !e164(t.SMSCAddress) {
 		return fieldError("smsc_address", ErrSMSCAddressFormat)
 	}
 
@@ -152,13 +165,22 @@ func (t Type) Validate() error {
 		if err := p.Validate(); err != nil {
 			return fieldError(fmt.Sprintf("fplmn[%d]", i), err)
 		}
+
+		if slices.ContainsFunc(t.HPLMNwAcT, func(h PLMNAccess) bool { return h.PLMN == p }) {
+			return fieldError(fmt.Sprintf("fplmn[%d]", i), ErrFPLMNHome)
+		}
 	}
 
-	if err := validateServices("usim_services", t.USIMServices, ustSize, reservedUSIMServices); err != nil {
+	if !slices.Contains(t.USIMServices, servicePNN) &&
+		slices.ContainsFunc(t.USIMServices, func(s int) bool { return s == serviceOPL || s == serviceOPL5G }) {
+		return fieldError("usim_services", ErrServicePNN)
+	}
+
+	if err := validateServices("usim_services", t.USIMServices, ustSize, AllowedUSIMServices); err != nil {
 		return err
 	}
 
-	if err := validateServices("isim_services", t.ISIMServices, istSize, nil); err != nil {
+	if err := validateServices("isim_services", t.ISIMServices, istSize, AllowedISIMServices); err != nil {
 		return err
 	}
 
@@ -201,18 +223,29 @@ func validatePLMNAccessList(name string, list []PLMNAccess) error {
 	return nil
 }
 
-func validateServices(name string, services []int, size int, reserved []int) error {
+func validateServices(name string, services []int, size int, allowed []int) error {
 	for _, s := range services {
 		if s < 1 || s > size*8 {
 			return fieldError(name, fmt.Errorf("%w: %d", ErrServiceNumber, s))
 		}
+	}
 
-		if slices.Contains(reserved, s) {
-			return fieldError(name, fmt.Errorf("%w: %d", ErrServiceConflict, s))
+	for _, s := range services {
+		if !slices.Contains(allowed, s) {
+			return fieldError(name, fmt.Errorf("%w: %d; allowed: %s", ErrServiceNotAllowed, s, joinInts(allowed)))
 		}
 	}
 
 	return nil
+}
+
+func joinInts(list []int) string {
+	parts := make([]string, len(list))
+	for i, v := range list {
+		parts[i] = strconv.Itoa(v)
+	}
+
+	return strings.Join(parts, ", ")
 }
 
 func (p PLMN) Validate() error {
@@ -258,6 +291,10 @@ func (s Subscriber) validate(t Type) error {
 
 	if err := s.validateSUCI(t); err != nil {
 		return err
+	}
+
+	if home := homePLMN(s.IMSI, s.MNCLength); slices.Contains(t.FPLMN, home) {
+		return fieldError("fplmn", fmt.Errorf("%w: %s", ErrFPLMNHome, home))
 	}
 
 	return s.validateISIM(t)
@@ -350,7 +387,17 @@ func (s Subscriber) validateISIM(t Type) error {
 		return fieldError("msisdn", ErrMSISDNFormat)
 	}
 
+	if t.ISIM && s.MSISDN == "" {
+		return fieldError("msisdn", ErrMSISDNRequired)
+	}
+
 	if s.ISIM == nil {
+		if t.ISIM {
+			if err := DefaultISIMIdentities(s.IMSI, s.MNCLength, s.IMSDomain, s.MSISDN).validate(); err != nil {
+				return fieldError("ims_domain", ErrIMSDomainTooLong)
+			}
+		}
+
 		return nil
 	}
 
@@ -358,7 +405,10 @@ func (s Subscriber) validateISIM(t Type) error {
 		return fieldError("isim", ErrISIMDisabled)
 	}
 
-	id := s.ISIM
+	return s.ISIM.validate()
+}
+
+func (id *ISIMIdentities) validate() error {
 	if id.IMPI == "" || len(id.IMPI) > 253 || !printable(id.IMPI) {
 		return fieldError("isim.impi", ErrISIMIdentity)
 	}
@@ -372,7 +422,7 @@ func (s Subscriber) validateISIM(t Type) error {
 	}
 
 	for i, u := range id.IMPU {
-		if len(u) > 253 || !printable(u) || (!strings.HasPrefix(u, "sip:") && !strings.HasPrefix(u, "tel:")) {
+		if len(tlvString(u)) > maxRecordSize || !printable(u) || (!strings.HasPrefix(u, "sip:") && !strings.HasPrefix(u, "tel:")) {
 			return fieldError(fmt.Sprintf("isim.impu[%d]", i), ErrISIMIdentity)
 		}
 	}
@@ -455,6 +505,7 @@ type builder struct {
 	s    Subscriber
 	next int
 	pkg  Package
+	err  error
 }
 
 func (b *builder) header() PEHeader {
@@ -488,12 +539,7 @@ func Build(t Type, s Subscriber) (Result, error) {
 	}
 
 	if len(t.HPLMNwAcT) == 0 {
-		access := []AccessTechnology{AccessEUTRAN}
-		if t.FiveG {
-			access = append(access, AccessNGRAN)
-		}
-
-		t.HPLMNwAcT = []PLMNAccess{{PLMN: homePLMN(s.IMSI, s.MNCLength), AccessTechnologies: access}}
+		t.HPLMNwAcT = []PLMNAccess{{PLMN: homePLMN(s.IMSI, s.MNCLength), AccessTechnologies: []AccessTechnology{AccessNGRAN, AccessEUTRAN}}}
 	}
 
 	if t.ISIM && s.ISIM == nil {
@@ -517,10 +563,7 @@ func Build(t Type, s Subscriber) (Result, error) {
 	b.add(b.localPINs())
 	b.add(b.optUSIM())
 	b.add(b.aka())
-
-	if t.FiveG {
-		b.add(b.df5GS())
-	}
+	b.add(b.df5GS())
 
 	if t.ISIM {
 		b.add(b.isim())
@@ -531,15 +574,15 @@ func Build(t Type, s Subscriber) (Result, error) {
 	b.add(b.securityDomain())
 	b.add(&End{Header: b.header()})
 
+	if b.err != nil {
+		return Result{}, b.err
+	}
+
 	return Result{Package: b.pkg, PIN2: s.PIN2, PUK2: s.PUK2, ADM1: s.ADM1}, nil
 }
 
 func (b *builder) templates() []OID {
-	oids := []OID{oidMF, oidUSIM, oidOptUSIM}
-
-	if b.t.FiveG {
-		oids = append(oids, oidDF5GS)
-	}
+	oids := []OID{oidMF, oidUSIM, oidOptUSIM, oidDF5GS}
 
 	if b.t.ISIM {
 		oids = append(oids, oidISIM)
@@ -569,18 +612,15 @@ func (b *builder) profileHeader() *Header {
 func (b *builder) mf() *FileSystem {
 	fs := &FileSystem{Type: KindMF, Header: b.header(), TemplateID: oidMF}
 	fs.add("mf", File{Descriptor(FCP{PINStatusTemplate: h("010A")})})
-	fs.add("ef-iccid", contentFile(encodeICCID(b.s.ICCID)))
+	fs.add("ef-iccid", contentFile(EncodeICCID(b.s.ICCID)))
 
 	dir := [][]byte{dirRecord(usimAID, "USIM")}
 	if b.t.ISIM {
 		dir = append(dir, dirRecord(isimAID, "ISIM"))
 	}
 
-	fcp, content := recordFile(dir)
-	fs.add("ef-dir", sizedFile(fcp, content))
-
-	fcp, content = recordFile(accessRules)
-	fs.add("ef-arr", sizedFile(fcp, content))
+	fs.add("ef-dir", b.recordFile(dir))
+	fs.add("ef-arr", b.recordFile(accessRules))
 
 	return fs
 }
@@ -638,10 +678,7 @@ func (b *builder) localPINs() *PINCodes {
 }
 
 func (b *builder) usimServices() []int {
-	services := []int{servicePacketSwitched, serviceEPSMobility}
-	if b.t.SMSCAddress != "" {
-		services = append(services, serviceSMSP)
-	}
+	services := []int{servicePacketSwitched, serviceEPSMobility, serviceSMSP}
 
 	if b.t.SPN != "" {
 		services = append(services, serviceSPN)
@@ -655,14 +692,14 @@ func (b *builder) usimServices() []int {
 		services = append(services, serviceOPLMNwAcT)
 	}
 
-	services = append(services, serviceHPLMNwAcT)
-
-	if b.t.FiveG {
-		services = append(services, service5GSMobility, serviceUACAccessIDs)
-	}
+	services = append(services, serviceHPLMNwAcT, service5GSMobility, serviceUACAccessIDs)
 
 	if b.s.SUCI != nil {
 		services = append(services, serviceSUCI)
+	}
+
+	if slices.ContainsFunc(b.t.USIMServices, func(s int) bool { return s == serviceFDN || s == serviceBDN || s == serviceACL }) {
+		services = append(services, serviceEST)
 	}
 
 	return append(services, b.t.USIMServices...)
@@ -674,13 +711,10 @@ func (b *builder) usim() *FileSystem {
 	fs.add("adf-usim", File{Descriptor(FCP{FileID: usimFID, DFName: usimAID, PINStatusTemplate: h("01810A")})})
 	fs.add("ef-imsi", contentFile(encodeIMSI(b.s.IMSI)))
 
-	fcp, content := recordFile(accessRules)
-	fs.add("ef-arr", sizedFile(fcp, content))
+	fs.add("ef-arr", b.recordFile(accessRules))
 	fs.add("ef-ust", sizedFile(FCP{EFFileSize: encodeSize(ustSize)}, serviceTable(ustSize, b.usimServices())))
 
-	if b.t.SMSCAddress != "" {
-		fs.add("ef-smsp", contentFile(encodeSMSP(b.t.SMSCAddress)))
-	}
+	fs.add("ef-smsp", contentFile(encodeSMSP(b.t.SMSCAddress)))
 
 	fs.add("ef-spn", contentFile(encodeSPN(b.t.SPN)))
 	fs.add("ef-est", contentFile([]byte{0x00}))
@@ -774,17 +808,25 @@ func (b *builder) isim() *FileSystem {
 		impu[i] = tlvString(u)
 	}
 
-	fcp, content := recordFile(impu)
-	fs.add("ef-impu", sizedFile(fcp, content))
+	fs.add("ef-impu", b.recordFile(impu))
 
 	domain := tlvString(id.Domain)
 	fs.add("ef-domain", sizedFile(FCP{EFFileSize: encodeSize(len(domain))}, domain))
 	fs.add("ef-ist", contentFile(serviceTable(istSize, b.t.ISIMServices)))
 
-	fcp, content = recordFile(accessRules)
-	fs.add("ef-arr", sizedFile(fcp, content))
+	fs.add("ef-arr", b.recordFile(accessRules))
 
 	return fs
+}
+
+// TS 102 221 clause 11.1.1.4.3
+func (b *builder) recordFile(records [][]byte) File {
+	fcp, content, err := recordFile(records)
+	if err != nil {
+		b.err = errors.Join(b.err, err)
+	}
+
+	return sizedFile(fcp, content)
 }
 
 // TCA eUICC Profile Package v3.4.1 section 11.2.11

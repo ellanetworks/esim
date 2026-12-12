@@ -1,11 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { adminToken, ensureProfileType } from "../api";
+import { adminToken, ensureProfile, iccidWithCheckDigit } from "../api";
 import { ROLES } from "../roles";
 
 const PROFILE_TYPE = "e2e-roles-type";
+const ICCID = iccidWithCheckDigit("8900010000000000003");
 
 test.beforeAll(async ({ request }) => {
-  await ensureProfileType(request, await adminToken(request), PROFILE_TYPE);
+  await ensureProfile(
+    request,
+    await adminToken(request),
+    ICCID,
+    "001010000000003",
+    PROFILE_TYPE,
+  );
 });
 
 for (const [name, role] of Object.entries(ROLES)) {
@@ -22,7 +29,11 @@ for (const [name, role] of Object.entries(ROLES)) {
       const links = page
         .getByRole("navigation", { name: "Main" })
         .getByRole("link");
-      await expect(links).toHaveText(["Dashboard", "Profile Types"]);
+      await expect(links).toHaveText([
+        "Dashboard",
+        "Profiles",
+        "Profile Types",
+      ]);
 
       await page.goto("/users");
       await expect(page).toHaveURL(/\/dashboard$/);
@@ -35,23 +46,70 @@ for (const [name, role] of Object.entries(ROLES)) {
       page,
     }) => {
       const writes = role.roleId !== 2;
+      const reason = "Your role cannot change profile types.";
 
       await page.goto("/profile-types");
       await expect(
         page.getByRole("link", { name: PROFILE_TYPE }),
       ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Create" })).toHaveCount(
-        writes ? 1 : 0,
-      );
+      const create = page.getByRole("button", { name: "Create" });
+      await expect(create).toBeVisible();
+      if (writes) await expect(create).toBeEnabled();
+      else await expect(create).toBeDisabled();
 
       await page.goto(`/profile-types/${PROFILE_TYPE}`);
       await expect(page.getByText("ECIES Profile A")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(
-        writes ? 1 : 0,
-      );
-      await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(
-        writes ? 1 : 0,
-      );
+      for (const label of [
+        "Edit applications",
+        "Edit branding and SMS",
+        "Edit home networks",
+        "Edit preferred roaming networks",
+        "Edit forbidden networks",
+        "Edit PIN policy",
+        "Edit USIM services",
+        "Edit ISIM services",
+      ]) {
+        const edit = page.getByRole("button", { name: label });
+        await expect(edit).toBeVisible();
+        if (writes) await expect(edit).toBeEnabled();
+        else await expect(edit).toBeDisabled();
+      }
+      const del = page.getByRole("button", { name: "Delete" });
+      await expect(del).toBeDisabled();
+      await expect(
+        page
+          .getByLabel(writes ? /^Used by \d+ profiles?\.$/ : reason)
+          .filter({ has: del }),
+      ).toBeAttached();
+    });
+
+    test(`${role.roleId === 2 ? "reads" : "changes"} profiles`, async ({
+      page,
+    }) => {
+      const writes = role.roleId !== 2;
+      const enabled = async (label: string) => {
+        const button = page.getByRole("button", { name: label, exact: true });
+        await expect(button).toBeVisible();
+        if (writes) await expect(button).toBeEnabled();
+        else await expect(button).toBeDisabled();
+      };
+
+      await page.goto("/profiles");
+      await expect(page.getByRole("link", { name: ICCID })).toBeVisible();
+      await enabled("Create");
+
+      await page.goto(`/profiles/${ICCID}`);
+      await expect(
+        page.getByText("The profile has no download order."),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Reveal codes" }),
+      ).toBeDisabled();
+      await enabled("Create Order");
+      await enabled("Delete");
+      await expect(
+        page.getByRole("button", { name: "Cancel Order" }),
+      ).toBeDisabled();
     });
   });
 }

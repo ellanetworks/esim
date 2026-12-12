@@ -13,11 +13,10 @@ import (
 const defaultProfileType = `{
 	"name": "default",
 	"isim": true,
-	"five_g": true,
 	"suci_protection_scheme": "profile_a",
 	"spn": "Ella",
 	"smsc_address": "15550100",
-	"hplmnwact": [{"mcc": "001", "mnc": "01", "access_technologies": ["eutran", "ngran"]}],
+	"hplmnwact": [{"mcc": "001", "mnc": "01", "access_technologies": ["ngran", "eutran"]}],
 	"oplmnwact": [],
 	"fplmn": [{"mcc": "999", "mnc": "99"}],
 	"usim_services": [2],
@@ -43,8 +42,8 @@ func TestProfileTypes(t *testing.T) {
 	want := api.ProfileType{
 		Name: "default",
 		ProfileTypeSettings: api.ProfileTypeSettings{
-			ISIM: true, FiveG: true, SUCIProtectionScheme: "profile_a", SPN: "Ella", SMSCAddress: "15550100",
-			HPLMNwAcT:    []api.PLMNAccess{{MCC: "001", MNC: "01", AccessTechnologies: []string{"eutran", "ngran"}}},
+			ISIM: true, SUCIProtectionScheme: "profile_a", SPN: "Ella", SMSCAddress: "15550100",
+			HPLMNwAcT:    []api.PLMNAccess{{MCC: "001", MNC: "01", AccessTechnologies: []string{"ngran", "eutran"}}},
 			OPLMNwAcT:    []api.PLMNAccess{},
 			FPLMN:        []api.PLMN{{MCC: "999", MNC: "99"}},
 			USIMServices: []int{2},
@@ -61,8 +60,9 @@ func TestProfileTypes(t *testing.T) {
 
 	a.now = testNow.Add(time.Minute)
 
-	code, _, msg = a.do(t, http.MethodPut, "/api/v1/profile-types/default", `{"isim": false, "five_g": false,
-		"suci_protection_scheme": "none", "spn": "", "pin": {"pin1_enabled": true, "pin_attempts": 5, "puk_attempts": 10}}`)
+	code, _, msg = a.do(t, http.MethodPut, "/api/v1/profile-types/default", `{"isim": false,
+		"suci_protection_scheme": "none", "spn": "", "smsc_address": "15550199",
+		"pin": {"pin1_enabled": true, "pin_attempts": 5, "puk_attempts": 10}}`)
 	if code != http.StatusOK {
 		t.Fatalf("PUT profile type = %d %q", code, msg)
 	}
@@ -70,7 +70,7 @@ func TestProfileTypes(t *testing.T) {
 	code, result, _ = a.do(t, http.MethodGet, "/api/v1/profile-types/default", "")
 
 	got = decode[api.ProfileType](t, result)
-	if code != http.StatusOK || got.ISIM || got.FiveG || got.SUCIProtectionScheme != "none" || got.SMSCAddress != "" || len(got.HPLMNwAcT) != 0 ||
+	if code != http.StatusOK || got.ISIM || got.SUCIProtectionScheme != "none" || got.SMSCAddress != "15550199" || len(got.HPLMNwAcT) != 0 ||
 		got.HPLMNwAcT == nil || !got.PIN.PIN1Enabled || got.PIN.PINAttempts != 5 || got.UpdatedAt != a.now.Format("2006-01-02T15:04:05.000Z07:00") ||
 		got.CreatedAt != testNow.Format("2006-01-02T15:04:05.000Z07:00") {
 		t.Fatalf("updated profile type = %d %+v", code, got)
@@ -126,12 +126,15 @@ func TestProfileTypeErrors(t *testing.T) {
 		"bad scheme":     {http.MethodPost, "/api/v1/profile-types", replace(`"profile_a"`, `"profile_c"`), http.StatusBadRequest, "suci_protection_scheme: unknown SUCI protection scheme"},
 		"bad mcc":        {http.MethodPost, "/api/v1/profile-types", replace(`"mcc": "001"`, `"mcc": "1"`), http.StatusBadRequest, "hplmnwact[0]: PLMN must have a 3-digit MCC and a 2 or 3-digit MNC"},
 		"bad act":        {http.MethodPost, "/api/v1/profile-types", replace(`"ngran"`, `"wifi"`), http.StatusBadRequest, "hplmnwact[0].access_technologies: unknown access technology"},
-		"bad service":    {http.MethodPost, "/api/v1/profile-types", replace(`[2]`, `[124]`), http.StatusBadRequest, "usim_services: service conflicts with the profile type: 124"},
-		"bad smsc":       {http.MethodPost, "/api/v1/profile-types", replace(`"15550100"`, `"+15550100"`), http.StatusBadRequest, "smsc_address: SMSC address must be an E.164 number of 1 to 15 decimal digits, without '+'"},
+		"bad service":    {http.MethodPost, "/api/v1/profile-types", replace(`[2]`, `[124]`), http.StatusBadRequest, "usim_services: service is not supported: 124; allowed: 2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127, 128"},
+		"bad smsc":       {http.MethodPost, "/api/v1/profile-types", replace(`"15550100"`, `"+15550100"`), http.StatusBadRequest, "smsc_address: SMSC address is required: an E.164 number of 1 to 15 decimal digits, without '+'"},
+		"no smsc":        {http.MethodPost, "/api/v1/profile-types", replace(`"smsc_address": "15550100",`, ``), http.StatusBadRequest, "smsc_address: SMSC address is required: an E.164 number of 1 to 15 decimal digits, without '+'"},
+		"bad spn":        {http.MethodPost, "/api/v1/profile-types", replace(`"Ella"`, `"Ella[1]"`), http.StatusBadRequest, "spn: service provider name must be at most 16 characters among letters, digits, space and !\"#%&'()*+,-./:;<=>?"},
+		"fplmn home":     {http.MethodPost, "/api/v1/profile-types", replace(`"mcc": "999", "mnc": "99"`, `"mcc": "001", "mnc": "01"`), http.StatusBadRequest, "fplmn[0]: forbidden PLMN list contains the home PLMN"},
 		"no attempts":    {http.MethodPost, "/api/v1/profile-types", replace(`"pin_attempts": 3`, `"pin_attempts": 0`), http.StatusBadRequest, "pin.pin_attempts: attempt count must be 1 to 15"},
-		"suci needs 5g":  {http.MethodPost, "/api/v1/profile-types", replace(`"five_g": true`, `"five_g": false`), http.StatusBadRequest, "suci_protection_scheme: SUCI protection requires 5G"},
+		"five_g":         {http.MethodPost, "/api/v1/profile-types", replace(`"spn"`, `"five_g": true, "spn"`), http.StatusBadRequest, "Invalid request data"},
 		"put name":       {http.MethodPut, "/api/v1/profile-types/default", defaultProfileType, http.StatusBadRequest, "Invalid request data"},
-		"put missing":    {http.MethodPut, "/api/v1/profile-types/missing", `{"suci_protection_scheme": "none", "pin": {"pin_attempts": 3, "puk_attempts": 10}}`, http.StatusNotFound, "Profile type not found"},
+		"put missing":    {http.MethodPut, "/api/v1/profile-types/missing", `{"suci_protection_scheme": "none", "smsc_address": "1", "pin": {"pin_attempts": 3, "puk_attempts": 10}}`, http.StatusNotFound, "Profile type not found"},
 		"get missing":    {http.MethodGet, "/api/v1/profile-types/missing", "", http.StatusNotFound, "Profile type not found"},
 		"delete missing": {http.MethodDelete, "/api/v1/profile-types/missing", "", http.StatusNotFound, "Profile type not found"},
 		"bad page":       {http.MethodGet, "/api/v1/profile-types?page=0", "", http.StatusBadRequest, "page must be an integer >= 1"},

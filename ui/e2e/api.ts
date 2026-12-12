@@ -134,10 +134,9 @@ export const profileTypePath = (name: string) =>
 
 export const profileTypeSettings = {
   isim: true,
-  five_g: true,
   suci_protection_scheme: "profile_a",
   spn: "Ella",
-  smsc_address: "",
+  smsc_address: "15550100",
   hplmnwact: [{ mcc: "001", mnc: "01", access_technologies: ["eutran"] }],
   oplmnwact: [],
   fplmn: [],
@@ -181,6 +180,78 @@ export async function deleteProfileTypeIfPresent(
   if (!response.ok() && response.status() !== 404) {
     throw new Error(
       `could not delete ${name}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}
+
+export const iccidWithCheckDigit = (body: string) => {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) {
+    let d = Number(body[body.length - 1 - i]);
+    if (i % 2 === 0) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return body + String((10 - (sum % 10)) % 10);
+};
+
+export const profilePath = (iccid: string) =>
+  `/api/v1/profiles/${encodeURIComponent(iccid)}`;
+
+export const PROFILE_KI = "000102030405060708090a0b0c0d0e0f";
+export const PROFILE_OPC = "0102030405060708090a0b0c0d0e0f00";
+export const SUCI_PUBLIC_KEY = "5a".repeat(32);
+
+export async function ensureProfile(
+  request: APIRequestContext,
+  token: string,
+  iccid: string,
+  imsi: string,
+  profileType: string,
+): Promise<void> {
+  await ensureProfileType(request, token, profileType);
+  if ((await send(request, "get", profilePath(iccid), { token })).ok()) {
+    return;
+  }
+
+  const response = await send(request, "post", "/api/v1/profiles", {
+    token,
+    data: {
+      iccid,
+      imsi,
+      mnc_length: 2,
+      profile_type: profileType,
+      ki: PROFILE_KI,
+      opc: PROFILE_OPC,
+      msisdn: `1555${imsi.slice(-7)}`,
+      suci: { key_id: 1, public_key: SUCI_PUBLIC_KEY },
+    },
+  });
+
+  if (
+    !response.ok() &&
+    !(await send(request, "get", profilePath(iccid), { token })).ok()
+  ) {
+    throw new Error(
+      `could not create ${iccid}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}
+
+export async function deleteProfileIfPresent(
+  request: APIRequestContext,
+  token: string,
+  iccid: string,
+): Promise<void> {
+  await send(request, "delete", `${profilePath(iccid)}/order`, { token });
+  const response = await send(request, "delete", profilePath(iccid), {
+    token,
+  });
+  if (!response.ok() && response.status() !== 404) {
+    throw new Error(
+      `could not delete ${iccid}: ${response.status()} ${await response.text()}`,
     );
   }
 }

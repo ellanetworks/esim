@@ -1,21 +1,27 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Box,
   Button,
-  Checkbox,
   FormControlLabel,
-  FormGroup,
-  FormLabel,
-  IconButton,
+  FormHelperText,
   MenuItem,
   Stack,
   Switch,
   TextField,
-  Typography,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
 } from "@mui/material";
-import { Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material";
+import { Add as AddIcon } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import EditDialog from "@/components/EditDialog";
+import {
+  PLMN_LISTS,
+  PLMNTable,
+  ServicesTable,
+  type PLMNListKey,
+} from "@/components/ProfileTypeTables";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import {
   ACCESS_TECHNOLOGIES,
@@ -23,15 +29,20 @@ import {
   attemptsError,
   createProfileType,
   defaultProfileTypeSettings,
+  ISIM_EXCLUSIVE_USIM_SERVICES,
+  ISIM_SERVICES,
   isimServicesError,
+  MAX_FPLMNS,
   MAX_PLMNS,
   nameError,
-  parseServices,
   plmnError,
-  spnError,
+  profileTypeSettings,
+  samePLMN,
   smscAddressError,
+  spnError,
   suciSchemeLabels,
   updateProfileType,
+  USIM_SERVICES,
   usimServicesError,
   type AccessTechnology,
   type PLMN,
@@ -43,262 +54,36 @@ import {
 
 const SCHEMES: SUCIScheme[] = ["none", "null", "profile_a", "profile_b"];
 
-const emptyPLMNAccess = (): PLMNAccess => ({
-  mcc: "",
-  mnc: "",
-  access_technologies: ["eutran"],
-});
-
-function PLMNListField<T extends PLMN>({
-  label,
-  helperText,
-  value,
+function ApplicationFields({
+  isim,
+  scheme,
   onChange,
-  empty,
-  withAccess,
 }: {
-  label: string;
-  helperText: string;
-  value: T[];
-  onChange: (value: T[]) => void;
-  empty: () => T;
-  withAccess?: boolean;
+  isim: boolean;
+  scheme: SUCIScheme;
+  onChange: (
+    patch: Partial<
+      Pick<ProfileTypeSettings, "isim" | "suci_protection_scheme">
+    >,
+  ) => void;
 }) {
-  const update = (i: number, patch: Partial<T>) =>
-    onChange(value.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-
   return (
-    <Box component="fieldset" sx={{ border: 0, p: 0, m: 0 }}>
-      <FormLabel component="legend">{label}</FormLabel>
-      <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
-        {helperText}
-      </Typography>
-      <Stack spacing={1}>
-        {value.map((p, i) => {
-          const error = plmnError(p);
-          const access = (p as unknown as PLMNAccess).access_technologies;
-          return (
-            <Box
-              key={i}
-              sx={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 1,
-              }}
-            >
-              <TextField
-                label={`${label} ${i + 1} MCC`}
-                value={p.mcc}
-                onChange={(e) =>
-                  update(i, { mcc: e.target.value.trim() } as Partial<T>)
-                }
-                error={!/^[0-9]{3}$/.test(p.mcc)}
-                size="small"
-                sx={{ width: 120 }}
-                slotProps={{ htmlInput: { inputMode: "numeric" } }}
-              />
-              <TextField
-                label={`${label} ${i + 1} MNC`}
-                value={p.mnc}
-                onChange={(e) =>
-                  update(i, { mnc: e.target.value.trim() } as Partial<T>)
-                }
-                error={!/^[0-9]{2,3}$/.test(p.mnc)}
-                size="small"
-                sx={{ width: 120 }}
-                slotProps={{ htmlInput: { inputMode: "numeric" } }}
-              />
-              {withAccess && (
-                <FormGroup row>
-                  {ACCESS_TECHNOLOGIES.map((t: AccessTechnology) => (
-                    <FormControlLabel
-                      key={t}
-                      label={accessTechnologyLabels[t]}
-                      control={
-                        <Checkbox
-                          size="small"
-                          checked={access.includes(t)}
-                          onChange={(e) =>
-                            update(i, {
-                              access_technologies: e.target.checked
-                                ? [...access, t]
-                                : access.filter((a) => a !== t),
-                            } as unknown as Partial<T>)
-                          }
-                        />
-                      }
-                    />
-                  ))}
-                </FormGroup>
-              )}
-              <IconButton
-                aria-label={`Remove ${label} ${i + 1}`}
-                onClick={() => onChange(value.filter((_, j) => j !== i))}
-                size="small"
-              >
-                <DeleteIcon fontSize="small" />
-              </IconButton>
-              {error && (
-                <Typography variant="caption" color="error">
-                  {error}
-                </Typography>
-              )}
-            </Box>
-          );
-        })}
-      </Stack>
-      <Button
-        startIcon={<AddIcon />}
-        onClick={() => onChange([...value, empty()])}
-        disabled={value.length >= MAX_PLMNS}
-        size="small"
-        sx={{ mt: 1 }}
-      >
-        Add {label}
-      </Button>
-    </Box>
-  );
-}
-
-export default function ProfileTypeDialog({
-  profileType,
-  onClose,
-}: {
-  profileType?: ProfileType;
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const { showSnackbar } = useSnackbar();
-  const editing = profileType !== undefined;
-  const [name, setName] = useState(profileType?.name ?? "");
-  const [settings, setSettings] = useState<ProfileTypeSettings>(() => {
-    if (!profileType) return defaultProfileTypeSettings();
-    const {
-      name: _name,
-      created_at: _c,
-      updated_at: _u,
-      ...rest
-    } = profileType;
-    return rest;
-  });
-  const [usimText, setUsimText] = useState(settings.usim_services.join(", "));
-  const [isimText, setIsimText] = useState(settings.isim_services.join(", "));
-
-  const set = (patch: Partial<ProfileTypeSettings>) =>
-    setSettings((s) => ({ ...s, ...patch }));
-
-  const usimServices = parseServices(usimText);
-  const isimServices = parseServices(isimText);
-
-  const body = (): ProfileTypeSettings => ({
-    ...settings,
-    usim_services: usimServices ?? [],
-    isim_services: isimServices ?? [],
-  });
-
-  const mutation = useMutation({
-    mutationFn: () =>
-      editing
-        ? updateProfileType(name, body())
-        : createProfileType(name, body()),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["profileTypes"] });
-      showSnackbar(
-        editing
-          ? "Profile type updated successfully."
-          : "Profile type created successfully.",
-        "success",
-      );
-      onClose();
-    },
-  });
-
-  const errors = {
-    name: name === "" || editing ? undefined : nameError(name),
-    spn: spnError(settings.spn),
-    smsc: smscAddressError(settings.smsc_address),
-    usim: usimServicesError(usimServices, settings.isim),
-    isim: isimServicesError(isimServices, settings.isim),
-    pin: attemptsError(settings.pin.pin_attempts),
-    puk: attemptsError(settings.pin.puk_attempts),
-  };
-  const plmnsValid = [
-    ...settings.hplmnwact,
-    ...settings.oplmnwact,
-    ...settings.fplmn,
-  ].every((p) => plmnError(p) === undefined);
-  const valid =
-    (editing || nameError(name) === undefined) &&
-    Object.values(errors).every((e) => e === undefined) &&
-    plmnsValid;
-
-  return (
-    <EditDialog
-      title={editing ? "Edit Profile Type" : "Create Profile Type"}
-      valid={valid}
-      pending={mutation.isPending}
-      error={mutation.error}
-      onSubmit={() => mutation.mutate()}
-      onClose={onClose}
-      submitLabel={editing ? "Update" : "Create"}
-      pendingLabel={editing ? "Updating…" : "Creating…"}
-      failure={
-        editing
-          ? "Could not update the profile type"
-          : "Could not create the profile type"
-      }
-    >
-      <TextField
-        label="Name"
-        value={name}
-        onChange={(e) => setName(e.target.value.trim())}
-        error={errors.name !== undefined}
-        helperText={
-          errors.name ??
-          (editing
-            ? "The name cannot change."
-            : "1 to 64 letters, digits, dots, underscores or hyphens.")
-        }
-        disabled={editing}
-        required
-        autoFocus={!editing}
-      />
+    <>
       <FormControlLabel
         label="ISIM application"
         control={
           <Switch
-            checked={settings.isim}
-            onChange={(e) => set({ isim: e.target.checked })}
-          />
-        }
-      />
-      <FormControlLabel
-        label="5G (DF 5GS)"
-        control={
-          <Switch
-            checked={settings.five_g}
-            onChange={(e) =>
-              set({
-                five_g: e.target.checked,
-                ...(!e.target.checked && { suci_protection_scheme: "none" }),
-              })
-            }
+            checked={isim}
+            onChange={(e) => onChange({ isim: e.target.checked })}
           />
         }
       />
       <TextField
         select
         label="SUCI protection scheme"
-        value={settings.suci_protection_scheme}
+        value={scheme}
         onChange={(e) =>
-          set({ suci_protection_scheme: e.target.value as SUCIScheme })
-        }
-        disabled={!settings.five_g}
-        helperText={
-          settings.five_g
-            ? "The handset computes the SUCI with the home network public key of the subscriber."
-            : "Needs 5G."
+          onChange({ suci_protection_scheme: e.target.value as SUCIScheme })
         }
       >
         {SCHEMES.map((s) => (
@@ -307,74 +92,461 @@ export default function ProfileTypeDialog({
           </MenuItem>
         ))}
       </TextField>
+    </>
+  );
+}
+
+function SPNField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (spn: string) => void;
+}) {
+  const error = spnError(value);
+  return (
+    <TextField
+      label="Service provider name"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      error={error !== undefined}
+      helperText={error ?? " "}
+    />
+  );
+}
+
+function SMSCField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (smsc: string) => void;
+}) {
+  const error = value === "" ? undefined : smscAddressError(value);
+  return (
+    <TextField
+      label="SMSC address"
+      value={value}
+      onChange={(e) => onChange(e.target.value.trim())}
+      error={error !== undefined}
+      helperText={error ?? " "}
+      required
+      slotProps={{ htmlInput: { inputMode: "numeric" } }}
+    />
+  );
+}
+
+export function CreateProfileTypeDialog({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { showSnackbar } = useSnackbar();
+  const [name, setName] = useState("");
+  const [settings, setSettings] = useState(() => {
+    const d = defaultProfileTypeSettings();
+    return {
+      isim: d.isim,
+      suci_protection_scheme: d.suci_protection_scheme,
+      spn: d.spn,
+      smsc_address: d.smsc_address,
+    };
+  });
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      createProfileType(name, {
+        ...settings,
+        pin: defaultProfileTypeSettings().pin,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["profileTypes"] });
+      showSnackbar("Profile type created successfully.", "success");
+      onClose();
+      navigate(`/profile-types/${encodeURIComponent(name)}`);
+    },
+  });
+
+  const error = name === "" ? undefined : nameError(name);
+
+  return (
+    <EditDialog
+      title="Create Profile Type"
+      valid={
+        nameError(name) === undefined &&
+        spnError(settings.spn) === undefined &&
+        smscAddressError(settings.smsc_address) === undefined
+      }
+      pending={mutation.isPending}
+      error={mutation.error}
+      onSubmit={() => mutation.mutate()}
+      onClose={onClose}
+      submitLabel="Create"
+      pendingLabel="Creating…"
+      failure="Could not create the profile type"
+    >
       <TextField
-        label="Service provider name"
+        label="Name"
+        value={name}
+        onChange={(e) => setName(e.target.value.trim())}
+        error={error !== undefined}
+        helperText={error ?? " "}
+        required
+        autoFocus
+      />
+      <ApplicationFields
+        isim={settings.isim}
+        scheme={settings.suci_protection_scheme}
+        onChange={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+      />
+      <SPNField
         value={settings.spn}
-        onChange={(e) => set({ spn: e.target.value })}
-        error={errors.spn !== undefined}
-        helperText={errors.spn ?? "At most 16 characters. Empty for none."}
+        onChange={(spn) => setSettings((s) => ({ ...s, spn }))}
       />
-      <TextField
-        label="SMSC address"
+      <SMSCField
         value={settings.smsc_address}
-        onChange={(e) => set({ smsc_address: e.target.value.trim() })}
-        error={errors.smsc !== undefined}
-        helperText={
-          errors.smsc ??
-          "E.164 number of the SMS service centre, without +. Empty for none."
-        }
-        slotProps={{ htmlInput: { inputMode: "numeric" } }}
-      />
-      <PLMNListField
-        label="HPLMNwAcT"
-        helperText="Home PLMNs with their access technologies, in order of priority."
-        value={settings.hplmnwact}
-        onChange={(hplmnwact) => set({ hplmnwact })}
-        empty={emptyPLMNAccess}
-        withAccess
-      />
-      <PLMNListField
-        label="OPLMNwAcT"
-        helperText="Operator-preferred PLMNs for roaming, in order of priority."
-        value={settings.oplmnwact}
-        onChange={(oplmnwact) => set({ oplmnwact })}
-        empty={emptyPLMNAccess}
-        withAccess
-      />
-      <PLMNListField
-        label="FPLMN"
-        helperText="Forbidden PLMNs."
-        value={settings.fplmn}
-        onChange={(fplmn) => set({ fplmn })}
-        empty={() => ({ mcc: "", mnc: "" })}
-      />
-      <TextField
-        label="Additional USIM services"
-        value={usimText}
-        onChange={(e) => setUsimText(e.target.value)}
-        error={errors.usim !== undefined}
-        helperText={
-          errors.usim ?? "EF UST service numbers, separated by commas."
+        onChange={(smsc_address) =>
+          setSettings((s) => ({ ...s, smsc_address }))
         }
       />
-      <TextField
-        label="ISIM services"
-        value={isimText}
-        onChange={(e) => setIsimText(e.target.value)}
-        error={errors.isim !== undefined}
-        helperText={
-          errors.isim ?? "EF IST service numbers, separated by commas."
-        }
-        disabled={!settings.isim}
+    </EditDialog>
+  );
+}
+
+function EditSettingsDialog({
+  profileType,
+  title,
+  valid,
+  patch,
+  onClose,
+  maxWidth,
+  children,
+}: {
+  profileType: ProfileType;
+  title: string;
+  valid: boolean;
+  patch: () => Partial<ProfileTypeSettings>;
+  onClose: () => void;
+  maxWidth?: "sm" | "md";
+  children: ReactNode;
+}) {
+  const queryClient = useQueryClient();
+  const { showSnackbar } = useSnackbar();
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      updateProfileType(profileType.name, {
+        ...profileTypeSettings(profileType),
+        ...patch(),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["profileTypes"] });
+      showSnackbar("Profile type updated successfully.", "success");
+      onClose();
+    },
+  });
+
+  return (
+    <EditDialog
+      title={title}
+      valid={valid}
+      pending={mutation.isPending}
+      error={mutation.error}
+      onSubmit={() => mutation.mutate()}
+      onClose={onClose}
+      failure="Could not update the profile type"
+      maxWidth={maxWidth}
+    >
+      {children}
+    </EditDialog>
+  );
+}
+
+export interface EditProfileTypeDialogProps {
+  profileType: ProfileType;
+  onClose: () => void;
+}
+
+export function EditApplicationsDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [value, setValue] = useState({
+    isim: profileType.isim,
+    suci_protection_scheme: profileType.suci_protection_scheme,
+  });
+  const conflict =
+    isimServicesError(profileType.isim_services, value.isim) ??
+    usimServicesError(profileType.usim_services, value.isim);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Applications"
+      valid={conflict === undefined}
+      patch={() => value}
+      onClose={onClose}
+    >
+      <ApplicationFields
+        isim={value.isim}
+        scheme={value.suci_protection_scheme}
+        onChange={(patch) => setValue((v) => ({ ...v, ...patch }))}
       />
+      {conflict && <FormHelperText error>{conflict}</FormHelperText>}
+    </EditSettingsDialog>
+  );
+}
+
+export function EditBrandingDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [spn, setSpn] = useState(profileType.spn);
+  const [smsc, setSmsc] = useState(profileType.smsc_address);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Branding & SMS"
+      valid={
+        spnError(spn) === undefined && smscAddressError(smsc) === undefined
+      }
+      patch={() => ({ spn, smsc_address: smsc })}
+      onClose={onClose}
+    >
+      <SPNField value={spn} onChange={setSpn} />
+      <SMSCField value={smsc} onChange={setSmsc} />
+    </EditSettingsDialog>
+  );
+}
+
+function AddButton({
+  reason,
+  onClick,
+}: {
+  reason: string | undefined;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip title={reason ?? ""}>
+      <span>
+        <Button
+          variant="outlined"
+          startIcon={<AddIcon />}
+          disabled={reason !== undefined}
+          onClick={onClick}
+        >
+          Add
+        </Button>
+      </span>
+    </Tooltip>
+  );
+}
+
+const conflictingList: Record<PLMNListKey, PLMNListKey | undefined> = {
+  hplmnwact: "fplmn",
+  oplmnwact: undefined,
+  fplmn: "hplmnwact",
+};
+
+export const addPLMNReason = (
+  list: PLMNListKey,
+  entries: PLMN[],
+  candidate: PLMN,
+  access: AccessTechnology[] | undefined,
+  other: PLMN[],
+): string | undefined => {
+  if (entries.length >= (list === "fplmn" ? MAX_FPLMNS : MAX_PLMNS))
+    return "The list is full.";
+  const error = plmnError(candidate);
+  if (error) return error;
+  if (access !== undefined && access.length === 0)
+    return "Select an access technology.";
+  if (entries.some((p) => samePLMN(p, candidate)))
+    return "The list has this network already.";
+  const conflict = conflictingList[list];
+  if (conflict && other.some((p) => samePLMN(p, candidate)))
+    return `${PLMN_LISTS[conflict].label} include this network.`;
+  return undefined;
+};
+
+export function EditPLMNListDialog({
+  profileType,
+  list,
+  onClose,
+}: EditProfileTypeDialogProps & { list: PLMNListKey }) {
+  const withAccess = list !== "fplmn";
+  const [entries, setEntries] = useState<PLMN[]>(profileType[list]);
+  const [mcc, setMcc] = useState("");
+  const [mnc, setMnc] = useState("");
+  const [access, setAccess] = useState<AccessTechnology[]>(["ngran", "eutran"]);
+  const conflict = conflictingList[list];
+  const reason = addPLMNReason(
+    list,
+    entries,
+    { mcc, mnc },
+    withAccess ? access : undefined,
+    conflict ? profileType[conflict] : [],
+  );
+
+  const add = () => {
+    const entry: PLMN | PLMNAccess = withAccess
+      ? {
+          mcc,
+          mnc,
+          access_technologies: ACCESS_TECHNOLOGIES.filter((t) =>
+            access.includes(t),
+          ),
+        }
+      : { mcc, mnc };
+    setEntries([...entries, entry]);
+    setMcc("");
+    setMnc("");
+  };
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title={`Edit ${PLMN_LISTS[list].title}`}
+      valid
+      patch={() => ({ [list]: entries }) as Partial<ProfileTypeSettings>}
+      onClose={onClose}
+      maxWidth="md"
+    >
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{ alignItems: "center", flexWrap: "wrap" }}
+      >
+        <TextField
+          label="MCC"
+          size="small"
+          value={mcc}
+          onChange={(e) => setMcc(e.target.value.trim())}
+          sx={{ width: 96 }}
+          slotProps={{ htmlInput: { inputMode: "numeric", maxLength: 3 } }}
+        />
+        <TextField
+          label="MNC"
+          size="small"
+          value={mnc}
+          onChange={(e) => setMnc(e.target.value.trim())}
+          sx={{ width: 96 }}
+          slotProps={{ htmlInput: { inputMode: "numeric", maxLength: 3 } }}
+        />
+        {withAccess && (
+          <ToggleButtonGroup
+            size="small"
+            value={access}
+            onChange={(_e, v: AccessTechnology[]) => setAccess(v)}
+            aria-label="Access technologies"
+          >
+            {ACCESS_TECHNOLOGIES.map((t) => (
+              <ToggleButton key={t} value={t} sx={{ px: 1.5 }}>
+                {accessTechnologyLabels[t]}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        )}
+        <AddButton reason={reason} onClick={add} />
+      </Stack>
+      <PLMNTable list={list} entries={entries} onChange={setEntries} />
+    </EditSettingsDialog>
+  );
+}
+
+export function EditServicesDialog({
+  profileType,
+  application,
+  onClose,
+}: EditProfileTypeDialogProps & { application: "usim" | "isim" }) {
+  const key = application === "usim" ? "usim_services" : "isim_services";
+  const names = application === "usim" ? USIM_SERVICES : ISIM_SERVICES;
+  const [services, setServices] = useState<number[]>(profileType[key]);
+  const [candidate, setCandidate] = useState<number | "">("");
+  const options = Object.keys(names)
+    .map(Number)
+    .filter(
+      (s) =>
+        !services.includes(s) &&
+        !(
+          application === "usim" &&
+          profileType.isim &&
+          ISIM_EXCLUSIVE_USIM_SERVICES.includes(s)
+        ),
+    );
+  const reason =
+    options.length === 0
+      ? "Every service is in the list."
+      : candidate === ""
+        ? "Select a service."
+        : undefined;
+  const label = application === "usim" ? "USIM services" : "ISIM services";
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title={`Edit ${application === "usim" ? "USIM" : "ISIM"} Services`}
+      valid
+      patch={() => ({ [key]: services }) as Partial<ProfileTypeSettings>}
+      onClose={onClose}
+      maxWidth="md"
+    >
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <TextField
+          select
+          size="small"
+          label="Service"
+          value={candidate}
+          onChange={(e) => setCandidate(Number(e.target.value))}
+          sx={{ flex: 1 }}
+        >
+          {options.map((s) => (
+            <MenuItem key={s} value={s}>
+              {s} — {names[s]}
+            </MenuItem>
+          ))}
+        </TextField>
+        <AddButton
+          reason={reason}
+          onClick={() => {
+            if (candidate === "") return;
+            setServices([...services, candidate]);
+            setCandidate("");
+          }}
+        />
+      </Stack>
+      <ServicesTable
+        label={label}
+        names={names}
+        services={services}
+        onRemove={(s) => setServices(services.filter((x) => x !== s))}
+      />
+    </EditSettingsDialog>
+  );
+}
+
+export function EditPINPolicyDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [pin, setPin] = useState(profileType.pin);
+  const pinError = attemptsError(pin.pin_attempts);
+  const pukError = attemptsError(pin.puk_attempts);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit PIN Policy"
+      valid={pinError === undefined && pukError === undefined}
+      patch={() => ({ pin })}
+      onClose={onClose}
+    >
       <FormControlLabel
         label="PIN1 enabled"
         control={
           <Switch
-            checked={settings.pin.pin1_enabled}
-            onChange={(e) =>
-              set({ pin: { ...settings.pin, pin1_enabled: e.target.checked } })
-            }
+            checked={pin.pin1_enabled}
+            onChange={(e) => setPin({ ...pin, pin1_enabled: e.target.checked })}
           />
         }
       />
@@ -382,32 +554,28 @@ export default function ProfileTypeDialog({
         <TextField
           label="PIN attempts"
           type="number"
-          value={settings.pin.pin_attempts}
+          value={pin.pin_attempts}
           onChange={(e) =>
-            set({
-              pin: { ...settings.pin, pin_attempts: Number(e.target.value) },
-            })
+            setPin({ ...pin, pin_attempts: Number(e.target.value) })
           }
-          error={errors.pin !== undefined}
-          helperText={errors.pin ?? "1 to 15."}
+          error={pinError !== undefined}
+          helperText={pinError ?? " "}
           required
           fullWidth
         />
         <TextField
           label="PUK attempts"
           type="number"
-          value={settings.pin.puk_attempts}
+          value={pin.puk_attempts}
           onChange={(e) =>
-            set({
-              pin: { ...settings.pin, puk_attempts: Number(e.target.value) },
-            })
+            setPin({ ...pin, puk_attempts: Number(e.target.value) })
           }
-          error={errors.puk !== undefined}
-          helperText={errors.puk ?? "1 to 15."}
+          error={pukError !== undefined}
+          helperText={pukError ?? " "}
           required
           fullWidth
         />
       </Box>
-    </EditDialog>
+    </EditSettingsDialog>
   );
 }

@@ -1,99 +1,68 @@
-import { useState, type ReactNode } from "react";
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Skeleton,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { useState } from "react";
+import { Box, Button, Link, Skeleton, Tooltip } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { EditButton, InfoCard, InfoRow } from "@/components/InfoCard";
 import PageHeader from "@/components/PageHeader";
-import ProfileTypeDialog from "@/components/ProfileTypeDialog";
+import {
+  EditApplicationsDialog,
+  EditBrandingDialog,
+  EditPINPolicyDialog,
+  EditPLMNListDialog,
+  EditServicesDialog,
+} from "@/components/ProfileTypeDialog";
+import {
+  PLMN_LISTS,
+  PLMNTable,
+  ServicesTable,
+  type PLMNListKey,
+} from "@/components/ProfileTypeTables";
 import QueryAlert from "@/components/QueryAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import {
-  accessTechnologyLabels,
   applications,
   deleteProfileType,
-  formatPLMN,
   getProfileType,
+  ISIM_SERVICES,
   suciSchemeLabels,
-  type PLMN,
-  type PLMNAccess,
+  USIM_SERVICES,
   type ProfileType,
 } from "@/queries/profile_types";
-import { formatTimestamp } from "@/utils/dates";
+import {
+  NO_ISIM,
+  NO_PROFILE_TYPE_WRITE,
+  profileCountLabel,
+} from "@/utils/reasons";
 
-function InfoRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "baseline",
-        py: 0.75,
-        "&:not(:last-child)": {
-          borderBottom: "1px solid",
-          borderColor: "divider",
-        },
-      }}
-    >
-      <Typography
-        variant="body2"
-        sx={{ color: "text.secondary", minWidth: 160, flexShrink: 0, mr: 2 }}
-      >
-        {label}
-      </Typography>
-      <Typography
-        variant="body2"
-        component="div"
-        sx={{ overflowWrap: "anywhere" }}
-      >
-        {children}
-      </Typography>
-    </Box>
+type Editing =
+  | "applications"
+  | "branding"
+  | PLMNListKey
+  | "usim"
+  | "isim"
+  | "pin"
+  | "delete";
+
+const PLMN_KEYS: PLMNListKey[] = ["hplmnwact", "oplmnwact", "fplmn"];
+
+function Cards({
+  t,
+  editReason,
+  onEdit,
+}: {
+  t: ProfileType;
+  editReason?: string;
+  onEdit: (card: Editing) => void;
+}) {
+  const edit = (card: Editing, label: string, reason = editReason) => (
+    <EditButton
+      label={label}
+      onClick={() => onEdit(card)}
+      disabledReason={reason}
+    />
   );
-}
-
-function InfoCard({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card variant="outlined" sx={{ height: "100%" }}>
-      <CardContent>
-        <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
-          {title}
-        </Typography>
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
-
-const plmnAccessList = (list: PLMNAccess[]) =>
-  list.length === 0 ? (
-    "None"
-  ) : (
-    <Stack component="span">
-      {list.map((p, i) => (
-        <span key={i}>
-          {formatPLMN(p)}
-          {p.access_technologies.length > 0 &&
-            ` (${p.access_technologies.map((t) => accessTechnologyLabels[t]).join(", ")})`}
-        </span>
-      ))}
-    </Stack>
-  );
-
-const plmnList = (list: PLMN[]) =>
-  list.length === 0 ? "None" : list.map(formatPLMN).join(", ");
-
-const services = (list: number[]) =>
-  list.length === 0 ? "None" : list.join(", ");
-
-function Cards({ t }: { t: ProfileType }) {
   return (
     <Box
       sx={{
@@ -102,35 +71,72 @@ function Cards({ t }: { t: ProfileType }) {
         gap: 3,
       }}
     >
-      <InfoCard title="Applications">
+      <InfoCard
+        title="Applications"
+        action={edit("applications", "Edit applications")}
+      >
+        <InfoRow label="Profiles">
+          <Link
+            component={RouterLink}
+            to={`/profiles?profile_type=${encodeURIComponent(t.name)}`}
+            sx={{ color: "link", textDecoration: "underline" }}
+          >
+            {t.profile_count}
+          </Link>
+        </InfoRow>
         <InfoRow label="Applications">{applications(t)}</InfoRow>
-        <InfoRow label="5G">{t.five_g ? "Yes" : "No"}</InfoRow>
         <InfoRow label="SUCI protection">
           {suciSchemeLabels[t.suci_protection_scheme]}
         </InfoRow>
-        <InfoRow label="Service provider name">{t.spn || "None"}</InfoRow>
+      </InfoCard>
+      <InfoCard
+        title="Branding & SMS"
+        action={edit("branding", "Edit branding and SMS")}
+      >
+        <InfoRow label="Service provider name">{t.spn || "—"}</InfoRow>
         <InfoRow label="SMSC address">
-          {t.smsc_address ? `+${t.smsc_address}` : "None"}
+          {t.smsc_address ? `+${t.smsc_address}` : "—"}
         </InfoRow>
-        <InfoRow label="Updated">{formatTimestamp(t.updated_at)}</InfoRow>
       </InfoCard>
-      <InfoCard title="PLMN Lists">
-        <InfoRow label="HPLMNwAcT">{plmnAccessList(t.hplmnwact)}</InfoRow>
-        <InfoRow label="OPLMNwAcT">{plmnAccessList(t.oplmnwact)}</InfoRow>
-        <InfoRow label="FPLMN">{plmnList(t.fplmn)}</InfoRow>
-      </InfoCard>
-      <InfoCard title="Services">
-        <InfoRow label="Additional USIM services">
-          {services(t.usim_services)}
-        </InfoRow>
-        <InfoRow label="ISIM services">{services(t.isim_services)}</InfoRow>
-      </InfoCard>
-      <InfoCard title="PIN Policy">
+      {PLMN_KEYS.map((key) => (
+        <InfoCard
+          key={key}
+          title={PLMN_LISTS[key].title}
+          action={edit(key, `Edit ${PLMN_LISTS[key].label.toLowerCase()}`)}
+        >
+          <PLMNTable list={key} entries={t[key]} />
+        </InfoCard>
+      ))}
+      <InfoCard title="PIN Policy" action={edit("pin", "Edit PIN policy")}>
         <InfoRow label="PIN1">
           {t.pin.pin1_enabled ? "Enabled" : "Disabled"}
         </InfoRow>
         <InfoRow label="PIN attempts">{t.pin.pin_attempts}</InfoRow>
         <InfoRow label="PUK attempts">{t.pin.puk_attempts}</InfoRow>
+      </InfoCard>
+      <InfoCard
+        title="USIM Services"
+        action={edit("usim", "Edit USIM services")}
+      >
+        <ServicesTable
+          label="USIM services"
+          names={USIM_SERVICES}
+          services={t.usim_services}
+        />
+      </InfoCard>
+      <InfoCard
+        title="ISIM Services"
+        action={edit(
+          "isim",
+          "Edit ISIM services",
+          editReason ?? (t.isim ? undefined : NO_ISIM),
+        )}
+      >
+        <ServicesTable
+          label="ISIM services"
+          names={ISIM_SERVICES}
+          services={t.isim_services}
+        />
       </InfoCard>
     </Box>
   );
@@ -142,8 +148,10 @@ export default function ProfileTypeDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
-  const [editing, setEditing] = useState<"edit" | "delete" | null>(null);
-  const canWrite = auth.can("profile_type:write");
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const editReason = auth.can("profile_type:write")
+    ? undefined
+    : NO_PROFILE_TYPE_WRITE;
 
   const profileType = useQuery({
     queryKey: ["profileTypes", "profileType", name],
@@ -169,6 +177,13 @@ export default function ProfileTypeDetail() {
     },
   });
 
+  const count = profileType.data?.profile_count ?? 0;
+  const deleteReason =
+    editReason ??
+    (count > 0 ? `Used by ${profileCountLabel(count)}.` : undefined);
+  const t = profileType.data;
+  const close = () => setEditing(null);
+
   return (
     <Box component="section" aria-labelledby="profile-type-title">
       <PageHeader
@@ -176,47 +191,62 @@ export default function ProfileTypeDetail() {
         title={name}
         parent={{ label: "Profile Types", to: "/profile-types" }}
         action={
-          canWrite && (
-            <Box sx={{ display: "flex", gap: 1 }}>
-              <Button
-                variant="contained"
-                color="success"
-                onClick={() => setEditing("edit")}
-                disabled={!profileType.data}
-              >
-                Edit
-              </Button>
+          <Tooltip title={deleteReason ?? ""}>
+            <span>
               <Button
                 variant="outlined"
                 color="error"
                 onClick={() => setEditing("delete")}
+                disabled={deleteReason !== undefined || !t}
               >
                 Delete
               </Button>
-            </Box>
-          )
+            </span>
+          </Tooltip>
         }
       />
       <QueryAlert query={profileType} subject="this profile type" />
-      {profileType.data ? (
-        <Cards t={profileType.data} />
+      {t ? (
+        <Cards t={t} editReason={editReason} onEdit={setEditing} />
       ) : (
         !profileType.isError && <Skeleton variant="rounded" height={240} />
       )}
-      {editing === "edit" && profileType.data && (
-        <ProfileTypeDialog
-          profileType={profileType.data}
-          onClose={() => setEditing(null)}
+      {t && editing === "applications" && (
+        <EditApplicationsDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "branding" && (
+        <EditBrandingDialog profileType={t} onClose={close} />
+      )}
+      {t &&
+        PLMN_KEYS.map(
+          (key) =>
+            editing === key && (
+              <EditPLMNListDialog
+                key={key}
+                profileType={t}
+                list={key}
+                onClose={close}
+              />
+            ),
+        )}
+      {t && (editing === "usim" || editing === "isim") && (
+        <EditServicesDialog
+          profileType={t}
+          application={editing}
+          onClose={close}
         />
+      )}
+      {t && editing === "pin" && (
+        <EditPINPolicyDialog profileType={t} onClose={close} />
       )}
       {editing === "delete" && (
         <ConfirmDialog
           title="Delete Profile Type"
-          description={`Delete ${name}? This cannot be undone.`}
+          description={`Delete ${name}?`}
           confirmLabel="Delete"
           pending={remove.isPending}
           onConfirm={() => remove.mutate()}
-          onClose={() => setEditing(null)}
+          onClose={close}
         />
       )}
     </Box>

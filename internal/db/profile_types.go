@@ -13,10 +13,11 @@ import (
 )
 
 type ProfileType struct {
-	ID        int64
-	Type      upp.Type
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64
+	Type         upp.Type
+	ProfileCount int
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type profileTypeRow struct {
@@ -56,7 +57,7 @@ func nonNil[T any](s []T) []T {
 }
 
 func (d *DB) CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (_ int64, err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "CreateProfileType", poolWrite, &err)()
 
 	row, err := encodeProfileType(t)
 	if err != nil {
@@ -64,9 +65,9 @@ func (d *DB) CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	}
 
 	return write(ctx, d, "create profile type", func(tx querier) (int64, error) {
-		res, err := tx.ExecContext(ctx, `INSERT INTO profile_types (name, isim, five_g, suci_scheme, spn, smsc_address,
+		res, err := tx.ExecContext(ctx, `INSERT INTO profile_types (name, isim, suci_scheme, spn, smsc_address,
 			hplmnwact, oplmnwact, fplmn, usim_services, isim_services, pin1_enabled, pin_attempts, puk_attempts,
-			created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name, t.ISIM, t.FiveG,
+			created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name, t.ISIM,
 			string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices, row.isimServices,
 			t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, now.UnixNano(), now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintUnique) {
@@ -82,7 +83,7 @@ func (d *DB) CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 }
 
 func (d *DB) GetProfileType(ctx context.Context, name string) (_ ProfileType, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "GetProfileType", poolRead, &err)()
 
 	p, err := scanProfileType(d.reader().QueryRowContext(ctx, `SELECT `+profileTypeColumns+`
 		FROM profile_types WHERE name = ?`, name))
@@ -98,7 +99,7 @@ func (d *DB) GetProfileType(ctx context.Context, name string) (_ ProfileType, er
 }
 
 func (d *DB) ListProfileTypes(ctx context.Context, page, perPage int) (_ []ProfileType, _ int, err error) {
-	defer d.observe(poolRead, &err)()
+	defer d.observe(ctx, "ListProfileTypes", poolRead, &err)()
 
 	var total int
 	if err := d.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM profile_types`).Scan(&total); err != nil {
@@ -125,7 +126,7 @@ func (d *DB) ListProfileTypes(ctx context.Context, page, perPage int) (_ []Profi
 }
 
 func (d *DB) UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "UpdateProfileType", poolWrite, &err)()
 
 	row, err := encodeProfileType(t)
 	if err != nil {
@@ -133,9 +134,9 @@ func (d *DB) UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	}
 
 	return d.exec(ctx, "update profile type", func(tx querier) error {
-		res, err := tx.ExecContext(ctx, `UPDATE profile_types SET isim = ?, five_g = ?, suci_scheme = ?, spn = ?,
+		res, err := tx.ExecContext(ctx, `UPDATE profile_types SET isim = ?, suci_scheme = ?, spn = ?,
 			smsc_address = ?, hplmnwact = ?, oplmnwact = ?, fplmn = ?, usim_services = ?, isim_services = ?,
-			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, updated_at = ? WHERE name = ?`, t.ISIM, t.FiveG,
+			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, updated_at = ? WHERE name = ?`, t.ISIM,
 			string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices, row.isimServices, t.PIN.PIN1Enabled,
 			t.PIN.PINAttempts, t.PIN.PUKAttempts, now.UnixNano(), t.Name)
 		if err != nil {
@@ -147,9 +148,20 @@ func (d *DB) UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 }
 
 func (d *DB) DeleteProfileType(ctx context.Context, name string) (err error) {
-	defer d.observe(poolWrite, &err)()
+	defer d.observe(ctx, "DeleteProfileType", poolWrite, &err)()
 
 	return d.exec(ctx, "delete profile type", func(tx querier) error {
+		var used bool
+
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM profiles p JOIN profile_types t ON t.id = p.profile_type_id
+			WHERE t.name = ?)`, name).Scan(&used); err != nil {
+			return err
+		}
+
+		if used {
+			return ErrProfileTypeUsed
+		}
+
 		res, err := tx.ExecContext(ctx, `DELETE FROM profile_types WHERE name = ?`, name)
 		if err != nil {
 			return err
@@ -159,8 +171,9 @@ func (d *DB) DeleteProfileType(ctx context.Context, name string) (err error) {
 	})
 }
 
-const profileTypeColumns = `id, name, isim, five_g, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
-	isim_services, pin1_enabled, pin_attempts, puk_attempts, created_at, updated_at`
+const profileTypeColumns = `id, name, isim, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
+	isim_services, pin1_enabled, pin_attempts, puk_attempts,
+	(SELECT COUNT(*) FROM profiles WHERE profiles.profile_type_id = profile_types.id), created_at, updated_at`
 
 func scanProfileType(s scanner) (ProfileType, error) {
 	var (
@@ -171,9 +184,9 @@ func scanProfileType(s scanner) (ProfileType, error) {
 	)
 
 	t := &p.Type
-	if err := s.Scan(&p.ID, &t.Name, &t.ISIM, &t.FiveG, &scheme, &t.SPN, &t.SMSCAddress, &row.hplmnwact, &row.oplmnwact, &row.fplmn,
-		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &createdAt,
-		&updatedAt); err != nil {
+	if err := s.Scan(&p.ID, &t.Name, &t.ISIM, &scheme, &t.SPN, &t.SMSCAddress, &row.hplmnwact, &row.oplmnwact, &row.fplmn,
+		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &p.ProfileCount,
+		&createdAt, &updatedAt); err != nil {
 		return ProfileType{}, err
 	}
 

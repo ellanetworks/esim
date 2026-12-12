@@ -9,15 +9,28 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/logging/logtest"
 	"github.com/ellanetworks/esim/internal/server"
 	"golang.org/x/crypto/bcrypt"
 )
+
+func rootKey(t *testing.T) *encryption.FileKey {
+	t.Helper()
+
+	k, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "encryption.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return k
+}
 
 type running struct {
 	base string
@@ -30,19 +43,20 @@ func start(t *testing.T, frontend fstest.MapFS) *running {
 
 	var lc net.ListenConfig
 
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	rec := &logtest.Recorder{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
 	go func() {
 		done <- server.Run(ctx, server.Config{
 			Listener:   ln,
 			DBPath:     filepath.Join(t.TempDir(), "esim.db"),
+			RootKey:    rootKey(t),
 			Frontend:   frontend,
 			BcryptCost: bcrypt.MinCost,
 			Logger:     rec.Logger(),
@@ -88,7 +102,7 @@ func (r *running) call(t *testing.T, client *http.Client, method, path, token st
 		reader = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), method, r.base+path, reader)
+	req, err := http.NewRequestWithContext(t.Context(), method, r.base+path, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +232,7 @@ func TestUsersOverHTTP(t *testing.T) {
 func TestRunServesFrontendAndStops(t *testing.T) {
 	r := start(t, fstest.MapFS{"index.html": {Data: []byte("<html></html>")}})
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, r.base+"/", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+"/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +273,7 @@ func TestRunFailsWhenListenerCloses(t *testing.T) {
 
 	var lc net.ListenConfig
 
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,8 +282,9 @@ func TestRunFailsWhenListenerCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := server.Run(context.Background(), server.Config{
-		Listener: ln, DBPath: filepath.Join(t.TempDir(), "esim.db"), Frontend: fstest.MapFS{}, Logger: rec.Logger(),
+	if err := server.Run(t.Context(), server.Config{
+		Listener: ln, DBPath: filepath.Join(t.TempDir(), "esim.db"), RootKey: rootKey(t), Frontend: fstest.MapFS{},
+		Logger: rec.Logger(),
 	}); err == nil {
 		t.Fatal("Run returned nil, want a serve error")
 	}
@@ -280,15 +295,77 @@ func TestRunFailsWithoutDatabase(t *testing.T) {
 
 	var lc net.ListenConfig
 
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := server.Run(context.Background(), server.Config{
+	if err := server.Run(t.Context(), server.Config{
 		Listener: ln, DBPath: filepath.Join(t.TempDir(), "missing", "esim.db"), Frontend: fstest.MapFS{},
 		Logger: rec.Logger(),
 	}); err == nil {
 		t.Fatal("Run returned nil, want a database error")
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	r := start(t, nil)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+"/api/v1/metrics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	for _, series := range []string{
+		`ellaesim_profiles{state="available"} 0`,
+		`ellaesim_profiles{state="installed"} 0`,
+		`ellaesim_es9plus_requests_total{function="initiateAuthentication",result="success"} 0`,
+		`ellaesim_profile_installations_total{result="installed"} 0`,
+	} {
+		if !strings.Contains(string(body), "\n"+series+"\n") {
+			t.Errorf("metrics do not have %q", series)
+		}
+	}
+
+	if !strings.Contains(string(body), "\n"+`ellaesim_ready_check{check="database"} `) {
+		t.Error("metrics do not have the database readiness check")
+	}
+
+	if strings.Contains(string(body), "ellaesim_certificate_expiry_timestamp_seconds") {
+		t.Error("metrics have certificate expiries without ES9+")
+	}
+}
+
+func TestMetricsOpenMetrics(t *testing.T) {
+	r := start(t, nil)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+"/api/v1/metrics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Accept", "application/openmetrics-text; version=1.0.0")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/openmetrics-text") {
+		t.Fatalf("Content-Type = %q", ct)
 	}
 }

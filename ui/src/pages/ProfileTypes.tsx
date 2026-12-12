@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Box, Button, Link } from "@mui/material";
+import { Box, Button, Link, Tooltip } from "@mui/material";
 import {
   DataGrid,
   type GridColDef,
@@ -8,7 +8,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
-import ProfileTypeDialog from "@/components/ProfileTypeDialog";
+import { CreateProfileTypeDialog } from "@/components/ProfileTypeDialog";
 import QueryAlert from "@/components/QueryAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -18,6 +18,7 @@ import {
   type ProfileType,
 } from "@/queries/profile_types";
 import { GRID_SX } from "@/utils/layout";
+import { NO_PROFILE_TYPE_WRITE } from "@/utils/reasons";
 
 const columns: GridColDef<ProfileType>[] = [
   {
@@ -37,16 +38,25 @@ const columns: GridColDef<ProfileType>[] = [
     ),
   },
   {
+    field: "profile_count",
+    headerName: "Profiles",
+    width: 120,
+    renderCell: ({ row }) => (
+      <Link
+        component={RouterLink}
+        to={`/profiles?profile_type=${encodeURIComponent(row.name)}`}
+        variant="body2"
+        sx={{ color: "link", textDecoration: "underline" }}
+      >
+        {row.profile_count}
+      </Link>
+    ),
+  },
+  {
     field: "isim",
     headerName: "Applications",
     width: 160,
     valueGetter: (_value, row) => applications(row),
-  },
-  {
-    field: "five_g",
-    headerName: "5G",
-    width: 100,
-    valueGetter: (_value, row) => (row.five_g ? "Yes" : "No"),
   },
   {
     field: "suci_protection_scheme",
@@ -59,6 +69,9 @@ const columns: GridColDef<ProfileType>[] = [
 export default function ProfileTypes() {
   const auth = useAuth();
   const [creating, setCreating] = useState(false);
+  const createReason = auth.can("profile_type:write")
+    ? undefined
+    : NO_PROFILE_TYPE_WRITE;
   const [pagination, setPagination] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 25,
@@ -83,15 +96,18 @@ export default function ProfileTypes() {
         count={data?.total_count}
         description="Templates for the profiles the SM-DP+ generates: applications, PLMN lists, services and PIN policy. They hold no subscriber secrets."
         action={
-          auth.can("profile_type:write") && (
-            <Button
-              variant="contained"
-              color="success"
-              onClick={() => setCreating(true)}
-            >
-              Create
-            </Button>
-          )
+          <Tooltip title={createReason ?? ""}>
+            <span>
+              <Button
+                variant="contained"
+                color="success"
+                onClick={() => setCreating(true)}
+                disabled={createReason !== undefined}
+              >
+                Create
+              </Button>
+            </span>
+          </Tooltip>
         }
       />
       <QueryAlert query={types} subject="profile types" />
@@ -111,10 +127,11 @@ export default function ProfileTypes() {
         disableRowSelectionOnClick
         disableVirtualization
         autoHeight
-        localeText={{ noRowsLabel: "No profile types." }}
         sx={GRID_SX}
       />
-      {creating && <ProfileTypeDialog onClose={() => setCreating(false)} />}
+      {creating && (
+        <CreateProfileTypeDialog onClose={() => setCreating(false)} />
+      )}
     </Box>
   );
 }

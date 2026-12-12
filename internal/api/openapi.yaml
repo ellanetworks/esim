@@ -21,8 +21,10 @@ tags:
   - name: Auth
   - name: Users
   - name: Profile Types
+  - name: Profiles
   - name: Status
   - name: Metrics
+  - name: Profiling
   - name: Specification
 
 paths:
@@ -627,6 +629,269 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles:
+    get:
+      tags: [Profiles]
+      operationId: listProfiles
+      summary: List profiles
+      description: Profiles in the order of their ICCIDs.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - name: profile_type
+          in: query
+          required: false
+          description: Only the profiles of this profile type.
+          schema:
+            $ref: "#/components/schemas/ProfileTypeName"
+        - name: state
+          in: query
+          required: false
+          description: Only the profiles in this state.
+          schema:
+            $ref: "#/components/schemas/ProfileState"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ListProfilesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Profiles]
+      operationId: createProfile
+      summary: Create profile
+      description: Builds and stores the profile package of a subscriber. Needs the Admin or Network Manager role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProfileParams"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles/{iccid}:
+    get:
+      tags: [Profiles]
+      operationId: getProfile
+      summary: Get profile
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Profiles]
+      operationId: deleteProfile
+      summary: Delete profile
+      description: Needs the Admin or Network Manager role.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles/{iccid}/codes:
+    get:
+      tags: [Profiles]
+      operationId: getProfileCodes
+      summary: Get the PIN, PUK and ADM codes of a profile
+      description: Needs the Admin role. Audited.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ProfileCodes"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles/{iccid}/order/activation-code:
+    get:
+      tags: [Profiles]
+      operationId: getActivationCode
+      summary: Get the activation code of the download order of a profile
+      description: Needs the Admin or Network Manager role. Audited.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ActivationCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles/{iccid}/order:
+    get:
+      tags: [Profiles]
+      operationId: getOrder
+      summary: Get the download order of a profile
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/Order"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Profiles]
+      operationId: createOrder
+      summary: Create the download order of a profile
+      description: Releases the profile for download. Needs the Admin or Network Manager role.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderParams"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/CreatedOrder"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Profiles]
+      operationId: cancelOrder
+      summary: Cancel the download order of a profile
+      description: Needs the Admin or Network Manager role.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+        - name: final_state
+          in: query
+          required: false
+          description: The state of the profile after the cancellation.
+          schema:
+            type: string
+            enum: [available, unavailable]
+            default: available
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -661,6 +926,228 @@ paths:
             text/plain:
               schema:
                 type: string
+
+  /api/v1/pprof/:
+    get:
+      tags: [Profiling]
+      operationId: getPprofIndex
+      summary: Get pprof index
+      description: The HTML page that lists the profiles.
+      responses:
+        "200":
+          description: OK
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/allocs:
+    get:
+      tags: [Profiling]
+      operationId: getPprofAllocs
+      summary: Get the allocation profile
+      parameters:
+        - $ref: "#/components/parameters/PprofDebug"
+        - $ref: "#/components/parameters/PprofDelta"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofProfile"
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/goroutine:
+    get:
+      tags: [Profiling]
+      operationId: getPprofGoroutine
+      summary: Get the goroutine profile
+      parameters:
+        - $ref: "#/components/parameters/PprofDebug"
+        - $ref: "#/components/parameters/PprofDelta"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofProfile"
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/goroutineleak:
+    get:
+      tags: [Profiling]
+      operationId: getPprofGoroutineLeak
+      summary: Get the goroutine leak profile
+      parameters:
+        - $ref: "#/components/parameters/PprofDebug"
+        - $ref: "#/components/parameters/PprofDelta"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofProfile"
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/heap:
+    get:
+      tags: [Profiling]
+      operationId: getPprofHeap
+      summary: Get the heap profile
+      parameters:
+        - $ref: "#/components/parameters/PprofDebug"
+        - $ref: "#/components/parameters/PprofGC"
+        - $ref: "#/components/parameters/PprofDelta"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofProfile"
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/threadcreate:
+    get:
+      tags: [Profiling]
+      operationId: getPprofThreadcreate
+      summary: Get the thread creation profile
+      parameters:
+        - $ref: "#/components/parameters/PprofDebug"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/cmdline:
+    get:
+      tags: [Profiling]
+      operationId: getPprofCmdline
+      summary: Get the command line
+      description: The arguments of the process, separated by NUL bytes.
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/profile:
+    get:
+      tags: [Profiling]
+      operationId: getPprofCPUProfile
+      summary: Get a CPU profile
+      parameters:
+        - name: seconds
+          in: query
+          description: Duration of the profile.
+          schema:
+            type: integer
+            minimum: 1
+            default: 30
+      responses:
+        "200":
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/PprofError"
+
+  /api/v1/pprof/symbol:
+    get:
+      tags: [Profiling]
+      operationId: getPprofSymbol
+      summary: Get the number of symbols
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Profiling]
+      operationId: postPprofSymbol
+      summary: Resolve program counters to function names
+      requestBody:
+        description: Program counters in hexadecimal, separated by +.
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/pprof/trace:
+    get:
+      tags: [Profiling]
+      operationId: getPprofTrace
+      summary: Get an execution trace
+      parameters:
+        - name: seconds
+          in: query
+          description: Duration of the trace.
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            default: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/PprofError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/PprofError"
 
   /api/v1/openapi.yaml:
     get:
@@ -705,6 +1192,13 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/ProfileTypeName"
+    ICCID:
+      name: iccid
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^89[0-9]{16,18}$"
     APITokenID:
       name: id
       in: path
@@ -719,6 +1213,28 @@ components:
         type: integer
         minimum: 1
         default: 1
+    PprofDebug:
+      name: debug
+      in: query
+      description: 0 for the protobuf format, 1 for text, 2 for the goroutine stacks in the format of a panic.
+      schema:
+        type: integer
+        enum: [0, 1, 2]
+        default: 0
+    PprofDelta:
+      name: seconds
+      in: query
+      description: Returns the difference of the profile over this duration.
+      schema:
+        type: integer
+        minimum: 1
+    PprofGC:
+      name: gc
+      in: query
+      description: Greater than 0 runs a garbage collection first.
+      schema:
+        type: integer
+        default: 0
     PerPage:
       name: per_page
       in: query
@@ -759,7 +1275,7 @@ components:
                 $ref: "#/components/schemas/ReadinessCheck"
     Status:
       type: object
-      required: [version, revision, initialized]
+      required: [version, revision, initialized, encryption_key, smdp_address]
       properties:
         version:
           type: string
@@ -770,6 +1286,13 @@ components:
         initialized:
           type: boolean
           description: Whether the first user exists. Until then, POST /api/v1/init creates it.
+        encryption_key:
+          type: string
+          enum: [file]
+          description: Where the encryption key is, encryption.key.type from the configuration file.
+        smdp_address:
+          type: string
+          description: SM-DP+ address, smdp.address from the configuration file. Empty when not configured.
     LoginParams:
       type: object
       required: [email, password]
@@ -975,7 +1498,7 @@ components:
       enum: [none, "null", profile_a, profile_b]
       description: >-
         none: no EF SUCI_Calc_Info and no subscription identifier privacy service. null: the null scheme. profile_a:
-        ECIES Profile A. profile_b: ECIES Profile B. Anything but none needs five_g.
+        ECIES Profile A. profile_b: ECIES Profile B.
 
     PLMN:
       type: object
@@ -1004,7 +1527,7 @@ components:
           type: array
           items:
             type: string
-            enum: [utran, eutran, ngran, gsm]
+            enum: [ngran, eutran]
 
     PINPolicy:
       type: object
@@ -1027,30 +1550,25 @@ components:
 
     ProfileTypeSettings:
       type: object
-      required: [suci_protection_scheme, pin]
+      required: [suci_protection_scheme, smsc_address, pin]
       additionalProperties: false
       description: Missing booleans mean false, and missing lists mean empty lists.
       properties:
         isim:
           type: boolean
           description: The profile has an ISIM application.
-        five_g:
-          type: boolean
-          description: The USIM has the DF 5GS files, and the 5GS mobility management and UAC access identities services.
         suci_protection_scheme:
           $ref: "#/components/schemas/SUCIProtectionScheme"
         spn:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in printable ASCII without @, $, _ and `. Empty leaves the service provider name
-            service off.
+            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
+            provider name service off.
         smsc_address:
           type: string
-          pattern: "^[0-9]{0,15}$"
-          description: >-
-            SMS service centre address, an E.164 number in international format without the leading +. Empty leaves
-            EF SMSP and the short message service parameters service off.
+          pattern: "^[0-9]{1,15}$"
+          description: SMS service centre address, an E.164 number in international format without the leading +.
         hplmnwact:
           type: array
           maxItems: 50
@@ -1072,26 +1590,23 @@ components:
         usim_services:
           type: array
           description: >-
-            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. 1 to 136. The
-            services 19, 20, 27, 33, 42, 43, 85, 122 to 126 and 133 follow from the other settings and cannot be
-            listed. With an ISIM, 95, 99 and 115 cannot be listed.
+            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. With an ISIM, 99
+            cannot be listed.
           items:
             type: integer
-            minimum: 1
-            maximum: 136
+            enum: [2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127, 128]
         isim_services:
           type: array
-          description: Services to set in EF IST, numbered as in TS 31.103. 1 to 112. Needs an ISIM.
+          description: Services to set in EF IST, numbered as in TS 31.103. Needs an ISIM.
           items:
             type: integer
-            minimum: 1
-            maximum: 112
+            enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
 
     CreateProfileTypeParams:
       type: object
-      required: [name, suci_protection_scheme, pin]
+      required: [name, suci_protection_scheme, smsc_address, pin]
       additionalProperties: false
       description: Missing booleans mean false, and missing lists mean empty lists.
       properties:
@@ -1100,23 +1615,18 @@ components:
         isim:
           type: boolean
           description: The profile has an ISIM application.
-        five_g:
-          type: boolean
-          description: The USIM has the DF 5GS files, and the 5GS mobility management and UAC access identities services.
         suci_protection_scheme:
           $ref: "#/components/schemas/SUCIProtectionScheme"
         spn:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in printable ASCII without @, $, _ and `. Empty leaves the service provider name
-            service off.
+            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
+            provider name service off.
         smsc_address:
           type: string
-          pattern: "^[0-9]{0,15}$"
-          description: >-
-            SMS service centre address, an E.164 number in international format without the leading +. Empty leaves
-            EF SMSP and the short message service parameters service off.
+          pattern: "^[0-9]{1,15}$"
+          description: SMS service centre address, an E.164 number in international format without the leading +.
         hplmnwact:
           type: array
           maxItems: 50
@@ -1138,50 +1648,42 @@ components:
         usim_services:
           type: array
           description: >-
-            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. 1 to 136. The
-            services 19, 20, 27, 33, 42, 43, 85, 122 to 126 and 133 follow from the other settings and cannot be
-            listed. With an ISIM, 95, 99 and 115 cannot be listed.
+            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. With an ISIM, 99
+            cannot be listed.
           items:
             type: integer
-            minimum: 1
-            maximum: 136
+            enum: [2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127, 128]
         isim_services:
           type: array
-          description: Services to set in EF IST, numbered as in TS 31.103. 1 to 112. Needs an ISIM.
+          description: Services to set in EF IST, numbered as in TS 31.103. Needs an ISIM.
           items:
             type: integer
-            minimum: 1
-            maximum: 112
+            enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
 
     ProfileType:
       type: object
-      required: [name, isim, five_g, suci_protection_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn,
-        usim_services, isim_services, pin, created_at, updated_at]
+      required: [name, isim, suci_protection_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn,
+        usim_services, isim_services, pin, profile_count, created_at, updated_at]
       properties:
         name:
           $ref: "#/components/schemas/ProfileTypeName"
         isim:
           type: boolean
           description: The profile has an ISIM application.
-        five_g:
-          type: boolean
-          description: The USIM has the DF 5GS files, and the 5GS mobility management and UAC access identities services.
         suci_protection_scheme:
           $ref: "#/components/schemas/SUCIProtectionScheme"
         spn:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in printable ASCII without @, $, _ and `. Empty leaves the service provider name
-            service off.
+            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
+            provider name service off.
         smsc_address:
           type: string
-          pattern: "^[0-9]{0,15}$"
-          description: >-
-            SMS service centre address, an E.164 number in international format without the leading +. Empty leaves
-            EF SMSP and the short message service parameters service off.
+          pattern: "^[0-9]{1,15}$"
+          description: SMS service centre address, an E.164 number in international format without the leading +.
         hplmnwact:
           type: array
           maxItems: 50
@@ -1203,22 +1705,23 @@ components:
         usim_services:
           type: array
           description: >-
-            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. 1 to 136. The
-            services 19, 20, 27, 33, 42, 43, 85, 122 to 126 and 133 follow from the other settings and cannot be
-            listed. With an ISIM, 95, 99 and 115 cannot be listed.
+            Services to set in EF UST on top of those the settings set, numbered as in TS 31.102. With an ISIM, 99
+            cannot be listed.
           items:
             type: integer
-            minimum: 1
-            maximum: 136
+            enum: [2, 10, 28, 30, 31, 32, 34, 38, 54, 70, 72, 77, 87, 93, 94, 99, 100, 103, 104, 105, 113, 127, 128]
         isim_services:
           type: array
-          description: Services to set in EF IST, numbered as in TS 31.103. 1 to 112. Needs an ISIM.
+          description: Services to set in EF IST, numbered as in TS 31.103. Needs an ISIM.
           items:
             type: integer
-            minimum: 1
-            maximum: 112
+            enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
+        profile_count:
+          type: integer
+          minimum: 0
+          description: Number of profiles of this type.
         created_at:
           type: string
           format: date-time
@@ -1241,6 +1744,192 @@ components:
         total_count:
           type: integer
 
+    ProfileState:
+      type: string
+      enum: [available, allocated, linked, confirmed, released, downloaded, installed, error, unavailable]
+      description: The state of the profile, as in SGP.22.
+
+    SUCI:
+      type: object
+      required: [key_id, public_key]
+      properties:
+        key_id:
+          type: integer
+          minimum: 0
+          maximum: 255
+          description: Home network public key identifier.
+        public_key:
+          type: string
+          description: Home network public key, in hexadecimal.
+        routing_indicator:
+          type: string
+          description: Routing indicator.
+
+    CreateProfileParams:
+      type: object
+      required: [iccid, imsi, mnc_length, profile_type, ki, opc]
+      properties:
+        iccid:
+          type: string
+          description: ICCID.
+        imsi:
+          type: string
+          description: IMSI.
+        mnc_length:
+          type: integer
+          enum: [2, 3]
+          description: Number of digits of the MNC in the IMSI.
+        profile_type:
+          $ref: "#/components/schemas/ProfileTypeName"
+        ki:
+          type: string
+          writeOnly: true
+          description: Subscriber key, 32 hexadecimal digits.
+        opc:
+          type: string
+          writeOnly: true
+          description: Operator variant key OPc, 32 hexadecimal digits.
+        msisdn:
+          type: string
+          description: MSISDN. Required when the profile type has an ISIM.
+        ims_domain:
+          type: string
+          description: IMS home network domain name.
+        last_used_sqn:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            Highest sequence number already used for this subscriber, in decimal. Ella Core shows it in
+            hexadecimal.
+        suci:
+          $ref: "#/components/schemas/SUCI"
+        pin1:
+          type: string
+          writeOnly: true
+          description: PIN1. Defaults to 0000.
+        puk1:
+          type: string
+          writeOnly: true
+          description: PUK1. Generated when absent.
+        pin2:
+          type: string
+          writeOnly: true
+          description: PIN2. Generated when absent.
+        puk2:
+          type: string
+          writeOnly: true
+          description: PUK2. Generated when absent.
+        adm1:
+          type: string
+          writeOnly: true
+          description: ADM1. Generated when absent.
+
+    Profile:
+      type: object
+      required: [iccid, imsi, mnc_length, profile_type, state, created_at, updated_at]
+      properties:
+        iccid:
+          type: string
+        imsi:
+          type: string
+        mnc_length:
+          type: integer
+        profile_type:
+          $ref: "#/components/schemas/ProfileTypeName"
+        msisdn:
+          type: string
+        ims_domain:
+          type: string
+        suci:
+          $ref: "#/components/schemas/SUCI"
+        state:
+          $ref: "#/components/schemas/ProfileState"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ListProfilesResponse:
+      type: object
+      required: [items, page, per_page, total_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Profile"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
+
+    CreateOrderParams:
+      type: object
+      properties:
+        eid:
+          type: string
+          description: EID of the only eUICC that may download the profile.
+        confirmation_code:
+          type: string
+          writeOnly: true
+          description: Confirmation code the end user enters to download the profile.
+
+    ProfileCodes:
+      type: object
+      required: [pin1, puk1, pin2, puk2, adm1]
+      properties:
+        pin1:
+          type: string
+        puk1:
+          type: string
+        pin2:
+          type: string
+        puk2:
+          type: string
+        adm1:
+          type: string
+
+    ActivationCode:
+      type: object
+      required: [matching_id, activation_code]
+      properties:
+        matching_id:
+          type: string
+          description: MatchingID of the order.
+        activation_code:
+          type: string
+          description: Activation code to give to the end user, usually as a QR code.
+
+    CreatedOrder:
+      allOf:
+        - $ref: "#/components/schemas/Order"
+        - $ref: "#/components/schemas/ActivationCode"
+
+    Order:
+      type: object
+      required: [iccid, confirmation_code_required, state, download_attempts, created_at]
+      properties:
+        iccid:
+          type: string
+        eid:
+          type: string
+          description: EID the order is bound to.
+        confirmation_code_required:
+          type: boolean
+          description: The download needs the confirmation code.
+        state:
+          $ref: "#/components/schemas/ProfileState"
+        download_attempts:
+          type: integer
+          description: Number of download attempts since the order was created.
+        created_at:
+          type: string
+          format: date-time
+
     Error:
       type: object
       required: [error]
@@ -1249,6 +1938,22 @@ components:
           type: string
 
   responses:
+    PprofProfile:
+      description: OK
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+        text/plain:
+          schema:
+            type: string
+    PprofError:
+      description: The error of a profiling path, in plain text.
+      content:
+        text/plain:
+          schema:
+            type: string
     Unauthorized:
       description: Unauthorized
       headers:
