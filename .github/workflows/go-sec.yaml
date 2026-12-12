@@ -4,21 +4,27 @@ permissions:
   contents: read
 
 on:
-    workflow_call:
+  workflow_call:
 
 jobs:
   tests:
-    runs-on: ubuntu-24.04
-    env:
-      GO111MODULE: on
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
 
-      - name: Run Gosec Security Scanner
-        uses: securego/gosec@424fc4cd9c82ea0fd6bee9cd49c2db2c3cc0c93f # v2.22.11
-        with:
-          args: -exclude=G103,G115 ./...
+      - name: Install Gosec
+        working-directory: ${{ runner.temp }}
+        run: |
+          go mod init gosec
+          go get github.com/securego/gosec/v2/cmd/gosec@v2.29.0 golang.org/x/tools@v0.52.0
+          go install github.com/securego/gosec/v2/cmd/gosec
+
+      - name: Run Gosec
+        run: gosec -exclude=G103,G115,G117 ./...

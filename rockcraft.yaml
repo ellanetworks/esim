@@ -1,0 +1,44 @@
+name: ella-esim
+base: bare
+build-base: ubuntu@26.04
+adopt-info: esim-release-data
+summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
+description: |
+ Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
+platforms:
+  amd64:
+  arm64:
+
+services:
+  ella-esim:
+    override: replace
+    summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
+    command: esim --config /esim.yaml
+    startup: enabled
+    on-failure: restart
+
+parts:
+  core:
+    plugin: go
+    source: .
+    source-type: local
+    build-packages:
+      - git
+    build-snaps:
+      - go/1.27/stable
+      - node/24/stable
+    stage-packages:
+      - libc6_libs
+      - ca-certificates_data
+    override-build: |
+      npm ci --prefix ui
+      npm run build --prefix ui
+      REVISION=`git rev-parse HEAD`
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/esim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/esim
+
+  esim-release-data:
+    plugin: nil
+    source: .
+    override-build: |
+      version="$(cat version/VERSION)"
+      craftctl set version="$version"

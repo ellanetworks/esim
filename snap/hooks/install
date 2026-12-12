@@ -1,0 +1,3 @@
+#!/bin/sh -e
+
+cp "$SNAP/esim.yaml" "$SNAP_COMMON/esim.yaml"
