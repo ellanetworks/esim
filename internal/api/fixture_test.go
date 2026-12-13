@@ -14,7 +14,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/api"
 	"github.com/ellanetworks/esim/internal/db"
-	"github.com/ellanetworks/esim/internal/encryption"
+	"github.com/ellanetworks/esim/internal/db/dbtest"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -42,6 +42,7 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 		Auth:         store,
 		ProfileTypes: store,
 		Profiles:     store,
+		AuditLogs:    store,
 		SMDPAddress:  "smdp.example.com",
 		JWTSecret:    func() []byte { return testJWTSecret },
 		BcryptCost:   bcrypt.MinCost,
@@ -60,28 +61,21 @@ func openStore(t *testing.T) *db.DB {
 
 	t.Cleanup(func() { _ = store.Close() })
 
-	key, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "encryption.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.Unlock(t.Context(), key); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.Unlock(t, store)
 
 	return store
 }
 
-func newTestAPI(t *testing.T) *testAPI {
+func newTestAPI(t *testing.T, opts ...func(*api.Config)) *testAPI {
 	t.Helper()
 
-	a := newUninitializedAPI(t)
+	a := newUninitializedAPI(t, opts...)
 	a.token = initialize(t, a.handler)
 
 	return a
 }
 
-func newUninitializedAPI(t *testing.T) *testAPI {
+func newUninitializedAPI(t *testing.T, opts ...func(*api.Config)) *testAPI {
 	t.Helper()
 
 	store := openStore(t)
@@ -90,6 +84,10 @@ func newUninitializedAPI(t *testing.T) *testAPI {
 	cfg := testConfig(t, store)
 	cfg.Now = func() time.Time { return a.now }
 	cfg.Logger = slog.New(slog.NewJSONHandler(&a.logs, nil))
+
+	for _, o := range opts {
+		o(&cfg)
+	}
 
 	a.handler = api.NewHandler(cfg)
 
@@ -172,4 +170,23 @@ func decode[T any](t *testing.T, raw json.RawMessage) T {
 	}
 
 	return v
+}
+
+func (a *testAPI) auditEvents(t *testing.T, action string) []string {
+	t.Helper()
+
+	var details []string
+
+	for line := range strings.Lines(a.logs.String()) {
+		var e struct{ Msg, Action, Actor, Details string }
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+
+		if e.Msg == "audit event" && e.Action == action {
+			details = append(details, e.Actor+": "+e.Details)
+		}
+	}
+
+	return details
 }

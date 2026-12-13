@@ -22,6 +22,9 @@ tags:
   - name: Users
   - name: Profile Types
   - name: Profiles
+  - name: Encryption
+  - name: Backup
+  - name: Audit Logs
   - name: Status
   - name: Metrics
   - name: Profiling
@@ -461,6 +464,190 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/encryption/rotate:
+    post:
+      tags: [Encryption]
+      operationId: rotateEncryptionKeys
+      summary: Rotate the encryption keys
+      description: >-
+        Creates new data keys. Stored secrets are re-encrypted with them in the background, then the old data keys are
+        deleted. Needs the Admin role and a login: an API token gets 403. 409 while an encryption key change is in
+        progress. 503 while the encryption keys are locked.
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/backup:
+    post:
+      tags: [Backup]
+      operationId: backup
+      summary: Back up the database
+      description: >-
+        Returns a gzipped tar archive with manifest.json, SHA256SUMS and esim.db. Secrets in it are encrypted. It
+        leaves out the encryption key and the key that signs logins. Needs the Admin role. 503 while the encryption
+        keys are locked.
+      responses:
+        "200":
+          description: The backup.
+          headers:
+            Content-Disposition:
+              description: The file name, such as esim-backup-20261104T120000Z.tar.gz.
+              schema:
+                type: string
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/restore:
+    post:
+      tags: [Backup]
+      operationId: restore
+      summary: Restore a backup
+      description: >-
+        Replaces every profile type, profile, user and setting with those of a backup from POST /api/v1/backup. The
+        node keeps its encryption keys and the key that signs logins. Needs the Admin role and a login: an API token
+        gets 403. 400 when the archive is invalid. 409 when no configured encryption key opens the backup: configure
+        its key as encryption.previous_key. 503 while the encryption keys are locked.
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/logs/audit:
+    get:
+      tags: [Audit Logs]
+      operationId: listAuditLogs
+      summary: List audit logs
+      description: Newest first. Needs the Admin role.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - name: user
+          in: query
+          description: Exact user email.
+          schema:
+            type: string
+            maxLength: 254
+        - name: action
+          in: query
+          description: Exact action, such as auth_login.
+          schema:
+            type: string
+            maxLength: 254
+        - name: start
+          in: query
+          description: Inclusive lower bound, RFC 3339.
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          description: Exclusive upper bound, RFC 3339.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ListAuditLogsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/logs/audit/retention:
+    get:
+      tags: [Audit Logs]
+      operationId: getAuditLogRetentionPolicy
+      summary: Get the audit log retention policy
+      description: Needs the Admin role.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/AuditLogRetentionPolicy"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Audit Logs]
+      operationId: updateAuditLogRetentionPolicy
+      summary: Update the audit log retention policy
+      description: Needs the Admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuditLogRetentionPolicy"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1275,7 +1462,7 @@ components:
                 $ref: "#/components/schemas/ReadinessCheck"
     Status:
       type: object
-      required: [version, revision, initialized, encryption_key, smdp_address]
+      required: [version, revision, initialized, encryption_key, encryption_locked, smdp_address]
       properties:
         version:
           type: string
@@ -1288,8 +1475,11 @@ components:
           description: Whether the first user exists. Until then, POST /api/v1/init creates it.
         encryption_key:
           type: string
-          enum: [file]
+          enum: [file, pkcs11]
           description: Where the encryption key is, encryption.key.type from the configuration file.
+        encryption_locked:
+          type: boolean
+          description: Whether the node cannot use its encryption key, and so cannot read or write secrets.
         smdp_address:
           type: string
           description: SM-DP+ address, smdp.address from the configuration file. Empty when not configured.
@@ -1385,6 +1575,50 @@ components:
           type: integer
         total_count:
           type: integer
+
+    AuditLog:
+      type: object
+      required: [id, timestamp, level, user, action, ip, details]
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        level:
+          type: string
+        user:
+          type: string
+        action:
+          type: string
+        ip:
+          type: string
+        details:
+          type: string
+
+    ListAuditLogsResponse:
+      type: object
+      required: [items, page, per_page, total_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLog"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
+
+    AuditLogRetentionPolicy:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: integer
+          minimum: 1
+          maximum: 3650
 
     CreateUserParams:
       type: object
@@ -1603,6 +1837,9 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
+        refuse_field_test_euiccs:
+          type: boolean
+          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
 
     CreateProfileTypeParams:
       type: object
@@ -1661,6 +1898,9 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
+        refuse_field_test_euiccs:
+          type: boolean
+          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
 
     ProfileType:
       type: object
@@ -1718,6 +1958,9 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
+        refuse_field_test_euiccs:
+          type: boolean
+          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
         profile_count:
           type: integer
           minimum: 0
@@ -1877,6 +2120,10 @@ components:
           type: string
           writeOnly: true
           description: Confirmation code the end user enters to download the profile.
+        expires_at:
+          type: string
+          format: date-time
+          description: When the order expires. Without it, the order does not expire.
 
     ProfileCodes:
       type: object
@@ -1929,6 +2176,10 @@ components:
         created_at:
           type: string
           format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Absent for an order that does not expire.
 
     Error:
       type: object
@@ -2048,6 +2299,12 @@ components:
             $ref: "#/components/schemas/Error"
     Conflict:
       description: Conflicts with other settings
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: The service the request needs is not available.
       content:
         application/json:
           schema:

@@ -12,45 +12,53 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
 	"go.opentelemetry.io/otel/trace"
 )
 
 const (
-	DefaultSessionTTL          = 10 * time.Minute
-	DefaultMaxDownloadAttempts = 5
-	DefaultMaxCCAttempts       = 5
-	DefaultMaxSessions         = 10000
-	DefaultRateLimit           = 10
-	DefaultRateBurst           = 50
-	readHeaderTimeout          = 10 * time.Second
-	readTimeout                = 30 * time.Second
-	writeTimeout               = 60 * time.Second
-	idleTimeout                = 120 * time.Second
-	transactionIDLength        = 16
-	challengeLength            = 16
-	maxBodyBytes               = 256 << 10
+	DefaultSessionTTL                  = 10 * time.Minute
+	DefaultInitiatedSessionTTL         = time.Minute
+	DefaultMaxDownloadAttempts         = 5
+	DefaultMaxCCAttempts               = 5
+	DefaultTransportKeyRenewalAttempts = 3
+	DefaultMaxSessions                 = 10000
+	DefaultMaxInitiatedPerSource       = 20
+	DefaultRateLimit                   = 10
+	DefaultRateBurst                   = 50
+	readHeaderTimeout                  = 10 * time.Second
+	readTimeout                        = 30 * time.Second
+	writeTimeout                       = 60 * time.Second
+	idleTimeout                        = 120 * time.Second
+	transactionIDLength                = 16
+	challengeLength                    = 16
+	maxBodyBytes                       = 256 << 10
 )
 
 type Config struct {
-	Address             string
-	Credentials         *Credentials
-	DB                  *db.DB
-	Now                 func() time.Time
-	Logger              *slog.Logger
-	Metrics             *Metrics
-	TracerProvider      trace.TracerProvider
-	SessionTTL          time.Duration
-	MaxDownloadAttempts int
-	MaxCCAttempts       int
-	MaxSessions         int
-	RateLimit           float64
-	RateBurst           int
+	Address                     string
+	Credentials                 *Credentials
+	DB                          *db.DB
+	Now                         func() time.Time
+	Logger                      *slog.Logger
+	Metrics                     *Metrics
+	TracerProvider              trace.TracerProvider
+	SessionTTL                  time.Duration
+	InitiatedSessionTTL         time.Duration
+	MaxDownloadAttempts         int
+	MaxCCAttempts               int
+	TransportKeyRenewalAttempts int
+	MaxSessions                 int
+	MaxInitiatedPerSource       int
+	RateLimit                   float64
+	RateBurst                   int
 }
 
 type Server struct {
 	cfg     Config
 	limiter *rateLimiter
+	auditor *audit.Logger
 }
 
 func New(cfg Config) *Server {
@@ -60,6 +68,18 @@ func New(cfg Config) *Server {
 
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = DefaultSessionTTL
+	}
+
+	if cfg.InitiatedSessionTTL == 0 {
+		cfg.InitiatedSessionTTL = DefaultInitiatedSessionTTL
+	}
+
+	if cfg.TransportKeyRenewalAttempts == 0 {
+		cfg.TransportKeyRenewalAttempts = DefaultTransportKeyRenewalAttempts
+	}
+
+	if cfg.MaxInitiatedPerSource == 0 {
+		cfg.MaxInitiatedPerSource = DefaultMaxInitiatedPerSource
 	}
 
 	if cfg.MaxDownloadAttempts == 0 {
@@ -82,7 +102,14 @@ func New(cfg Config) *Server {
 		cfg.RateBurst = DefaultRateBurst
 	}
 
-	return &Server{cfg: cfg, limiter: newRateLimiter(cfg.RateLimit, cfg.RateBurst, cfg.Now)}
+	var store audit.Store
+	if cfg.DB != nil {
+		store = cfg.DB
+	}
+
+	return &Server{
+		cfg: cfg, limiter: newRateLimiter(cfg.RateLimit, cfg.RateBurst, cfg.Now), auditor: audit.New(cfg.Logger, store),
+	}
 }
 
 func (s *Server) HTTPServer(tlsConfig *tls.Config) *http.Server {
@@ -98,9 +125,10 @@ func (s *Server) HTTPServer(tlsConfig *tls.Config) *http.Server {
 
 // SGP.22 v2.5 section 5.2.6
 type Status struct {
-	Subject string
-	Reason  string
-	Message string
+	Subject     string
+	Reason      string
+	Message     string
+	keepSession bool
 }
 
 func (s *Status) Error() string {
@@ -151,6 +179,7 @@ const (
 var (
 	errInternal = errors.New("es9plus: internal error")
 	errBusy     = errors.New("es9plus: too many live RSP sessions")
+	errSource   = errors.New("es9plus: too many initiated RSP sessions from this source")
 )
 
 func randomBytes(n int) []byte {
@@ -166,8 +195,7 @@ func (s *Server) audit(ctx context.Context, r *http.Request, action, actor, deta
 		ip = host
 	}
 
-	s.cfg.Logger.InfoContext(ctx, "audit event", slog.String("action", action), slog.String("actor", actor),
-		slog.String("ip", ip), slog.String("details", details))
+	s.auditor.Log(ctx, action, actor, ip, details)
 }
 
 func (s *Server) addressMatches(address string) bool {

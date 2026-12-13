@@ -39,16 +39,17 @@ type PLMNAccess struct {
 }
 
 type ProfileTypeSettings struct {
-	ISIM                 bool         `json:"isim"`
-	SUCIProtectionScheme string       `json:"suci_protection_scheme"`
-	SPN                  string       `json:"spn"`
-	SMSCAddress          string       `json:"smsc_address"`
-	HPLMNwAcT            []PLMNAccess `json:"hplmnwact"`
-	OPLMNwAcT            []PLMNAccess `json:"oplmnwact"`
-	FPLMN                []PLMN       `json:"fplmn"`
-	USIMServices         []int        `json:"usim_services"`
-	ISIMServices         []int        `json:"isim_services"`
-	PIN                  PINPolicy    `json:"pin"`
+	ISIM                  bool         `json:"isim"`
+	SUCIProtectionScheme  string       `json:"suci_protection_scheme"`
+	SPN                   string       `json:"spn"`
+	SMSCAddress           string       `json:"smsc_address"`
+	HPLMNwAcT             []PLMNAccess `json:"hplmnwact"`
+	OPLMNwAcT             []PLMNAccess `json:"oplmnwact"`
+	FPLMN                 []PLMN       `json:"fplmn"`
+	USIMServices          []int        `json:"usim_services"`
+	ISIMServices          []int        `json:"isim_services"`
+	PIN                   PINPolicy    `json:"pin"`
+	RefuseFieldTestEUICCs bool         `json:"refuse_field_test_euiccs"`
 }
 
 type CreateProfileTypeParams struct {
@@ -85,17 +86,18 @@ func decodeProfileTypeBody(w http.ResponseWriter, r *http.Request, v any, cfg Co
 
 func (s ProfileTypeSettings) toType(name string) upp.Type {
 	t := upp.Type{
-		Name:         name,
-		ISIM:         s.ISIM,
-		SUCIScheme:   upp.SUCIScheme(s.SUCIProtectionScheme),
-		SPN:          s.SPN,
-		SMSCAddress:  s.SMSCAddress,
-		HPLMNwAcT:    plmnAccessList(s.HPLMNwAcT),
-		OPLMNwAcT:    plmnAccessList(s.OPLMNwAcT),
-		FPLMN:        make([]upp.PLMN, 0, len(s.FPLMN)),
-		USIMServices: nonNilSlice(s.USIMServices),
-		ISIMServices: nonNilSlice(s.ISIMServices),
-		PIN:          upp.PINPolicy(s.PIN),
+		Name:                  name,
+		ISIM:                  s.ISIM,
+		SUCIScheme:            upp.SUCIScheme(s.SUCIProtectionScheme),
+		SPN:                   s.SPN,
+		SMSCAddress:           s.SMSCAddress,
+		HPLMNwAcT:             plmnAccessList(s.HPLMNwAcT),
+		OPLMNwAcT:             plmnAccessList(s.OPLMNwAcT),
+		FPLMN:                 make([]upp.PLMN, 0, len(s.FPLMN)),
+		USIMServices:          nonNilSlice(s.USIMServices),
+		ISIMServices:          nonNilSlice(s.ISIMServices),
+		PIN:                   upp.PINPolicy(s.PIN),
+		RefuseFieldTestEUICCs: s.RefuseFieldTestEUICCs,
 	}
 
 	for _, p := range s.FPLMN {
@@ -131,16 +133,17 @@ func nonNilSlice[T any](s []T) []T {
 func profileTypeResponse(p db.ProfileType) ProfileType {
 	t := p.Type
 	s := ProfileTypeSettings{
-		ISIM:                 t.ISIM,
-		SUCIProtectionScheme: string(t.SUCIScheme),
-		SPN:                  t.SPN,
-		SMSCAddress:          t.SMSCAddress,
-		HPLMNwAcT:            plmnAccessResponse(t.HPLMNwAcT),
-		OPLMNwAcT:            plmnAccessResponse(t.OPLMNwAcT),
-		FPLMN:                make([]PLMN, 0, len(t.FPLMN)),
-		USIMServices:         nonNilSlice(t.USIMServices),
-		ISIMServices:         nonNilSlice(t.ISIMServices),
-		PIN:                  PINPolicy(t.PIN),
+		ISIM:                  t.ISIM,
+		SUCIProtectionScheme:  string(t.SUCIScheme),
+		SPN:                   t.SPN,
+		SMSCAddress:           t.SMSCAddress,
+		HPLMNwAcT:             plmnAccessResponse(t.HPLMNwAcT),
+		OPLMNwAcT:             plmnAccessResponse(t.OPLMNwAcT),
+		FPLMN:                 make([]PLMN, 0, len(t.FPLMN)),
+		USIMServices:          nonNilSlice(t.USIMServices),
+		ISIMServices:          nonNilSlice(t.ISIMServices),
+		PIN:                   PINPolicy(t.PIN),
+		RefuseFieldTestEUICCs: t.RefuseFieldTestEUICCs,
 	}
 
 	for _, f := range t.FPLMN {

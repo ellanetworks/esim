@@ -4,6 +4,8 @@ description: RESTful API reference for logging in to Ella eSIM.
 
 # Authentication
 
+This section describes the RESTful API for user authentication.
+
 ## Log In
 
 This path logs a user in, returns an access token and sets the session cookie.

@@ -26,7 +26,10 @@ export type Permission =
   | "profile:read"
   | "profile:write"
   | "profile:order"
-  | "profile:codes";
+  | "profile:codes"
+  | "audit_logs:list"
+  | "audit_logs:get_retention"
+  | "audit_logs:set_retention";
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -38,6 +41,9 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:write",
     "profile:order",
     "profile:codes",
+    "audit_logs:list",
+    "audit_logs:get_retention",
+    "audit_logs:set_retention",
   ],
   [RoleID.ReadOnly]: ["user:self", "profile_type:read", "profile:read"],
   [RoleID.NetworkManager]: [

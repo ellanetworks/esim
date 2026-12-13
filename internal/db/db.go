@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/mattn/go-sqlite3"
@@ -19,15 +20,17 @@ var (
 	ErrLastPasswordAdmin = errors.New("the last admin with a password")
 	ErrTooManyUsers      = errors.New("too many users")
 	ErrNoPassword        = errors.New("the user has no password")
+	ErrInvalid           = errors.New("invalid")
 )
 
 type DB struct {
-	keys        encryption.Keys
 	writer      *sql.DB
 	readers     *sql.DB
 	checkpoints *checkpointer
 	path        string
 	metrics     metrics
+	keys        *encryption.Keys
+	now         func() time.Time
 }
 
 const readConns = 8
@@ -78,14 +81,14 @@ var migrations = []string{
 	CREATE TABLE jwt_secret (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		secret BLOB NOT NULL CHECK (length(secret) >= 32)
-	);`,
-	`CREATE TABLE profile_types (
+	);
+	CREATE TABLE profile_types (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 64),
 		isim INTEGER NOT NULL CHECK (isim IN (0, 1)),
-		five_g INTEGER NOT NULL CHECK (five_g IN (0, 1)),
 		suci_scheme TEXT NOT NULL CHECK (suci_scheme IN ('none', 'null', 'profile_a', 'profile_b')),
 		spn TEXT NOT NULL,
+		smsc_address TEXT NOT NULL DEFAULT '',
 		hplmnwact TEXT NOT NULL CHECK (json_valid(hplmnwact)),
 		oplmnwact TEXT NOT NULL CHECK (json_valid(oplmnwact)),
 		fplmn TEXT NOT NULL CHECK (json_valid(fplmn)),
@@ -94,21 +97,26 @@ var migrations = []string{
 		pin1_enabled INTEGER NOT NULL CHECK (pin1_enabled IN (0, 1)),
 		pin_attempts INTEGER NOT NULL CHECK (pin_attempts BETWEEN 1 AND 15),
 		puk_attempts INTEGER NOT NULL CHECK (puk_attempts BETWEEN 1 AND 15),
+		refuse_field_test_euiccs INTEGER NOT NULL DEFAULT 0 CHECK (refuse_field_test_euiccs IN (0, 1)),
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
-	);`,
-	`ALTER TABLE profile_types ADD COLUMN smsc_address TEXT NOT NULL DEFAULT '';`,
-	`CREATE TABLE encryption_keyring (
+	);
+	CREATE TABLE encryption_keyring (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
-		keyring_id BLOB NOT NULL,
-		active_term INTEGER NOT NULL,
-		sealed BLOB NOT NULL
+		keyring_id BLOB NOT NULL CHECK (length(keyring_id) = 16),
+		active_term INTEGER NOT NULL CHECK (active_term BETWEEN 1 AND 4294967295),
+		sealed BLOB NOT NULL CHECK (length(sealed) > 0)
 	);
 	CREATE TABLE encryption_root_wraps (
-		fingerprint TEXT PRIMARY KEY,
-		key_type TEXT NOT NULL,
-		mechanism TEXT NOT NULL,
-		wrapped_root BLOB NOT NULL
+		fingerprint TEXT PRIMARY KEY CHECK (fingerprint != ''),
+		key_type TEXT NOT NULL CHECK (key_type != ''),
+		mechanism TEXT NOT NULL CHECK (mechanism != ''),
+		wrapped_root BLOB NOT NULL CHECK (length(wrapped_root) > 0)
+	) WITHOUT ROWID;
+	CREATE TABLE encryption_terms (
+		term INTEGER PRIMARY KEY CHECK (term BETWEEN 1 AND 4294967295),
+		upgrade BLOB CHECK (upgrade IS NULL OR length(upgrade) > 0),
+		created_at INTEGER NOT NULL
 	);
 	CREATE TABLE profiles (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,6 +124,9 @@ var migrations = []string{
 		iccid TEXT NOT NULL UNIQUE,
 		imsi TEXT NOT NULL UNIQUE,
 		mnc_length INTEGER NOT NULL CHECK (mnc_length IN (2, 3)),
+		isim INTEGER NOT NULL CHECK (isim IN (0, 1)),
+		spn TEXT NOT NULL,
+		profile_name TEXT NOT NULL,
 		msisdn TEXT,
 		ims_domain TEXT,
 		suci_key_id INTEGER,
@@ -134,6 +145,7 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL
 	);
 	CREATE INDEX profiles_profile_type_id ON profiles (profile_type_id);
+	CREATE INDEX profiles_state ON profiles (state);
 	CREATE TABLE download_orders (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		profile_id INTEGER NOT NULL UNIQUE REFERENCES profiles (id) ON DELETE CASCADE,
@@ -145,7 +157,8 @@ var migrations = []string{
 		transaction_id BLOB UNIQUE,
 		bpp BLOB,
 		bpp_euicc_otpk BLOB,
-		created_at INTEGER NOT NULL
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER
 	);
 	CREATE INDEX download_orders_eid ON download_orders (eid);
 	CREATE TABLE rsp_sessions (
@@ -154,14 +167,18 @@ var migrations = []string{
 		server_challenge BLOB NOT NULL,
 		euicc_ci_ski BLOB NOT NULL,
 		v3 INTEGER NOT NULL CHECK (v3 IN (0, 1)),
+		source TEXT NOT NULL,
+		svn BLOB,
 		eid TEXT,
 		order_id INTEGER REFERENCES download_orders (id) ON DELETE CASCADE,
 		euicc_certificate BLOB,
 		smdp_signature2 BLOB,
+		profile_metadata BLOB,
 		created_at INTEGER NOT NULL,
 		expires_at INTEGER NOT NULL
 	);
 	CREATE INDEX rsp_sessions_expires_at ON rsp_sessions (expires_at);
+	CREATE INDEX rsp_sessions_source ON rsp_sessions (source, step);
 	CREATE TABLE euiccs (
 		eid TEXT PRIMARY KEY,
 		euicc_certificate BLOB NOT NULL,
@@ -180,20 +197,28 @@ var migrations = []string{
 		result TEXT NOT NULL,
 		received_at INTEGER NOT NULL,
 		UNIQUE (eid, seq_number)
-	);`,
-	`ALTER TABLE profile_types DROP COLUMN five_g;`,
-	`ALTER TABLE rsp_sessions ADD COLUMN profile_metadata BLOB;
+	);
 	CREATE TABLE order_bindings (
 		order_id INTEGER PRIMARY KEY REFERENCES download_orders (id) ON DELETE CASCADE,
 		profile_metadata BLOB NOT NULL,
 		euicc_certificate BLOB NOT NULL
-	);`,
-	`ALTER TABLE profiles ADD COLUMN isim INTEGER NOT NULL DEFAULT 0 CHECK (isim IN (0, 1));
-	ALTER TABLE profiles ADD COLUMN spn TEXT NOT NULL DEFAULT '';
-	ALTER TABLE profiles ADD COLUMN profile_name TEXT NOT NULL DEFAULT '';
-	UPDATE profiles SET (isim, spn, profile_name) =
-		(SELECT t.isim, t.spn, t.name FROM profile_types t WHERE t.id = profiles.profile_type_id);`,
-	`CREATE INDEX profiles_state ON profiles (state);`,
+	);
+	CREATE TABLE audit_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp INTEGER NOT NULL,
+		level TEXT NOT NULL,
+		actor TEXT NOT NULL DEFAULT '',
+		action TEXT NOT NULL,
+		ip TEXT NOT NULL DEFAULT '',
+		details TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX idx_audit_logs_timestamp ON audit_logs (timestamp DESC, id DESC);
+	CREATE TABLE retention_policies (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		category TEXT NOT NULL UNIQUE,
+		retention_days INTEGER NOT NULL CHECK (retention_days >= 1)
+	);
+	INSERT INTO retention_policies (category, retention_days) VALUES ('audit', 7);`,
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -201,7 +226,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	d := &DB{path: path, metrics: newMetrics()}
+	d := &DB{path: path, metrics: newMetrics(), now: time.Now}
 
 	if err := d.openConns(ctx); err != nil {
 		return nil, err
@@ -210,7 +235,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return d, nil
 }
 
-const dsnParams = "_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_stmt_cache_size=64"
+const dsnParams = "_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_stmt_cache_size=64&_secure_delete=on"
 
 func dsn(path string) string {
 	return "file:" + (&url.URL{Path: path}).EscapedPath()

@@ -28,6 +28,7 @@ const defaultType: ProfileType = {
   usim_services: [2],
   isim_services: [],
   pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
+  refuse_field_test_euiccs: false,
   profile_count: 0,
   created_at: "2026-12-01T12:00:00.000Z",
   updated_at: "2026-12-01T12:00:00.000Z",
@@ -107,6 +108,7 @@ const EDIT_BUTTONS = [
   "Edit preferred roaming networks",
   "Edit forbidden networks",
   "Edit PIN policy",
+  "Edit download policy",
   "Edit USIM services",
   "Edit ISIM services",
 ];
@@ -202,6 +204,7 @@ describe("ProfileTypes", () => {
           spn: "Ella",
           smsc_address: "15550100",
           pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
+          refuse_field_test_euiccs: false,
         },
       },
     ]);
@@ -219,6 +222,7 @@ describe("ProfileTypes", () => {
       "Preferred Roaming Networks (OPLMNwAcT)",
       "Forbidden Networks (FPLMN)",
       "PIN Policy",
+      "Download Policy",
       "USIM Services",
       "ISIM Services",
     ]) {
@@ -437,6 +441,22 @@ describe("ProfileTypes", () => {
       method: "PUT",
       path: "/api/v1/profile-types/default",
       body: { ...defaultBody, suci_protection_scheme: "null" },
+    });
+
+    expect(row("Field-Test eUICCs")).toHaveTextContent("Allowed");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit download policy" }),
+    );
+    dialog = screen.getByRole("dialog", { name: "Edit Download Policy" });
+    fireEvent.click(within(dialog).getByLabelText("Refuse Field-Test eUICCs"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(calls[7]).toEqual({
+      method: "PUT",
+      path: "/api/v1/profile-types/default",
+      body: { ...defaultBody, refuse_field_test_euiccs: true },
     });
   });
 

@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	ErrNoMatchingWrap = errors.New("no root key wrap matches the cluster key")
+	ErrNoMatchingWrap = errors.New("no root key wrap matches the encryption key")
 	ErrInvalidRootKey = errors.New("invalid root key")
 )
 
@@ -56,6 +56,24 @@ func Unlock(ck ClusterKey, wraps []RootWrap, sealedKeyring, keyringID []byte) (*
 	return openKeyring(root, sealedKeyring, keyringID)
 }
 
+func Rewrap(to ClusterKey, wraps []RootWrap, sealedKeyring, keyringID []byte, from ClusterKey) (RootWrap, error) {
+	root, err := unwrapRoot(from, wraps)
+	if err != nil {
+		return RootWrap{}, err
+	}
+
+	defer clear(root)
+
+	k, err := openKeyring(root, sealedKeyring, keyringID)
+	if err != nil {
+		return RootWrap{}, err
+	}
+
+	k.Zeroize()
+
+	return wrapRoot(to, root)
+}
+
 func sealUnder(ck ClusterKey, k *Keyring) (Sealed, error) {
 	root := randomBytes(KeySize)
 	defer clear(root)
@@ -76,7 +94,7 @@ func sealUnder(ck ClusterKey, k *Keyring) (Sealed, error) {
 func wrapRoot(ck ClusterKey, root []byte) (RootWrap, error) {
 	wrapped, err := ck.Wrap(root)
 	if err != nil {
-		return RootWrap{}, fmt.Errorf("wrap the root key with the %s cluster key: %w", ck.Type(), err)
+		return RootWrap{}, fmt.Errorf("wrap the root key with the %s encryption key: %w", ck.Type(), err)
 	}
 
 	return RootWrap{Fingerprint: ck.Fingerprint(), Type: ck.Type(), Mechanism: ck.Mechanism(), Wrapped: wrapped}, nil
@@ -90,7 +108,7 @@ func unwrapRoot(ck ClusterKey, wraps []RootWrap) ([]byte, error) {
 
 		root, err := ck.Unwrap(w.Wrapped)
 		if err != nil {
-			return nil, fmt.Errorf("unwrap the root key with the %s cluster key %s: %w", ck.Type(), ck.Fingerprint(), err)
+			return nil, fmt.Errorf("unwrap the root key with the %s encryption key %s: %w", ck.Type(), ck.Fingerprint(), err)
 		}
 
 		if len(root) != KeySize {

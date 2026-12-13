@@ -49,7 +49,7 @@ func x963KDF(z, sharedInfo []byte, length int) []byte {
 }
 
 // SGP.22 v2.5 Annex G
-func DeriveSessionKeys(shared []byte, keyType, keyLength byte, hostID, eid []byte) (*SessionKeys, error) {
+func SharedInfo(keyType, keyLength byte, hostID, eid []byte) ([]byte, error) {
 	if keyType != KeyTypeAES || keyLength != KeyLength {
 		return nil, fmt.Errorf("%w: key type %02X length %d", ErrInvalidKey, keyType, keyLength)
 	}
@@ -62,9 +62,22 @@ func DeriveSessionKeys(shared []byte, keyType, keyLength byte, hostID, eid []byt
 	info = append(info, keyType, keyLength, byte(len(hostID)))
 	info = append(info, hostID...)
 	info = append(info, byte(len(eid)))
-	info = append(info, eid...)
 
-	data := x963KDF(shared, info, keyDataLength)
+	return append(info, eid...), nil
+}
+
+// SGP.22 v2.5 Annex G
+func DeriveSessionKeys(shared []byte, keyType, keyLength byte, hostID, eid []byte) (*SessionKeys, error) {
+	info, err := SharedInfo(keyType, keyLength, hostID, eid)
+	if err != nil {
+		return nil, err
+	}
+
+	return deriveKeys(shared, info), nil
+}
+
+func deriveKeys(shared, sharedInfo []byte) *SessionKeys {
+	data := x963KDF(shared, sharedInfo, keyDataLength)
 
 	k := &SessionKeys{}
 	copy(k.InitialMCV[:], data[:KeyLength])
@@ -72,7 +85,7 @@ func DeriveSessionKeys(shared []byte, keyType, keyLength byte, hostID, eid []byt
 	copy(k.MAC[:], data[2*KeyLength:])
 	clear(data)
 
-	return k, nil
+	return k
 }
 
 func (k *SessionKeys) Zeroize() {

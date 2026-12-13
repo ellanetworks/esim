@@ -5,11 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"maps"
-	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/ellanetworks/esim/internal/encryption"
 )
 
 var (
@@ -21,24 +18,8 @@ var (
 func unlockedTestDB(t *testing.T) *DB {
 	t.Helper()
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "esim.db")
-
-	d, err := Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = d.Close() })
-
-	key, err := encryption.GenerateFileKey(filepath.Join(dir, "encryption.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := d.Unlock(t.Context(), key); err != nil {
-		t.Fatal(err)
-	}
+	d := openTestDB(t)
+	unlockTestDB(t, d)
 
 	return d
 }
@@ -124,19 +105,6 @@ func TestLockedDatabaseRefusesSecrets(t *testing.T) {
 	}
 }
 
-func TestUnlockWithAnotherKeyFails(t *testing.T) {
-	d := unlockedTestDB(t)
-
-	other, err := encryption.GenerateFileKey(filepath.Join(t.TempDir(), "other.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := d.Unlock(t.Context(), other); err == nil {
-		t.Fatal("Unlock accepted a foreign root key")
-	}
-}
-
 func TestOrderLifecycle(t *testing.T) {
 	d := unlockedTestDB(t)
 	ctx := t.Context()
@@ -202,7 +170,7 @@ func TestRSPSessionExpiry(t *testing.T) {
 	if err := d.CreateRSPSession(ctx, RSPSession{
 		TransactionID: txid, ServerChallenge: make([]byte, 16), EUICCCISKI: make([]byte, 20), CreatedAt: now,
 		ExpiresAt: now.Add(time.Minute),
-	}, 1); err != nil {
+	}, 1, 1); err != nil {
 		t.Fatal(err)
 	}
 

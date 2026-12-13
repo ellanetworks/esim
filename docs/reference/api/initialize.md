@@ -4,6 +4,8 @@ description: RESTful API reference for initializing Ella eSIM.
 
 # Initialize
 
+This section describes the RESTful API for initializing Ella eSIM. Initialization consists of creating the first admin user. This user can then create other users and manage the system.
+
 ## Initialize Ella eSIM
 
 This path creates the first user, an Admin, and logs it in.

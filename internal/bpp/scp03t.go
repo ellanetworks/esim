@@ -31,11 +31,46 @@ const (
 
 var ErrSecurity = errors.New("bpp: SCP03t security error")
 
+type Cipher interface {
+	Encrypt(counterBlock, plaintext []byte) ([]byte, error)
+	MAC(chainingValue, data []byte) ([]byte, error)
+}
+
+type softCipher struct {
+	enc cipher.Block
+	mac cipher.Block
+	mcv [aes.BlockSize]byte
+}
+
+func (s *softCipher) Encrypt(counterBlock, plaintext []byte) ([]byte, error) {
+	icv := make([]byte, aes.BlockSize)
+	s.enc.Encrypt(icv, counterBlock)
+
+	out := make([]byte, len(plaintext))
+	cipher.NewCBCEncrypter(s.enc, icv).CryptBlocks(out, plaintext)
+
+	return out, nil
+}
+
+func (s *softCipher) MAC(chainingValue, data []byte) ([]byte, error) {
+	if chainingValue == nil {
+		chainingValue = s.mcv[:]
+	}
+
+	input := make([]byte, 0, len(chainingValue)+len(data))
+	input = append(input, chainingValue...)
+	input = append(input, data...)
+
+	full := cmac(s.mac, input)
+
+	return full[:], nil
+}
+
 // SGP.02 v4.2 section 4.1.3.3
 type Channel struct {
+	cipher  Cipher
 	enc     cipher.Block
-	mac     cipher.Block
-	mcv     [aes.BlockSize]byte
+	mcv     []byte
 	counter uint64
 }
 
@@ -55,24 +90,34 @@ func NewChannel(enc, mac, initialMCV []byte) (*Channel, error) {
 		return nil, fmt.Errorf("%w: initial MAC chaining value length %d", ErrInvalidKey, len(initialMCV))
 	}
 
-	c := &Channel{enc: e, mac: m}
-	copy(c.mcv[:], initialMCV)
+	sc := &softCipher{enc: e, mac: m}
+	copy(sc.mcv[:], initialMCV)
 
-	return c, nil
+	return &Channel{cipher: sc, enc: e}, nil
+}
+
+func NewCipherChannel(c Cipher) *Channel {
+	return &Channel{cipher: c}
 }
 
 func NewSessionChannel(k *SessionKeys) (*Channel, error) {
 	return NewChannel(k.ENC[:], k.MAC[:], k.InitialMCV[:])
 }
 
-func (c *Channel) icv() []byte {
+func (c *Channel) counterBlock() []byte {
 	c.counter++
 
-	var block [aes.BlockSize]byte
+	block := make([]byte, aes.BlockSize)
 	binary.BigEndian.PutUint64(block[counterHighWordOffset:], c.counter)
-	c.enc.Encrypt(block[:], block[:])
 
-	return block[:]
+	return block
+}
+
+func (c *Channel) icv() []byte {
+	block := c.counterBlock()
+	c.enc.Encrypt(block, block)
+
+	return block
 }
 
 func appendLength(dst []byte, n int) []byte {
@@ -86,22 +131,38 @@ func appendLength(dst []byte, n int) []byte {
 	}
 }
 
-func (c *Channel) seal(tag byte, body []byte) []byte {
+func (c *Channel) mac(header, body []byte) ([]byte, error) {
+	data := make([]byte, 0, len(header)+len(body))
+	data = append(data, header...)
+	data = append(data, body...)
+
+	full, err := c.cipher.MAC(c.mcv, data)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(full) != aes.BlockSize {
+		return nil, fmt.Errorf("%w: a %d-byte C-MAC", ErrSecurity, len(full))
+	}
+
+	c.mcv = full
+
+	return full, nil
+}
+
+func (c *Channel) seal(tag byte, body []byte) ([]byte, error) {
 	header := appendLength([]byte{tag}, len(body)+macLength)
 
-	input := make([]byte, 0, aes.BlockSize+len(header)+len(body))
-	input = append(input, c.mcv[:]...)
-	input = append(input, header...)
-	input = append(input, body...)
-
-	full := cmac(c.mac, input)
-	c.mcv = full
+	full, err := c.mac(header, body)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]byte, 0, len(header)+len(body)+macLength)
 	out = append(out, header...)
 	out = append(out, body...)
 
-	return append(out, full[:macLength]...)
+	return append(out, full[:macLength]...), nil
 }
 
 // SGP.02 v4.2 section 4.1.3.3
@@ -118,9 +179,16 @@ func (c *Channel) EncryptSegment(tag byte, plaintext []byte) ([]byte, error) {
 		padded = append(padded, 0)
 	}
 
-	cipher.NewCBCEncrypter(c.enc, c.icv()).CryptBlocks(padded, padded)
+	encrypted, err := c.cipher.Encrypt(c.counterBlock(), padded)
+	if err != nil {
+		return nil, err
+	}
 
-	return c.seal(tag, padded), nil
+	if len(encrypted) != len(padded) {
+		return nil, fmt.Errorf("%w: %d bytes of ciphertext for %d bytes", ErrSecurity, len(encrypted), len(padded))
+	}
+
+	return c.seal(tag, encrypted)
 }
 
 // SGP.02 v4.2 section 4.1.3.3
@@ -131,7 +199,7 @@ func (c *Channel) MACSegment(tag byte, data []byte) ([]byte, error) {
 
 	c.counter++
 
-	return c.seal(tag, data), nil
+	return c.seal(tag, data)
 }
 
 // SGP.22 v2.5 section 2.5.3
@@ -202,17 +270,14 @@ func (c *Channel) verify(segment []byte, wantTag byte) ([]byte, error) {
 
 	data, mac := body[:len(body)-macLength], body[len(body)-macLength:]
 
-	input := make([]byte, 0, aes.BlockSize+len(header)+len(data))
-	input = append(input, c.mcv[:]...)
-	input = append(input, header...)
-	input = append(input, data...)
+	full, err := c.mac(header, data)
+	if err != nil {
+		return nil, err
+	}
 
-	full := cmac(c.mac, input)
 	if subtle.ConstantTimeCompare(full[:macLength], mac) != 1 {
 		return nil, fmt.Errorf("%w: C-MAC mismatch", ErrSecurity)
 	}
-
-	c.mcv = full
 
 	return data, nil
 }
@@ -226,6 +291,10 @@ func (c *Channel) DecryptSegment(segment []byte, tag byte) ([]byte, error) {
 
 	if len(data) == 0 || len(data)%aes.BlockSize != 0 {
 		return nil, fmt.Errorf("%w: ciphertext length %d", ErrSecurity, len(data))
+	}
+
+	if c.enc == nil {
+		return nil, fmt.Errorf("%w: the channel cannot decrypt", ErrSecurity)
 	}
 
 	plain := make([]byte, len(data))

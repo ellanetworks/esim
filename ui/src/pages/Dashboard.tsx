@@ -401,6 +401,9 @@ const ENCRYPTION_KEYS: Record<string, { label: string; hint: string }> = {
   },
 };
 
+const LOCKED_HINT =
+  "The SM-DP+ cannot use its encryption key: logins fail, and profiles cannot be created or downloaded. It unlocks once the key is back.";
+
 function Section({
   title,
   first,
@@ -464,6 +467,7 @@ export default function Dashboard() {
   const database = sumOf(samples, "ellaesim_database_storage_bytes");
   const startedAt = sumOf(samples, "process_start_time_seconds");
   const encryptionKey = ENCRYPTION_KEYS[status.data?.encryption_key ?? ""];
+  const locked = status.data?.encryption_locked === true;
 
   const byState = PROFILE_STATES.map((state) => ({
     state,
@@ -550,12 +554,20 @@ export default function Dashboard() {
               <SystemItem
                 label="Encryption Key"
                 hint={
-                  encryptionKey?.hint ??
-                  "Where the encryption key of this SM-DP+ is."
+                  locked
+                    ? LOCKED_HINT
+                    : (encryptionKey?.hint ??
+                      "Where the encryption key of this SM-DP+ is.")
                 }
                 loading={status.isPending}
               >
-                {encryptionKey?.label ?? "N/A"}
+                {locked ? (
+                  <Box component="span" sx={{ color: "error.main" }}>
+                    Locked
+                  </Box>
+                ) : (
+                  (encryptionKey?.label ?? "N/A")
+                )}
               </SystemItem>
               <SystemItem
                 label="Uptime"

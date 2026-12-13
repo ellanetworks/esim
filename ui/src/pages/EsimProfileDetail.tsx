@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { ProfileStateChip } from "@/components/chips";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { endOfDay, localDate } from "@/components/UserCards";
 import EditDialog from "@/components/EditDialog";
 import IconAction from "@/components/IconAction";
 import { InfoCard, InfoRow } from "@/components/InfoCard";
@@ -224,6 +225,13 @@ function OrderCard({
       <InfoRow label="Created">
         {order ? formatTimestamp(order.created_at) : "—"}
       </InfoRow>
+      <InfoRow label="Expires">
+        {order
+          ? order.expires_at
+            ? formatTimestamp(order.expires_at)
+            : "Never"
+          : "—"}
+      </InfoRow>
       <Box sx={{ display: "flex", justifyContent: "center", my: 2 }}>
         {activation ? (
           <QRCode
@@ -333,6 +341,8 @@ function OrderDialog({
   const { showSnackbar } = useSnackbar();
   const [eid, setEid] = useState("");
   const [code, setCode] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const [min] = useState(() => localDate(new Date()));
   const error = eidError(eid);
 
   const create = useMutation({
@@ -340,6 +350,7 @@ function OrderDialog({
       createOrder(iccid, {
         ...(eid ? { eid } : {}),
         ...(code ? { confirmation_code: code } : {}),
+        ...(expiry ? { expires_at: endOfDay(expiry).toISOString() } : {}),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["profiles"] });
@@ -351,7 +362,7 @@ function OrderDialog({
   return (
     <EditDialog
       title="Create Download Order"
-      valid={error === undefined}
+      valid={error === undefined && (expiry === "" || expiry >= min)}
       pending={create.isPending}
       error={create.error}
       onSubmit={() => create.mutate()}
@@ -373,6 +384,13 @@ function OrderDialog({
         value={code}
         onChange={(e) => setCode(e.target.value)}
         autoComplete="off"
+      />
+      <TextField
+        label="Expiry date"
+        type="date"
+        value={expiry}
+        onChange={(e) => setExpiry(e.target.value)}
+        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min } }}
       />
     </EditDialog>
   );

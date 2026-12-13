@@ -4,12 +4,14 @@ description: Install Ella eSIM with snap, Docker, Kubernetes, or a binary.
 
 # Install
 
+Choose one of the installation methods below.
+
 === "Snap"
 
     Install the snap:
 
     ```sh
-    sudo snap install ella-esim --channel=0.0/edge
+    sudo snap install ella-esim
     ```
 
     Start the service:

@@ -33,7 +33,7 @@ const (
 var (
 	ErrInvalidKeyFile = errors.New("invalid encryption key file")
 	ErrKeyFileExists  = errors.New("the encryption key file already exists")
-	ErrZeroized       = errors.New("the cluster key has been zeroized")
+	ErrZeroized       = errors.New("the encryption key has been zeroized")
 )
 
 type FileKey struct {
@@ -94,7 +94,7 @@ func LoadFileKey(path string) (*FileKey, error) {
 }
 
 func ReadFileKey(path string) ([]byte, *FileKey, error) {
-	f, err := os.Open(filepath.Clean(path))
+	f, err := os.Open(path) // #nosec G304
 	if err != nil {
 		return nil, nil, fmt.Errorf("open the encryption key file: %w", err)
 	}
@@ -186,7 +186,7 @@ func createExclusive(path string, contents []byte) error {
 		return fmt.Errorf("install the encryption key file: %w", err)
 	}
 
-	d, err := os.Open(filepath.Clean(dir))
+	d, err := os.Open(dir) // #nosec G304
 	if err != nil {
 		return fmt.Errorf("sync the encryption key directory: %w", err)
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
 	"encoding/asn1"
 	"encoding/pem"
 	"errors"
@@ -31,8 +33,18 @@ func labCerts(args []string, stdout, stderr io.Writer) error {
 	days := fs.Int("days", defaultLabCertDays, "validity in days")
 	org := fs.String("organization", "Ella Networks", "organization name in the certificate subjects")
 	oid := fs.String("oid", labpki.DefaultSMDPOID.String(), "SM-DP+ object identifier")
-	crlURL := fs.String("crl-url", "", "URL of the CI certificate revocation list, set as cRLDistributionPoints")
+
+	var crlURLs []string
+
+	fs.Func("crl-url", "URL of the CI certificate revocation list, set as cRLDistributionPoints and in ci.crl; repeatable. "+
+		"Default: the HTTP cRLDistributionPoints of the CI certificate", func(v string) error {
+		crlURLs = append(crlURLs, v)
+
+		return nil
+	})
 	force := fs.Bool("force", false, "overwrite existing files")
+	dppbPublic := fs.String("dppb-public-key", "", "path to the public key (PEM or DER) of an SK.DPpb.ECDSA held elsewhere, "+
+		"such as on an HSM: no dppb.key is written")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -74,11 +86,19 @@ func labCerts(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	var dppb *ecdsa.PublicKey
+
+	if *dppbPublic != "" {
+		if dppb, err = readPublicKey(*dppbPublic); err != nil {
+			return fmt.Errorf("-dppb-public-key: %w", err)
+		}
+	}
+
 	now := time.Now()
 
 	set, err := labpki.Mint(labpki.Request{
-		FQDN: *fqdn, Organization: *org, SMDPOID: smdpOID, CRLURL: *crlURL, NotBefore: now.Add(-time.Hour),
-		NotAfter: now.AddDate(0, 0, *days), CI: ci, CIKey: key,
+		FQDN: *fqdn, Organization: *org, SMDPOID: smdpOID, CRLURLs: crlURLs, NotBefore: now.Add(-time.Hour),
+		NotAfter: now.AddDate(0, 0, *days), CI: ci, CIKey: key, DPPbPublic: dppb,
 	})
 	if err != nil {
 		return err
@@ -93,10 +113,36 @@ func labCerts(args []string, stdout, stderr io.Writer) error {
 	}
 
 	for _, name := range []string{"dpauth", "dppb", "dptls"} {
+		if name == "dppb" && dppb != nil {
+			_, _ = fmt.Fprintf(stdout, "wrote %s\n", filepath.Join(*out, name+".pem"))
+
+			continue
+		}
+
 		_, _ = fmt.Fprintf(stdout, "wrote %s and %s\n", filepath.Join(*out, name+".pem"), filepath.Join(*out, name+".key"))
 	}
 
+	_, _ = fmt.Fprintf(stdout, "wrote %s\n", filepath.Join(*out, "ci.crl"))
+
 	return nil
+}
+
+func readPublicKey(path string) (*ecdsa.PublicKey, error) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+
+	if block, _ := pem.Decode(data); block != nil {
+		data = block.Bytes
+	}
+
+	pub, err := x509.ParsePKIXPublicKey(data)
+	if err != nil {
+		return nil, err
+	}
+
+	return signer.P256PublicKey(pub)
 }
 
 func parseOID(s string) (asn1.ObjectIdentifier, error) {

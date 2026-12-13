@@ -24,7 +24,9 @@ type Config struct {
 	Auth           AuthStore
 	ProfileTypes   ProfileTypeStore
 	Profiles       ProfileStore
+	AuditLogs      AuditLogStore
 	SMDPAddress    string
+	Encryption     Encryption
 	EncryptionKey  string
 	JWTSecret      func() []byte
 	SecureCookie   bool
@@ -121,6 +123,14 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/users/me/api-tokens", PermSelf, ListAPITokens(a, myself(cfg))},
 		{"POST /api/v1/users/me/api-tokens", PermSelf, a.needsLogin(CreateAPIToken(a, myself(cfg)))},
 		{"DELETE /api/v1/users/me/api-tokens/{id}", PermSelf, DeleteAPIToken(a, myself(cfg))},
+
+		{"POST /api/v1/encryption/rotate", PermManageEncryption, a.needsLogin(RotateEncryptionKeys(a))},
+		{"POST /api/v1/backup", PermBackup, Backup(a)},
+		{"POST /api/v1/restore", PermRestore, a.needsLogin(Restore(a))},
+
+		{"GET /api/v1/logs/audit", PermListAuditLogs, ListAuditLogs(a)},
+		{"GET /api/v1/logs/audit/retention", PermGetAuditRetention, GetAuditLogRetentionPolicy(a)},
+		{"PUT /api/v1/logs/audit/retention", PermSetAuditRetention, UpdateAuditLogRetentionPolicy(a)},
 
 		{"GET /api/v1/users", PermManageUsers, a.needsLogin(ListUsers(a))},
 		{"POST /api/v1/users", PermManageUsers, a.needsLogin(CreateUser(a))},

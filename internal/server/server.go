@@ -9,12 +9,18 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
+	"github.com/ellanetworks/esim/internal/audit"
+	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
+	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/es9plus"
+	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/ellanetworks/esim/version"
 	"github.com/prometheus/client_golang/prometheus"
@@ -26,28 +32,33 @@ import (
 const (
 	shutdownTimeout   = 5 * time.Second
 	readHeaderTimeout = 10 * time.Second
+	readTimeout       = time.Minute
+	writeTimeout      = 5 * time.Minute
+	idleTimeout       = 120 * time.Second
 	CheckDatabase     = "database"
+	CheckEncryption   = "encryption"
 )
 
 type Config struct {
 	Listener       net.Listener
 	TLS            *tls.Config
 	DBPath         string
-	RootKey        encryption.ClusterKey
 	SMDPAddress    string
-	EncryptionKey  string
+	Encryption     config.Encryption
 	ES9Plus        *ES9Plus
 	Frontend       fs.FS
 	BcryptCost     int
 	OTLPEndpoint   string
 	TracerProvider trace.TracerProvider
 	Logger         *slog.Logger
+	KeyLoads       []string
 }
 
 type ES9Plus struct {
 	Listener    net.Listener
 	TLS         *tls.Config
 	Credentials *es9plus.Credentials
+	CRLs        *pki.CRLChecker
 }
 
 const (
@@ -79,17 +90,20 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}
 
-	if cfg.RootKey != nil {
-		if err := database.Unlock(ctx, cfg.RootKey); err != nil {
-			closeListeners()
-			return fmt.Errorf("unlock the encryption keyring: %w", err)
-		}
+	auditor := audit.New(cfg.Logger, database)
+
+	for _, load := range cfg.KeyLoads {
+		auditor.Log(ctx, "load_key", "system", "", load)
 	}
 
-	secret, err := database.JWTSecret(ctx)
-	if err != nil {
+	keys := keymanager.New(database, keyManagerConfig(cfg.Encryption, cfg.DBPath, cfg.Logger))
+	keys.Start(ctx)
+
+	var secrets secretsHolder
+
+	if err := secrets.load(ctx, database); err != nil && !errors.Is(err, encryption.ErrLocked) {
 		closeListeners()
-		return fmt.Errorf("read the JWT secret: %w", err)
+		return fmt.Errorf("read the secrets: %w", err)
 	}
 
 	tp, shutdownTracing, err := newTracerProvider(ctx, cfg)
@@ -109,21 +123,49 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 	requests := api.NewRequestMetrics()
 	es9Metrics := es9plus.NewMetrics()
-	ready := readiness(database)
+	ready := readiness(database, keys)
 	readyMetrics := newReadinessMetrics()
+
+	keysCtx, stopKeys := context.WithCancel(ctx)
+	defer stopKeys()
+
+	var background sync.WaitGroup
+
+	background.Go(func() { keys.Run(keysCtx) })
+	background.Go(func() { runDataRetention(keysCtx, database, cfg.Logger) })
+
+	defer func() {
+		stopKeys()
+		background.Wait()
+	}()
+
+	refresh := func(ctx context.Context) {
+		if err := secrets.load(ctx, database); err != nil {
+			cfg.Logger.WarnContext(ctx, "failed to read the secrets", slog.Any("error", err))
+		}
+	}
+
+	keys.OnChange(func(bool) { refresh(keysCtx) })
+
+	encryptionSvc := &encryptionService{
+		db: database, keys: keys, scratch: filepath.Join(filepath.Dir(cfg.DBPath), "scratch"), now: time.Now,
+		logger: cfg.Logger, changed: refresh,
+	}
 
 	srv := &http.Server{
 		Handler: api.NewHandler(api.Config{
 			Frontend:       cfg.Frontend,
 			Ready:          ready,
-			Metrics:        newRegistry(database, requests, es9Metrics, readyMetrics, cfg.ES9Plus),
+			Metrics:        newRegistry(database, requests, es9Metrics, readyMetrics, cfg.ES9Plus, keys.Collectors()),
 			Requests:       requests,
 			Auth:           database,
 			ProfileTypes:   database,
 			Profiles:       database,
+			AuditLogs:      database,
 			SMDPAddress:    cfg.SMDPAddress,
-			EncryptionKey:  cfg.EncryptionKey,
-			JWTSecret:      func() []byte { return secret },
+			Encryption:     encryptionSvc,
+			EncryptionKey:  cfg.Encryption.Key.Type,
+			JWTSecret:      secrets.jwt,
 			SecureCookie:   cfg.TLS != nil,
 			BcryptCost:     cfg.BcryptCost,
 			TracerProvider: tp,
@@ -131,6 +173,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			Logger:         cfg.Logger,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 		TLSConfig:         cfg.TLS,
 	}
 
@@ -243,6 +288,7 @@ func newTracerProvider(ctx context.Context, cfg Config) (trace.TracerProvider, f
 
 func newRegistry(
 	database *db.DB, requests *api.RequestMetrics, es9 *es9plus.Metrics, ready *readinessMetrics, e *ES9Plus,
+	keys []prometheus.Collector,
 ) *prometheus.Registry {
 	v := version.Get()
 
@@ -261,10 +307,15 @@ func newRegistry(
 	registry.MustRegister(requests.Collectors()...)
 	registry.MustRegister(es9.Collectors()...)
 	registry.MustRegister(ready.collectors()...)
+	registry.MustRegister(keys...)
 	registry.MustRegister(profilesCollector{database: database})
 
 	if e != nil {
 		registry.MustRegister(certificatesCollector{expiries: certificateExpiries(e)})
+
+		if e.CRLs != nil {
+			registry.MustRegister(e.CRLs.Collectors()...)
+		}
 	}
 
 	return registry

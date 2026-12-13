@@ -19,7 +19,9 @@ for (const [name, role] of Object.entries(ROLES)) {
   test.describe(name, () => {
     test.use({ storageState: role.session });
 
-    test("lands on the Dashboard, and cannot open Users", async ({ page }) => {
+    test("lands on the Dashboard, and cannot open Users or Audit Logs", async ({
+      page,
+    }) => {
       await page.goto("/");
 
       await expect(page).toHaveURL(/\/dashboard$/);
@@ -36,6 +38,9 @@ for (const [name, role] of Object.entries(ROLES)) {
       ]);
 
       await page.goto("/users");
+      await expect(page).toHaveURL(/\/dashboard$/);
+
+      await page.goto("/audit-logs");
       await expect(page).toHaveURL(/\/dashboard$/);
 
       await page.goto("/profile");
