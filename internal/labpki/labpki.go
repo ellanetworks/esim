@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/pki"
+	"github.com/ellanetworks/esim/internal/signer"
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
@@ -41,11 +42,12 @@ type Request struct {
 	FQDN         string
 	Organization string
 	SMDPOID      asn1.ObjectIdentifier
-	CRLURL       string
+	CRLURLs      []string
 	NotBefore    time.Time
 	NotAfter     time.Time
 	CI           *x509.Certificate
 	CIKey        crypto.Signer
+	DPPbPublic   *ecdsa.PublicKey
 }
 
 type Issued struct {
@@ -57,6 +59,7 @@ type Set struct {
 	DPAuth Issued
 	DPPb   Issued
 	DPTLS  Issued
+	CRL    []byte
 }
 
 // SGP.22 v2.5 section 4.5.2.2
@@ -69,9 +72,17 @@ func Mint(r Request) (*Set, error) {
 		return nil, errors.New("labpki: validity ends before it starts")
 	}
 
-	if r.CRLURL != "" {
-		if u, err := url.Parse(r.CRLURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("labpki: the CRL URL %q is not an absolute http or https URL", r.CRLURL)
+	if len(r.CRLURLs) == 0 {
+		r.CRLURLs = pki.CRLURLs(r.CI)
+	}
+
+	if len(r.CRLURLs) == 0 {
+		return nil, errors.New("labpki: the CI certificate has no HTTP cRLDistributionPoints: set a CRL URL")
+	}
+
+	for _, crlURL := range r.CRLURLs {
+		if u, err := url.Parse(crlURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("labpki: the CRL URL %q is not an absolute http or https URL", crlURL)
 		}
 	}
 
@@ -80,27 +91,45 @@ func Mint(r Request) (*Set, error) {
 		err error
 	)
 
-	set.DPAuth, err = r.issue(pki.OIDRoleDPAuthV2, "Ella eSIM SM-DP+", false)
+	set.DPAuth, err = r.issue(pki.OIDRoleDPAuthV2, "Ella eSIM SM-DP+", false, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	set.DPPb, err = r.issue(pki.OIDRoleDPPbV2, "Ella eSIM SM-DP+", false)
+	set.DPPb, err = r.issue(pki.OIDRoleDPPbV2, "Ella eSIM SM-DP+", false, r.DPPbPublic)
 	if err != nil {
 		return nil, err
 	}
 
-	set.DPTLS, err = r.issue(pki.OIDRoleDPTLSV2, r.FQDN, true)
+	set.DPTLS, err = r.issue(pki.OIDRoleDPTLSV2, r.FQDN, true, nil)
 	if err != nil {
 		return nil, err
+	}
+
+	set.CRL, err = pki.CreateCRL(pki.CRLTemplate{
+		URLs: r.CRLURLs, Number: big.NewInt(time.Now().Unix()), ThisUpdate: r.NotBefore, NextUpdate: r.NotAfter,
+	}, r.CI, r.CIKey)
+	if err != nil {
+		return nil, fmt.Errorf("labpki: issue the CRL: %w", err)
 	}
 
 	return &set, nil
 }
 
-func (r Request) issue(policy asn1.ObjectIdentifier, commonName string, tls bool) (Issued, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
+func (r Request) issue(policy asn1.ObjectIdentifier, commonName string, tls bool, public *ecdsa.PublicKey) (Issued, error) {
+	var key *ecdsa.PrivateKey
+
+	if public == nil {
+		var err error
+
+		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+			return Issued{}, err
+		}
+
+		public = &key.PublicKey
+	}
+
+	if _, err := signer.P256PublicKey(public); err != nil {
 		return Issued{}, err
 	}
 
@@ -109,7 +138,7 @@ func (r Request) issue(policy asn1.ObjectIdentifier, commonName string, tls bool
 		return Issued{}, err
 	}
 
-	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	pub, err := x509.MarshalPKIXPublicKey(public)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -160,11 +189,9 @@ func (r Request) issue(policy asn1.ObjectIdentifier, commonName string, tls bool
 		ExtraExtensions: extra,
 	}
 
-	if r.CRLURL != "" {
-		tmpl.CRLDistributionPoints = []string{r.CRLURL}
-	}
+	tmpl.CRLDistributionPoints = r.CRLURLs
 
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, r.CI, &key.PublicKey, r.CIKey)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, r.CI, public, r.CIKey)
 	if err != nil {
 		return Issued{}, fmt.Errorf("labpki: issue %s: %w", commonName, err)
 	}
@@ -212,15 +239,21 @@ type file struct {
 }
 
 func (i Issued) files(dir, name string) ([]file, error) {
+	files := []file{
+		{filepath.Join(dir, name+".pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.Certificate.Raw}), 0o644},
+	}
+
+	if i.Key == nil {
+		return files, nil
+	}
+
 	keyDER, err := x509.MarshalECPrivateKey(i.Key)
 	if err != nil {
 		return nil, err
 	}
 
-	return []file{
-		{filepath.Join(dir, name+".pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.Certificate.Raw}), 0o644},
-		{filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600},
-	}, nil
+	return append(files,
+		file{filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600}), nil
 }
 
 func (f file) write(overwrite bool) (err error) {
@@ -267,6 +300,8 @@ func (s *Set) Write(dir string, overwrite bool) error {
 
 		files = append(files, f...)
 	}
+
+	files = append(files, file{filepath.Join(dir, "ci.crl"), pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: s.CRL}), 0o644})
 
 	if !overwrite {
 		for _, f := range files {

@@ -42,6 +42,7 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 		Auth:         store,
 		ProfileTypes: store,
 		Profiles:     store,
+		AuditLogs:    store,
 		SMDPAddress:  "smdp.example.com",
 		JWTSecret:    func() []byte { return testJWTSecret },
 		BcryptCost:   bcrypt.MinCost,

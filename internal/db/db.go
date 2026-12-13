@@ -97,6 +97,7 @@ var migrations = []string{
 		pin1_enabled INTEGER NOT NULL CHECK (pin1_enabled IN (0, 1)),
 		pin_attempts INTEGER NOT NULL CHECK (pin_attempts BETWEEN 1 AND 15),
 		puk_attempts INTEGER NOT NULL CHECK (puk_attempts BETWEEN 1 AND 15),
+		refuse_field_test_euiccs INTEGER NOT NULL DEFAULT 0 CHECK (refuse_field_test_euiccs IN (0, 1)),
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -156,7 +157,8 @@ var migrations = []string{
 		transaction_id BLOB UNIQUE,
 		bpp BLOB,
 		bpp_euicc_otpk BLOB,
-		created_at INTEGER NOT NULL
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER
 	);
 	CREATE INDEX download_orders_eid ON download_orders (eid);
 	CREATE TABLE rsp_sessions (
@@ -165,6 +167,8 @@ var migrations = []string{
 		server_challenge BLOB NOT NULL,
 		euicc_ci_ski BLOB NOT NULL,
 		v3 INTEGER NOT NULL CHECK (v3 IN (0, 1)),
+		source TEXT NOT NULL,
+		svn BLOB,
 		eid TEXT,
 		order_id INTEGER REFERENCES download_orders (id) ON DELETE CASCADE,
 		euicc_certificate BLOB,
@@ -174,6 +178,7 @@ var migrations = []string{
 		expires_at INTEGER NOT NULL
 	);
 	CREATE INDEX rsp_sessions_expires_at ON rsp_sessions (expires_at);
+	CREATE INDEX rsp_sessions_source ON rsp_sessions (source, step);
 	CREATE TABLE euiccs (
 		eid TEXT PRIMARY KEY,
 		euicc_certificate BLOB NOT NULL,
@@ -197,7 +202,23 @@ var migrations = []string{
 		order_id INTEGER PRIMARY KEY REFERENCES download_orders (id) ON DELETE CASCADE,
 		profile_metadata BLOB NOT NULL,
 		euicc_certificate BLOB NOT NULL
-	);`,
+	);
+	CREATE TABLE audit_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp INTEGER NOT NULL,
+		level TEXT NOT NULL,
+		actor TEXT NOT NULL DEFAULT '',
+		action TEXT NOT NULL,
+		ip TEXT NOT NULL DEFAULT '',
+		details TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX idx_audit_logs_timestamp ON audit_logs (timestamp DESC, id DESC);
+	CREATE TABLE retention_policies (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		category TEXT NOT NULL UNIQUE,
+		retention_days INTEGER NOT NULL CHECK (retention_days >= 1)
+	);
+	INSERT INTO retention_policies (category, retention_days) VALUES ('audit', 7);`,
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -214,7 +235,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return d, nil
 }
 
-const dsnParams = "_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_stmt_cache_size=64"
+const dsnParams = "_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_stmt_cache_size=64&_secure_delete=on"
 
 func dsn(path string) string {
 	return "file:" + (&url.URL{Path: path}).EscapedPath()

@@ -30,6 +30,8 @@ smdp:
   address: $fqdn:$es9_port
   ci_certificates:
     - $ci/CERT_CI_SIG_NIST.pem
+  crl_files:
+    - $build/certs/ci.crl
 signing:
   dpauth:
     file:

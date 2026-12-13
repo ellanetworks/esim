@@ -50,6 +50,7 @@ type Profile struct {
 	SPN              string
 	ProfileName      string
 	UPPSize          int
+	RefuseFieldTest  bool
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
@@ -139,8 +140,8 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 }
 
 const profileColumns = `p.id, t.name, p.iccid, p.imsi, p.mnc_length, p.msisdn, p.ims_domain, p.suci_key_id, p.suci_public_key,
-	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, p.state, p.download_attempts,
-	p.created_at, p.updated_at`
+	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, t.refuse_field_test_euiccs, p.state,
+	p.download_attempts, p.created_at, p.updated_at`
 
 const profileFrom = ` FROM profiles p JOIN profile_types t ON t.id = p.profile_type_id`
 
@@ -156,7 +157,8 @@ func scanProfile(s scanner) (Profile, error) {
 	)
 
 	if err := s.Scan(&p.ID, &p.ProfileType, &p.ICCID, &p.IMSI, &p.MNCLength, &msisdn, &domain, &keyID, &publicKey, &ri, &sqn,
-		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &state, &p.DownloadAttempts, &createdAt, &updatedAt); err != nil {
+		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &p.RefuseFieldTest, &state, &p.DownloadAttempts, &createdAt,
+		&updatedAt); err != nil {
 		return Profile{}, err
 	}
 
@@ -363,6 +365,7 @@ type Order struct {
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
+	ExpiresAt        time.Time
 	SecretsErr       error
 }
 
@@ -371,6 +374,7 @@ type NewOrder struct {
 	MatchingID string
 	EID        string
 	CCHash     []byte
+	ExpiresAt  time.Time
 }
 
 const tableOrders = "download_orders"
@@ -416,9 +420,14 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 			return ErrProfileState
 		}
 
+		var expiresAt sql.NullInt64
+		if !o.ExpiresAt.IsZero() {
+			expiresAt = sql.NullInt64{Int64: o.ExpiresAt.UnixNano(), Valid: true}
+		}
+
 		if _, err := tx.ExecContext(ctx, `INSERT INTO download_orders (profile_id, matching_id_hash, matching_id, eid, cc_hash,
-			created_at) VALUES (?, ?, ?, ?, ?, ?)`, id, MatchingIDHash(o.MatchingID), mid, nullableString(o.EID), cc,
-			now.UnixNano()); err != nil {
+			created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, MatchingIDHash(o.MatchingID), mid, nullableString(o.EID), cc,
+			now.UnixNano(), expiresAt); err != nil {
 			if isConstraint(err, sqlite3.ErrConstraintUnique) {
 				return ErrDuplicate
 			}
@@ -434,7 +443,7 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 }
 
 const orderColumns = `o.id, o.profile_id, p.iccid, o.matching_id, o.eid, o.cc_hash IS NOT NULL, o.cc_attempts, o.transaction_id,
-	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at`
+	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at, o.expires_at`
 
 const orderFrom = ` FROM download_orders o JOIN profiles p ON p.id = o.profile_id`
 
@@ -445,10 +454,11 @@ func (d *DB) scanOrder(s scanner) (Order, error) {
 		eid       sql.NullString
 		state     string
 		createdAt int64
+		expiresAt sql.NullInt64
 	)
 
 	if err := s.Scan(&o.ID, &o.ProfileID, &o.ICCID, &mid, &eid, &o.CCRequired, &o.CCAttempts, &o.TransactionID,
-		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt); err != nil {
+		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt, &expiresAt); err != nil {
 		return Order{}, err
 	}
 
@@ -459,6 +469,10 @@ func (d *DB) scanOrder(s scanner) (Order, error) {
 
 	o.MatchingID, o.EID, o.State = string(plain), eid.String, ProfileState(state)
 	o.CreatedAt = time.Unix(0, createdAt).UTC()
+
+	if expiresAt.Valid {
+		o.ExpiresAt = time.Unix(0, expiresAt.Int64).UTC()
+	}
 
 	return o, nil
 }
@@ -514,6 +528,18 @@ func (d *DB) OrdersForEID(ctx context.Context, eid string) (_ []Order, err error
 		}, eid, string(StateReleased), string(StateDownloaded))
 
 	return orders, err
+}
+
+// SGP.22 v2.5 section 3.1.6
+func (d *DB) EIDHasUnreleasedOrder(ctx context.Context, eid string) (_ bool, err error) {
+	defer d.observe(ctx, "EIDHasUnreleasedOrder", poolRead, &err)()
+
+	var found bool
+
+	err = d.reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+orderFrom+` WHERE o.eid = ? AND p.state IN (?, ?, ?))`, eid,
+		string(StateAllocated), string(StateLinked), string(StateConfirmed)).Scan(&found)
+
+	return found, err
 }
 
 // SGP.22 v2.5 section 3.1.6

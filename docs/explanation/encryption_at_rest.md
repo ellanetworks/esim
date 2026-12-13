@@ -22,7 +22,7 @@ One key protects everything. It lives in one of two places:
 
 ## Backups
 
-Secrets in a backup are encrypted, and the backup never holds the key. Without the key, a backup cannot be restored: keep a copy of it, apart from the backups.
+Secrets in a backup are encrypted, and the backup never holds the key. Without the key, a backup cannot be restored: keep a copy of it, apart from the backups. See [Back Up and Restore](../how_to/back_up_and_restore.md).
 
 ## Locked state
 

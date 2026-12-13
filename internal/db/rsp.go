@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	ErrSessionStep     = errors.New("the RSP session is not at this step")
-	ErrTooManySessions = errors.New("too many live RSP sessions")
+	ErrSessionStep      = errors.New("the RSP session is not at this step")
+	ErrTooManySessions  = errors.New("too many live RSP sessions")
+	ErrTooManyInitiated = errors.New("too many initiated RSP sessions from this source")
 )
 
 type SessionStep string
@@ -28,6 +29,8 @@ type RSPSession struct {
 	ServerChallenge  []byte
 	EUICCCISKI       []byte
 	V3               bool
+	Source           string
+	SVN              []byte
 	EID              string
 	OrderID          int64
 	EUICCCertificate []byte
@@ -37,13 +40,24 @@ type RSPSession struct {
 	ExpiresAt        time.Time
 }
 
-func (d *DB) CreateRSPSession(ctx context.Context, s RSPSession, maxLive int) (err error) {
+func (d *DB) CreateRSPSession(ctx context.Context, s RSPSession, maxLive, maxInitiatedPerSource int) (err error) {
 	defer d.observe(ctx, "CreateRSPSession", poolWrite, &err)()
 
 	return d.exec(ctx, "create RSP session", func(tx querier) error {
+		now := s.CreatedAt.UnixNano()
+
+		var initiated int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM rsp_sessions WHERE source = ? AND step = ? AND expires_at > ?`,
+			s.Source, string(StepInitiated), now).Scan(&initiated); err != nil {
+			return err
+		}
+
+		if initiated >= maxInitiatedPerSource {
+			return ErrTooManyInitiated
+		}
+
 		var live int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM rsp_sessions WHERE expires_at > ?`, s.CreatedAt.UnixNano()).
-			Scan(&live); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM rsp_sessions WHERE expires_at > ?`, now).Scan(&live); err != nil {
 			return err
 		}
 
@@ -52,8 +66,8 @@ func (d *DB) CreateRSPSession(ctx context.Context, s RSPSession, maxLive int) (e
 		}
 
 		_, err := tx.ExecContext(ctx, `INSERT INTO rsp_sessions (transaction_id, step, server_challenge, euicc_ci_ski, v3,
-			created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, s.TransactionID, string(StepInitiated), s.ServerChallenge,
-			s.EUICCCISKI, s.V3, s.CreatedAt.UnixNano(), s.ExpiresAt.UnixNano())
+			source, svn, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.TransactionID, string(StepInitiated),
+			s.ServerChallenge, s.EUICCCISKI, s.V3, s.Source, s.SVN, now, s.ExpiresAt.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintPrimaryKey) {
 			return ErrDuplicate
 		}
@@ -73,10 +87,11 @@ func (d *DB) GetRSPSession(ctx context.Context, txid []byte, now time.Time) (_ R
 		createdAt, expiresAt int64
 	)
 
-	err = d.reader().QueryRowContext(ctx, `SELECT transaction_id, step, server_challenge, euicc_ci_ski, v3, eid, order_id,
-		euicc_certificate, smdp_signature2, profile_metadata, created_at, expires_at FROM rsp_sessions
+	err = d.reader().QueryRowContext(ctx, `SELECT transaction_id, step, server_challenge, euicc_ci_ski, v3, source, svn, eid,
+		order_id, euicc_certificate, smdp_signature2, profile_metadata, created_at, expires_at FROM rsp_sessions
 		WHERE transaction_id = ? AND expires_at > ?`, txid, now.UnixNano()).Scan(&s.TransactionID, &step, &s.ServerChallenge,
-		&s.EUICCCISKI, &s.V3, &eid, &orderID, &s.EUICCCertificate, &s.SmdpSignature2, &s.ProfileMetadata, &createdAt, &expiresAt)
+		&s.EUICCCISKI, &s.V3, &s.Source, &s.SVN, &eid, &orderID, &s.EUICCCertificate, &s.SmdpSignature2, &s.ProfileMetadata,
+		&createdAt, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RSPSession{}, ErrNotFound
 	}
@@ -124,6 +139,7 @@ type Authentication struct {
 	SmdpSignature2  []byte
 	ProfileMetadata []byte
 	EUICC           EUICC
+	ExpiresAt       time.Time
 }
 
 // SGP.22 v2.5 section 5.6.3
@@ -165,8 +181,9 @@ func (d *DB) Authenticate(ctx context.Context, a Authentication, now time.Time) 
 
 	return d.exec(ctx, "authenticate RSP session", func(tx querier) error {
 		res, err := tx.ExecContext(ctx, `UPDATE rsp_sessions SET step = ?, eid = ?, order_id = ?, euicc_certificate = ?,
-			smdp_signature2 = ?, profile_metadata = ? WHERE transaction_id = ? AND step = ?`, string(StepAuthenticated), e.EID,
-			a.OrderID, e.EUICCCertificate, a.SmdpSignature2, a.ProfileMetadata, a.TransactionID, string(StepInitiated))
+			smdp_signature2 = ?, profile_metadata = ?, expires_at = ? WHERE transaction_id = ? AND step = ?`,
+			string(StepAuthenticated), e.EID, a.OrderID, e.EUICCCertificate, a.SmdpSignature2, a.ProfileMetadata,
+			a.ExpiresAt.UnixNano(), a.TransactionID, string(StepInitiated))
 		if err != nil {
 			return err
 		}

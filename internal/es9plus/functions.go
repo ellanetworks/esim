@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/ellanetworks/esim/internal/bpp"
 	"github.com/ellanetworks/esim/internal/db"
@@ -47,6 +48,10 @@ func (s *Server) initiateAuthentication(ctx context.Context, r *http.Request, re
 		return nil, status(subjectSMDPCertificate, reasonUnavailable, "no CERT.DPauth chains to a CI the eUICC verifies"), nil
 	}
 
+	if st := s.usableCertificates(ctx); st != nil {
+		return nil, st, nil
+	}
+
 	txid := randomBytes(transactionIDLength)
 	challenge := randomBytes(challengeLength)
 
@@ -65,10 +70,14 @@ func (s *Server) initiateAuthentication(ctx context.Context, r *http.Request, re
 	now := s.cfg.Now()
 
 	if err := s.cfg.DB.CreateRSPSession(ctx, db.RSPSession{
-		TransactionID: txid, ServerChallenge: challenge, EUICCCISKI: ci.SKI, CreatedAt: now, ExpiresAt: now.Add(s.cfg.SessionTTL),
-	}, s.cfg.MaxSessions); err != nil {
-		if errors.Is(err, db.ErrTooManySessions) {
+		TransactionID: txid, ServerChallenge: challenge, EUICCCISKI: ci.SKI, Source: clientKey(r.RemoteAddr), SVN: info.SVN[:],
+		CreatedAt: now, ExpiresAt: now.Add(s.cfg.InitiatedSessionTTL),
+	}, s.cfg.MaxSessions, s.cfg.MaxInitiatedPerSource); err != nil {
+		switch {
+		case errors.Is(err, db.ErrTooManySessions):
 			return nil, nil, errBusy
+		case errors.Is(err, db.ErrTooManyInitiated):
+			return nil, nil, errSource
 		}
 
 		return nil, nil, err
@@ -123,7 +132,7 @@ func (s *Server) session(ctx context.Context, txid []byte, step db.SessionStep) 
 	}
 
 	if step != "" && sess.Step != step {
-		return db.RSPSession{}, status(subjectTransactionID, reasonUnknown, "transaction %s is not at this step", txHex(txid)), nil
+		return db.RSPSession{}, stepMismatch(txid), nil
 	}
 
 	return sess, nil, nil
@@ -149,8 +158,39 @@ func chainStatus(err error) *Status {
 	}
 }
 
+func stepMismatch(txid []byte) *Status {
+	st := status(subjectTransactionID, reasonUnknown, "transaction %s is not at this step", txHex(txid))
+	st.keepSession = true
+
+	return st
+}
+
+type subject struct {
+	known bool
+	eid   string
+	iccid string
+}
+
+func (s *Server) auditRejection(ctx context.Context, r *http.Request, action, what string, txid []byte, who subject, st *Status) {
+	if st == nil || !who.known {
+		return
+	}
+
+	actor, details := "lpa", what+" rejected for transaction "+txHex(txid)
+	if who.eid != "" {
+		actor = "eid:" + who.eid
+		details += ", EID " + who.eid
+	}
+
+	if who.iccid != "" {
+		details += ", profile " + who.iccid
+	}
+
+	s.audit(ctx, r, action, actor, details+": "+st.Error())
+}
+
 func (s *Server) endOnFailure(ctx context.Context, txid []byte, st *Status, err error) (*Status, error) {
-	if st == nil || err != nil {
+	if st == nil || err != nil || st.keepSession {
 		return st, err
 	}
 
@@ -164,7 +204,13 @@ func (s *Server) endOnFailure(ctx context.Context, txid []byte, st *Status, err 
 // SGP.22 v2.5 section 3.1.3
 // SGP.22 v2.5 section 5.6.3
 func (s *Server) authenticateClient(ctx context.Context, r *http.Request, req *rspasn1.AuthenticateClientRequest) (*rspasn1.AuthenticateClientOk, *Status, error) {
-	ok, st, err := s.authenticateSession(ctx, r, req)
+	var who subject
+
+	ok, st, err := s.authenticateSession(ctx, r, req, &who)
+	if err == nil {
+		s.auditRejection(ctx, r, "authenticate_client", "Client authentication", req.TransactionID, who, st)
+	}
+
 	st, err = s.endOnFailure(ctx, req.TransactionID, st, err)
 
 	if st != nil || err != nil {
@@ -174,10 +220,17 @@ func (s *Server) authenticateClient(ctx context.Context, r *http.Request, req *r
 	return ok, nil, nil
 }
 
-func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *rspasn1.AuthenticateClientRequest) (*rspasn1.AuthenticateClientOk, *Status, error) {
+func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *rspasn1.AuthenticateClientRequest, who *subject) (*rspasn1.AuthenticateClientOk, *Status, error) {
 	sess, st, err := s.session(ctx, req.TransactionID, db.StepInitiated)
 	if st != nil || err != nil {
+		who.known = st != nil && st.keepSession
 		return nil, st, err
+	}
+
+	who.known = true
+
+	if st := s.usableCertificates(ctx); st != nil {
+		return nil, st, nil
 	}
 
 	resp, err := rspasn1.DecodeAuthenticateServerResponse(req.AuthenticateServerResponse)
@@ -193,13 +246,10 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 
 	chain, err := s.verifyEUICCChain(ctx, ok.EUICCCertificate, ok.EUMCertificate, sess.EUICCCISKI, []pki.Variant{pki.VariantO})
 	if err != nil {
-		st := chainStatus(err)
-		s.audit(ctx, r, "authenticate_client", "lpa", "Client authentication rejected for transaction "+txHex(req.TransactionID)+
-			": "+st.Error())
-
-		return nil, st, nil
+		return nil, chainStatus(err), nil
 	}
 
+	who.eid = chain.EID
 	signed := ok.EUICCSigned1
 
 	if err := signer.VerifyPlain(chain.EUICC.PublicKey, signed.Raw, ok.EUICCSignature1); err != nil {
@@ -214,6 +264,11 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 		return nil, status(subjectEUICC, reasonVerification, "serverChallenge does not match"), nil
 	}
 
+	if !bytes.Equal(sess.SVN, signed.EUICCInfo2.SVN[:]) {
+		return nil, status(subjectEUICC, reasonVerification, "the SVN %s in euiccInfo2 differs from the SVN in euiccInfo1",
+			signed.EUICCInfo2.SVN), nil
+	}
+
 	common := signed.CtxParams1.CommonAuthentication
 	if common == nil || common.Operations().At(rspasn1.OperationTypeProfileDownload) != 1 {
 		return nil, status(subjectMatchingID, reasonRefused, "only the profile download context is supported"), nil
@@ -224,12 +279,10 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 
 	order, st, err := s.findOrder(ctx, eid, common.MatchingID)
 	if st != nil || err != nil {
-		if st != nil {
-			s.audit(ctx, r, "authenticate_client", actor, "Client authentication rejected: "+st.Error())
-		}
-
 		return nil, st, err
 	}
+
+	who.iccid = order.ICCID
 
 	st, err = s.checkOrder(ctx, r, order, actor)
 	if st != nil || err != nil {
@@ -242,14 +295,12 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 	}
 
 	if st := eligible(&signed.EUICCInfo2, profile); st != nil {
-		if st.Subject == subjectProfileType {
-			if err := s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded},
-				db.StateError, s.cfg.Now()); err != nil {
-				return nil, nil, err
-			}
-
-			s.auditState(ctx, r, actor, order.ICCID, db.StateError, st.Error())
+		if err := s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded},
+			db.StateError, s.cfg.Now()); err != nil {
+			return nil, nil, err
 		}
+
+		s.auditState(ctx, r, actor, order.ICCID, db.StateError, st.Error())
 
 		return nil, st, nil
 	}
@@ -260,7 +311,7 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 	}
 
 	smdpSigned2 := rspasn1.SmdpSigned2{TransactionID: req.TransactionID, CCRequiredFlag: order.CCRequired}
-	if order.BPPEUICCOtpk != nil && order.EID == eid {
+	if order.BPPEUICCOtpk != nil && order.EID == eid && s.reuseOtpk(order.DownloadAttempts) {
 		smdpSigned2.BPPEUICCOtpk = order.BPPEUICCOtpk
 	}
 
@@ -289,12 +340,15 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 		return nil, nil, err
 	}
 
+	now := s.cfg.Now()
+
 	if err := s.cfg.DB.Authenticate(ctx, db.Authentication{
 		TransactionID: req.TransactionID, OrderID: order.ID, SmdpSignature2: sig2, ProfileMetadata: metadata,
-		EUICC: db.EUICC{EID: eid, EUICCCertificate: ok.EUICCCertificate, EUMCertificate: ok.EUMCertificate, EUICCInfo2: info2, DeviceInfo: deviceInfo},
-	}, s.cfg.Now()); err != nil {
+		EUICC:     db.EUICC{EID: eid, EUICCCertificate: ok.EUICCCertificate, EUMCertificate: ok.EUMCertificate, EUICCInfo2: info2, DeviceInfo: deviceInfo},
+		ExpiresAt: now.Add(s.cfg.SessionTTL),
+	}, now); err != nil {
 		if errors.Is(err, db.ErrSessionStep) {
-			return nil, status(subjectTransactionID, reasonUnknown, "transaction %s is not at this step", txHex(req.TransactionID)), nil
+			return nil, stepMismatch(req.TransactionID), nil
 		}
 
 		return nil, nil, err
@@ -335,7 +389,16 @@ func (s *Server) findOrder(ctx context.Context, eid string, matchingID *string) 
 	}
 
 	if mid == "" {
-		return db.Order{}, status(subjectMatchingID, reasonRefused, "no MatchingID and no pending order for this EID"), nil
+		unreleased, err := s.cfg.DB.EIDHasUnreleasedOrder(ctx, eid)
+		if err != nil {
+			return db.Order{}, nil, err
+		}
+
+		if unreleased {
+			return db.Order{}, status(subjectProfile, reasonNotAllowed, "the profile ordered for this EID has not been released"), nil
+		}
+
+		return db.Order{}, status(subjectEID, reasonRefused, "no MatchingID and no pending order for this EID"), nil
 	}
 
 	o, err := s.cfg.DB.OrderByMatchingID(ctx, mid)
@@ -358,6 +421,9 @@ func (s *Server) findOrder(ctx context.Context, eid string, matchingID *string) 
 func (s *Server) checkOrder(ctx context.Context, r *http.Request, o db.Order, actor string) (*Status, error) {
 	switch o.State {
 	case db.StateReleased, db.StateDownloaded:
+		if st := s.orderExpired(o); st != nil {
+			return st, nil
+		}
 	case db.StateError:
 		if o.DownloadAttempts > s.cfg.MaxDownloadAttempts {
 			return status(subjectDownloadOrder, reasonRetriesExceeded, "the download order was terminated"), nil
@@ -376,6 +442,21 @@ func (s *Server) checkOrder(ctx context.Context, r *http.Request, o db.Order, ac
 	s.auditState(ctx, r, actor, o.ICCID, db.StateError, "download retry limit exceeded")
 
 	return status(subjectDownloadOrder, reasonRetriesExceeded, "the maximum number of download attempts was exceeded"), nil
+}
+
+// SGP.22 v2.5 section 5.6.2
+// SGP.22 v2.5 section 5.6.3
+func (s *Server) orderExpired(o db.Order) *Status {
+	if o.ExpiresAt.IsZero() || s.cfg.Now().Before(o.ExpiresAt) {
+		return nil
+	}
+
+	return status(subjectDownloadOrder, reasonTimeToLiveExpired, "the download order expired at %s", o.ExpiresAt.Format(time.RFC3339))
+}
+
+// SGP.21 v2.7 section 4.10.2
+func (s *Server) reuseOtpk(previousAttempts int) bool {
+	return previousAttempts < s.cfg.TransportKeyRenewalAttempts
 }
 
 func (s *Server) orderMetadata(ctx context.Context, o db.Order, p db.Profile) ([]byte, error) {
@@ -409,7 +490,13 @@ func (s *Server) profileMetadata(p db.Profile) ([]byte, error) {
 // SGP.22 v2.5 section 3.1.3.2
 // SGP.22 v2.5 section 5.6.2
 func (s *Server) getBoundProfilePackage(ctx context.Context, r *http.Request, req *rspasn1.GetBoundProfilePackageRequest) (*rspasn1.GetBoundProfilePackageOk, *Status, error) {
-	ok, st, err := s.bindSession(ctx, r, req)
+	var who subject
+
+	ok, st, err := s.bindSession(ctx, r, req, &who)
+	if err == nil {
+		s.auditRejection(ctx, r, "get_bound_profile_package", "Bound profile package request", req.TransactionID, who, st)
+	}
+
 	st, err = s.endOnFailure(ctx, req.TransactionID, st, err)
 
 	if st != nil || err != nil {
@@ -419,13 +506,27 @@ func (s *Server) getBoundProfilePackage(ctx context.Context, r *http.Request, re
 	return ok, nil, nil
 }
 
-func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.GetBoundProfilePackageRequest) (*rspasn1.GetBoundProfilePackageOk, *Status, error) {
+func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.GetBoundProfilePackageRequest, who *subject) (*rspasn1.GetBoundProfilePackageOk, *Status, error) {
 	sess, st, err := s.session(ctx, req.TransactionID, db.StepAuthenticated)
 	if st != nil || err != nil {
+		who.known = st != nil && st.keepSession
 		return nil, st, err
 	}
 
+	who.known, who.eid = true, sess.EID
+
+	if st := s.usableCertificates(ctx); st != nil {
+		return nil, st, nil
+	}
+
 	actor := "eid:" + sess.EID
+
+	order, err := s.cfg.DB.OrderByID(ctx, sess.OrderID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	who.iccid = order.ICCID
 
 	resp, err := rspasn1.DecodePrepareDownloadResponse(req.PrepareDownloadResponse)
 	if err != nil {
@@ -460,13 +561,12 @@ func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.
 		return nil, nil, errInternal
 	}
 
-	order, err := s.cfg.DB.OrderByID(ctx, sess.OrderID)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	if order.State != db.StateReleased && order.State != db.StateDownloaded {
 		return nil, status(subjectProfile, reasonNotAllowed, "the profile is in state %s", order.State), nil
+	}
+
+	if st := s.orderExpired(order); st != nil {
+		return nil, st, nil
 	}
 
 	if st, err := s.checkConfirmationCode(ctx, r, order, signed.HashCC, req.TransactionID, actor); st != nil || err != nil {
@@ -545,7 +645,7 @@ func (s *Server) bindBPP(ctx context.Context, o db.Order, sess db.RSPSession, eu
 		return nil, errInternal
 	}
 
-	if o.BPPEUICCOtpk != nil && o.EID == sess.EID && bytes.Equal(o.BPPEUICCOtpk, euiccOtpk) {
+	if o.BPPEUICCOtpk != nil && o.EID == sess.EID && bytes.Equal(o.BPPEUICCOtpk, euiccOtpk) && s.reuseOtpk(o.DownloadAttempts-1) {
 		previous, err := s.reusableBPP(ctx, o, sess)
 		if err != nil || previous != nil {
 			return previous, err
@@ -570,7 +670,7 @@ func (s *Server) bindBPP(ctx context.Context, o db.Order, sess db.RSPSession, eu
 
 	return bpp.Bind(bpp.BindInput{
 		TransactionID: txid, EUICCOtpk: euiccOtpk, EID: eid, ConfigureISDP: cfg, StoreMetadata: sess.ProfileMetadata, UPP: pkg,
-		Signer: signerPb,
+		Signer: signerPb, KeyAgreement: s.cfg.Credentials.KeyAgreement,
 	})
 }
 
@@ -593,11 +693,6 @@ func (s *Server) reusableBPP(ctx context.Context, o db.Order, sess db.RSPSession
 	return bpp.Rebind(previous, sess.TransactionID, o.BPPEUICCOtpk, s.cfg.Credentials.DPPb.Signer)
 }
 
-// SGP.22 v2.5 section 2.5.6
-func temporaryError(reason int64) bool {
-	return reason == rspasn1.ErrorReasonInsufficientMemory || reason == rspasn1.ErrorReasonInterruption
-}
-
 // SGP.22 v2.5 section 5.6.4
 func (s *Server) handleNotification(ctx context.Context, r *http.Request, der []byte) error {
 	ctx = context.WithoutCancel(ctx)
@@ -617,11 +712,12 @@ func (s *Server) handleNotification(ctx context.Context, r *http.Request, der []
 // SGP.22 v2.5 section 3.5
 func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, pir *rspasn1.ProfileInstallationResult) error {
 	data := pir.Data
+	what := "Notification for transaction " + txHex(data.TransactionID)
 
 	order, err := s.cfg.DB.OrderByTransactionID(ctx, data.TransactionID)
 	if errors.Is(err, db.ErrNotFound) {
-		s.audit(ctx, r, "handle_notification", "lpa", "Notification rejected for transaction "+txHex(data.TransactionID)+
-			": unknown transaction")
+		s.audit(ctx, r, "handle_notification", "lpa", what+notificationProfile(&data.NotificationMetadata)+
+			" rejected: unknown transaction")
 
 		return nil
 	}
@@ -631,12 +727,11 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 	}
 
 	actor := "eid:" + order.EID
+	what += " of profile " + order.ICCID
 
 	binding, err := s.cfg.DB.GetOrderBinding(ctx, order.ID)
 	if errors.Is(err, db.ErrNotFound) {
-		s.audit(ctx, r, "handle_notification", actor, "Notification rejected for transaction "+txHex(data.TransactionID)+
-			": the order has no bound eUICC certificate")
-
+		s.audit(ctx, r, "handle_notification", actor, what+" rejected: the order has no bound eUICC certificate")
 		return nil
 	}
 
@@ -650,16 +745,12 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 	}
 
 	if err := signer.VerifyPlain(cert.PublicKey, data.Raw, pir.EUICCSignPIR); err != nil {
-		s.audit(ctx, r, "handle_notification", actor, "Notification rejected for transaction "+txHex(data.TransactionID)+
-			": euiccSignPIR is invalid")
-
+		s.audit(ctx, r, "handle_notification", actor, what+" rejected: euiccSignPIR is invalid")
 		return nil
 	}
 
 	if !data.SMDPOID.Equal(s.cfg.Credentials.SMDPOID) {
-		s.audit(ctx, r, "handle_notification", actor, "Notification rejected for transaction "+txHex(data.TransactionID)+
-			": smdpOid "+data.SMDPOID.String()+" is not this SM-DP+")
-
+		s.audit(ctx, r, "handle_notification", actor, what+" rejected: smdpOid "+data.SMDPOID.String()+" is not this SM-DP+")
 		return nil
 	}
 
@@ -668,24 +759,25 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 	if e := data.Error; e != nil {
 		result = fmt.Sprintf("error command %d reason %d", e.BPPCommandID, e.ErrorReason)
 		to = db.StateError
-
-		if temporaryError(e.ErrorReason) {
-			to = db.StateDownloaded
-		}
 	}
 
 	duplicate, applied, err := s.cfg.DB.RecordInstallationResult(ctx, db.InstallationResult{
 		Notification: s.notification(order.EID, &data.NotificationMetadata, data.TransactionID, result),
 		ProfileID:    order.ProfileID, From: []db.ProfileState{db.StateDownloaded}, To: to,
 	})
-	if err != nil || duplicate {
+	if err != nil {
 		return err
 	}
 
-	if !applied {
-		s.audit(ctx, r, "handle_notification", actor, "Notification ignored for profile "+order.ICCID+
-			": the profile is not in state downloaded")
+	if duplicate {
+		s.audit(ctx, r, "handle_notification", actor, fmt.Sprintf("%s ignored: duplicate sequence number %d", what,
+			data.NotificationMetadata.SeqNumber))
 
+		return nil
+	}
+
+	if !applied {
+		s.audit(ctx, r, "handle_notification", actor, what+" ignored: the profile is not in state downloaded")
 		return nil
 	}
 
@@ -700,6 +792,14 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 	s.auditState(ctx, r, actor, order.ICCID, to, "")
 
 	return nil
+}
+
+func notificationProfile(m *rspasn1.NotificationMetadata) string {
+	if m.ICCID == nil {
+		return ""
+	}
+
+	return " of profile " + upp.DecodeICCID(m.ICCID[:])
 }
 
 func (s *Server) notification(eid string, m *rspasn1.NotificationMetadata, txid []byte, result string) db.Notification {
@@ -717,45 +817,64 @@ func (s *Server) notification(eid string, m *rspasn1.NotificationMetadata, txid 
 
 // SGP.22 v2.5 section 3.5
 func (s *Server) handleOtherNotification(ctx context.Context, r *http.Request, n *rspasn1.OtherSignedNotification) error {
+	m := &n.TBSOtherNotification
+	op, _ := m.Operation()
+	what := fmt.Sprintf("Notification of operation %d%s", op, notificationProfile(m))
+
 	eum, err := pki.ParseCertificate(n.EUMCertificate)
 	if err != nil {
-		s.audit(ctx, r, "handle_notification", "lpa", "Notification rejected: "+err.Error())
+		s.audit(ctx, r, "handle_notification", "lpa", what+" rejected: "+err.Error())
 		return nil
 	}
 
 	chain, err := s.verifyEUICCChain(ctx, n.EUICCCertificate, n.EUMCertificate, eum.AuthorityKeyId,
 		[]pki.Variant{pki.VariantO, pki.VariantOv3})
 	if err != nil {
-		s.audit(ctx, r, "handle_notification", "lpa", "Notification rejected: "+err.Error())
+		s.audit(ctx, r, "handle_notification", "lpa", what+" rejected: "+err.Error())
 		return nil
 	}
 
 	actor := "eid:" + chain.EID
 
-	if err := signer.VerifyPlain(chain.EUICC.PublicKey, n.TBSOtherNotification.Raw, n.EUICCNotificationSignature); err != nil {
-		s.audit(ctx, r, "handle_notification", actor, "Notification rejected: euiccNotificationSignature is invalid")
+	if err := signer.VerifyPlain(chain.EUICC.PublicKey, m.Raw, n.EUICCNotificationSignature); err != nil {
+		s.audit(ctx, r, "handle_notification", actor, what+" rejected: euiccNotificationSignature is invalid")
 		return nil
 	}
 
-	op, _ := n.TBSOtherNotification.Operation()
-
-	duplicate, err := s.cfg.DB.RecordNotification(ctx, s.notification(chain.EID, &n.TBSOtherNotification, nil, "received"))
-	if err != nil || duplicate {
+	duplicate, err := s.cfg.DB.RecordNotification(ctx, s.notification(chain.EID, m, nil, "received"))
+	if err != nil {
 		return err
 	}
 
-	s.audit(ctx, r, "handle_notification", actor, fmt.Sprintf("Notification of operation %d received with sequence number %d", op,
-		n.TBSOtherNotification.SeqNumber))
+	if duplicate {
+		s.audit(ctx, r, "handle_notification", actor, fmt.Sprintf("%s ignored: duplicate sequence number %d", what, m.SeqNumber))
+		return nil
+	}
+
+	s.audit(ctx, r, "handle_notification", actor, fmt.Sprintf("%s received with sequence number %d", what, m.SeqNumber))
 
 	return nil
 }
 
 // SGP.22 v2.5 section 5.6.5
 func (s *Server) cancelSession(ctx context.Context, r *http.Request, req *rspasn1.CancelSessionRequestEs9) (*Status, error) {
+	var who subject
+
+	st, err := s.cancel(ctx, r, req, &who)
+	if err == nil {
+		s.auditRejection(ctx, r, "cancel_session", "Session cancellation", req.TransactionID, who, st)
+	}
+
+	return st, err
+}
+
+func (s *Server) cancel(ctx context.Context, r *http.Request, req *rspasn1.CancelSessionRequestEs9, who *subject) (*Status, error) {
 	sess, st, err := s.session(ctx, req.TransactionID, "")
 	if st != nil || err != nil {
 		return st, err
 	}
+
+	who.known, who.eid = true, sess.EID
 
 	resp, err := rspasn1.DecodeCancelSessionResponse(req.CancelSessionResponse)
 	if err != nil {
@@ -765,6 +884,13 @@ func (s *Server) cancelSession(ctx context.Context, r *http.Request, req *rspasn
 	if resp.Ok == nil || sess.EUICCCertificate == nil {
 		return status(subjectEUICC, reasonVerification, "the cancellation is not signed by an authenticated eUICC"), nil
 	}
+
+	order, err := s.cfg.DB.OrderByID(ctx, sess.OrderID)
+	if err != nil {
+		return nil, err
+	}
+
+	who.iccid = order.ICCID
 
 	cert, err := pki.ParseCertificate(sess.EUICCCertificate)
 	if err != nil {
@@ -791,15 +917,11 @@ func (s *Server) cancelSession(ctx context.Context, r *http.Request, req *rspasn
 
 	actor := "eid:" + sess.EID
 
-	s.audit(ctx, r, "cancel_session", actor, fmt.Sprintf("Session %s cancelled with reason %d", txHex(req.TransactionID), signed.Reason))
+	s.audit(ctx, r, "cancel_session", actor, fmt.Sprintf("Session %s of profile %s cancelled with reason %d", txHex(req.TransactionID),
+		order.ICCID, signed.Reason))
 
 	if signed.Reason == rspasn1.CancelReasonPostponed || signed.Reason == rspasn1.CancelReasonTimeout {
 		return nil, nil
-	}
-
-	order, err := s.cfg.DB.OrderByID(ctx, sess.OrderID)
-	if err != nil {
-		return nil, err
 	}
 
 	err = s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded}, db.StateError, s.cfg.Now())

@@ -112,6 +112,28 @@ func LoadPKCS11Key(cfg PKCS11Config) (*PKCS11Key, error) {
 		return nil, fmt.Errorf("%w: unsupported mechanism %q", ErrPKCS11, cfg.Mechanism)
 	}
 
+	s, err := OpenPKCS11Session(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	k := &PKCS11Key{ctx: s.Ctx, session: s.Handle, open: true, mechanism: cfg.Mechanism}
+
+	if err := k.find(cfg); err != nil {
+		k.Zeroize()
+
+		return nil, err
+	}
+
+	return k, nil
+}
+
+type PKCS11Session struct {
+	Ctx    *pkcs11.Ctx
+	Handle pkcs11.SessionHandle
+}
+
+func OpenPKCS11Session(cfg PKCS11Config) (*PKCS11Session, error) {
 	pin, err := ReadPIN(cfg.PINFile)
 	if err != nil {
 		return nil, err
@@ -144,24 +166,59 @@ func LoadPKCS11Key(cfg PKCS11Config) (*PKCS11Key, error) {
 		return nil, err
 	}
 
-	session, err := ctx.OpenSession(slot, pkcs11.CKF_SERIAL_SESSION)
+	session, err := ctx.OpenSession(slot, pkcs11.CKF_SERIAL_SESSION|pkcs11.CKF_RW_SESSION)
 	if err != nil {
 		return nil, fmt.Errorf("%w: open a session: %w", ErrPKCS11, err)
 	}
 
-	k := &PKCS11Key{ctx: ctx, session: session, open: true, mechanism: cfg.Mechanism}
+	s := &PKCS11Session{Ctx: ctx, Handle: session}
 
-	if err := k.find(cfg, string(pin)); err != nil {
-		k.Zeroize()
+	if err := ctx.Login(session, pkcs11.CKU_USER, string(pin)); err != nil &&
+		!isCode(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN) {
+		_ = s.Close()
 
-		if errors.Is(err, ErrPINRejected) {
+		if isRejectedPIN(err) {
 			rejectLogin(login)
+
+			return nil, fmt.Errorf("%w: %w: log in to the token: %w", ErrPKCS11, ErrPINRejected, err)
 		}
 
-		return nil, err
+		return nil, fmt.Errorf("%w: log in to the token: %w", ErrPKCS11, err)
 	}
 
-	return k, nil
+	return s, nil
+}
+
+func (s *PKCS11Session) Close() error {
+	return s.Ctx.CloseSession(s.Handle)
+}
+
+func (s *PKCS11Session) FindObject(label string, class, keyType uint) (pkcs11.ObjectHandle, error) {
+	template := []*pkcs11.Attribute{
+		pkcs11.NewAttribute(pkcs11.CKA_CLASS, class),
+		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, keyType),
+		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+	}
+
+	if err := s.Ctx.FindObjectsInit(s.Handle, template); err != nil {
+		return 0, fmt.Errorf("%w: find the key %q: %w", ErrPKCS11, label, err)
+	}
+
+	found, _, err := s.Ctx.FindObjects(s.Handle, 2)
+	if finalErr := s.Ctx.FindObjectsFinal(s.Handle); err == nil {
+		err = finalErr
+	}
+
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("%w: find the key %q: %w", ErrPKCS11, label, err)
+	case len(found) == 0:
+		return 0, fmt.Errorf("%w: no key labelled %q", ErrPKCS11, label)
+	case len(found) > 1:
+		return 0, fmt.Errorf("%w: more than one key labelled %q", ErrPKCS11, label)
+	}
+
+	return found[0], nil
 }
 
 func isRejectedPIN(err error) bool {
@@ -280,16 +337,7 @@ func findSlot(ctx *pkcs11.Ctx, cfg PKCS11Config) (uint, error) {
 	}
 }
 
-func (k *PKCS11Key) find(cfg PKCS11Config, pin string) error {
-	if err := k.ctx.Login(k.session, pkcs11.CKU_USER, pin); err != nil &&
-		!isCode(err, pkcs11.CKR_USER_ALREADY_LOGGED_IN) {
-		if isRejectedPIN(err) {
-			return fmt.Errorf("%w: %w: log in to the token: %w", ErrPKCS11, ErrPINRejected, err)
-		}
-
-		return fmt.Errorf("%w: log in to the token: %w", ErrPKCS11, err)
-	}
-
+func (k *PKCS11Key) find(cfg PKCS11Config) error {
 	if k.mechanism == MechanismAESGCM {
 		return k.findAES(cfg.KeyLabel)
 	}
@@ -383,31 +431,7 @@ func (k *PKCS11Key) rsaPublic(key pkcs11.ObjectHandle) (*rsa.PublicKey, error) {
 }
 
 func (k *PKCS11Key) object(label string, class, keyType uint) (pkcs11.ObjectHandle, error) {
-	template := []*pkcs11.Attribute{
-		pkcs11.NewAttribute(pkcs11.CKA_CLASS, class),
-		pkcs11.NewAttribute(pkcs11.CKA_KEY_TYPE, keyType),
-		pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
-	}
-
-	if err := k.ctx.FindObjectsInit(k.session, template); err != nil {
-		return 0, fmt.Errorf("%w: find the key %q: %w", ErrPKCS11, label, err)
-	}
-
-	found, _, err := k.ctx.FindObjects(k.session, 2)
-	if finalErr := k.ctx.FindObjectsFinal(k.session); err == nil {
-		err = finalErr
-	}
-
-	switch {
-	case err != nil:
-		return 0, fmt.Errorf("%w: find the key %q: %w", ErrPKCS11, label, err)
-	case len(found) == 0:
-		return 0, fmt.Errorf("%w: no key labelled %q", ErrPKCS11, label)
-	case len(found) > 1:
-		return 0, fmt.Errorf("%w: more than one key labelled %q", ErrPKCS11, label)
-	}
-
-	return found[0], nil
+	return (&PKCS11Session{Ctx: k.ctx, Handle: k.session}).FindObject(label, class, keyType)
 }
 
 func ulong(b []byte) uint64 {

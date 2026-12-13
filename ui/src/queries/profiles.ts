@@ -56,6 +56,7 @@ export interface Order {
   state: ProfileState;
   download_attempts: number;
   created_at: string;
+  expires_at?: string;
 }
 
 export interface ActivationCode {
@@ -76,6 +77,7 @@ export interface ProfileCodes {
 export interface CreateOrderParams {
   eid?: string;
   confirmation_code?: string;
+  expires_at?: string;
 }
 
 export const PROFILE_STATES: ProfileState[] = [

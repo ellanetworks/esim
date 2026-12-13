@@ -49,6 +49,8 @@ type EUICC struct {
 	CISKI       []byte
 	FreeMemory  int
 	SVN         rspasn1.VersionType
+	Info2SVN    rspasn1.VersionType
+	PPVersion   rspasn1.VersionType
 	Capability  asn1.BitString
 	SigningV3   [][]byte
 	InstallErr  int64
@@ -153,16 +155,25 @@ func (e *EUICC) info2() rspasn1.EUICCInfo2 {
 		0x83, 0x02, 0x10, 0x00,
 	}
 
+	svn, pp := e.SVN, rspasn1.VersionType{0, 0, 1}
+	if e.Info2SVN != (rspasn1.VersionType{}) {
+		svn = e.Info2SVN
+	}
+
+	if e.PPVersion != (rspasn1.VersionType{}) {
+		pp = e.PPVersion
+	}
+
 	return rspasn1.EUICCInfo2{
 		ProfileVersion:         rspasn1.VersionType{2, 3, 1},
-		SVN:                    e.SVN,
+		SVN:                    svn,
 		EUICCFirmwareVersion:   rspasn1.VersionType{1, 0, 0},
 		ExtCardResource:        resource,
 		UICCCapability:         e.Capability,
 		RSPCapability:          asn1.BitString{Bytes: []byte{0x00}, BitLength: 1},
 		CIPKIDsForVerification: [][]byte{e.CISKI},
 		CIPKIDsForSigning:      [][]byte{e.CISKI},
-		PPVersion:              rspasn1.VersionType{0, 0, 1},
+		PPVersion:              pp,
 		SASAccreditationNumber: "LAB-SIM",
 	}
 }

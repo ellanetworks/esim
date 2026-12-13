@@ -12,8 +12,12 @@ description: An SM-DP+ for remote eSIM provisioning - easy to operate, reliable,
 
 ## Key features
 
-- **Secure**: users with roles, API tokens, and HTTPS.
-- **Easy to operate**: a single binary with an embedded database, a web UI, an HTTP API, and Prometheus metrics. Install with snap, Docker or Kubernetes.
+- **GSMA SGP.22 Compliant**: Ella eSIM implements the SM-DP+ of SGP.22 v2.5 consumer Remote SIM Provisioning.
+- **Private or GSMA-Certified**: Deliver profiles to eUICCs that trust your own certificate issuer, or to any eUICC with certificates issued under the GSMA CI.
+- **HSM-Backed Profile Binding**: The key that binds profiles to eUICCs stays on an HSM, such as a Thales Luna.
+- **Encrypted Secrets**: Profile secrets and other secrets are encrypted at rest, in the database and in backups, with the key in a file or on an HSM.
+- **Lightweight**: A single binary with an embedded UI, API and database. Install with snap, a binary, Docker or Kubernetes.
+- **Easy to Operate**: Manage profiles through a web interface or a RESTful API with an OpenAPI specification. Monitor Ella eSIM with logs, metrics (Prometheus), traces (OTel) and profiles, keep track of who did what with audit logs, and back up and restore your data.
 
 ## In this documentation
 

@@ -39,6 +39,7 @@ This path returns the list of profile types.
                 "usim_services": [],
                 "isim_services": [],
                 "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
+                "refuse_field_test_euiccs": false,
                 "profile_count": 4,
                 "created_at": "2026-12-12T15:53:00.192Z",
                 "updated_at": "2026-12-12T15:53:00.192Z"
@@ -72,6 +73,7 @@ This path creates a new profile type.
 - `usim_services` (array, optional): Additional USIM service numbers.
 - `isim_services` (array, optional): ISIM service numbers.
 - `pin` (object): The PIN policy: `pin1_enabled` (boolean), `pin_attempts` (int) and `puk_attempts` (int).
+- `refuse_field_test_euiccs` (boolean, optional): Whether downloads to Field-Test eUICCs, those with ppVersion `255.255.255`, are refused with `8.2.5` `4.3`. Default `false`.
 
 ### Sample Response
 
@@ -111,6 +113,7 @@ None
         "usim_services": [],
         "isim_services": [],
         "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
+        "refuse_field_test_euiccs": false,
         "profile_count": 4,
         "created_at": "2026-12-12T15:53:00.192Z",
         "updated_at": "2026-12-12T15:53:00.192Z"

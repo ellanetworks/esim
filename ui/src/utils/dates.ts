@@ -31,3 +31,10 @@ export const formatDateTime = (
     hour12: false,
   });
 };
+
+export const startOfLocalDay = (daysBack = 0, now: Date = new Date()): Date => {
+  const at = new Date(now);
+  at.setDate(at.getDate() - Math.round(daysBack));
+  at.setHours(0, 0, 0, 0);
+  return at;
+};

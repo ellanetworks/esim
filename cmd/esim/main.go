@@ -16,6 +16,7 @@ import (
 	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/es9plus"
 	"github.com/ellanetworks/esim/internal/logging"
+	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/server"
 	"github.com/ellanetworks/esim/ui"
 )
@@ -24,7 +25,7 @@ const usage = `Usage:
   esim [-config path]
         Run the SM-DP+.
   esim lab-certs -fqdn name -ci-cert path -ci-key path [flags]
-        Issue lab CERT.DPauth, CERT.DPpb and CERT.DP.TLS under a test CI. Run "esim lab-certs -h" for its flags.
+        Issue lab CERT.DPauth, CERT.DPpb, CERT.DP.TLS and a CRL under a test CI. Run "esim lab-certs -h" for its flags.
 
 Flags:
 `
@@ -94,6 +95,16 @@ func start(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			return err
 		}
 
+		defer func() { _ = es9.Credentials.Close() }()
+
+		if k := es9.Credentials.SessionKeys; k != "" {
+			logger.InfoContext(ctx, "SK.DPpb key agreement on the HSM", "session_keys", k)
+		}
+
+		if err := startRevocation(ctx, cfg, es9, logger); err != nil {
+			return err
+		}
+
 		listenerES, err = lc.Listen(ctx, "tcp", e.ListenAddress())
 		if err != nil {
 			return fmt.Errorf("listen es9plus: %w", err)
@@ -119,7 +130,7 @@ func start(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	return server.Run(ctx, server.Config{
 		Listener: ln, TLS: tlsConfig, DBPath: cfg.DB.Path, SMDPAddress: smdpAddr, ES9Plus: es9,
 		Encryption: cfg.Encryption, OTLPEndpoint: otlpEndpoint,
-		Frontend: ui.FS(), Logger: logger,
+		Frontend: ui.FS(), Logger: logger, KeyLoads: keyLoads(cfg, tlsConfig, es9),
 	})
 }
 
@@ -128,9 +139,14 @@ func loadES9Plus(cfg config.Config) (*server.ES9Plus, error) {
 
 	now := time.Now()
 
+	dppb := es9plus.KeyPair{Certificate: s.DPPb.Certificate, Key: s.DPPb.File.Path}
+	if p := s.DPPb.PKCS11; p != nil && s.DPPb.Type == config.KeyTypePKCS11 {
+		c := p.Config()
+		dppb.PKCS11 = &c
+	}
+
 	creds, err := es9plus.LoadCredentials(cfg.SMDP.CICertificates,
-		es9plus.KeyPair{Certificate: s.DPAuth.Certificate, Key: s.DPAuth.File.Path},
-		es9plus.KeyPair{Certificate: s.DPPb.Certificate, Key: s.DPPb.File.Path}, now)
+		es9plus.KeyPair{Certificate: s.DPAuth.Certificate, Key: s.DPAuth.File.Path}, dppb, now)
 	if err != nil {
 		return nil, err
 	}
@@ -139,12 +155,47 @@ func loadES9Plus(cfg config.Config) (*server.ES9Plus, error) {
 
 	cert, err := tls.LoadX509KeyPair(t.Cert, t.Key)
 	if err != nil {
+		_ = creds.Close()
+
 		return nil, fmt.Errorf("load the ES9+ TLS certificate: %w", err)
 	}
 
 	if err := creds.CheckTLSCertificate(cert.Leaf, cfg.SMDP.Host(), now); err != nil {
+		_ = creds.Close()
+
 		return nil, err
 	}
 
-	return &server.ES9Plus{TLS: es9plus.TLSConfig(cert), Credentials: creds}, nil
+	return &server.ES9Plus{
+		TLS: creds.ServerTLS(cert, time.Now), Credentials: creds,
+	}, nil
+}
+
+// SGP.22 v2.5 section 4.6.1
+func startRevocation(ctx context.Context, cfg config.Config, es9 *server.ES9Plus, logger *slog.Logger) error {
+	crls, err := pki.NewCRLChecker(es9.Credentials.CIs, cfg.SMDP.CRLFiles, logger)
+	if err != nil {
+		return err
+	}
+
+	es9.Credentials.CIs.SetRevocationChecker(crls)
+	es9.CRLs = crls
+
+	now := time.Now()
+
+	err = es9.Credentials.CheckCertificates(now)
+	if err == nil {
+		_, err = es9.Credentials.CIs.VerifyServerCertificate(es9.TLS.Certificates[0].Leaf.Raw, pki.RoleDPTLS, now)
+	}
+
+	switch {
+	case errors.Is(err, pki.ErrRevoked):
+		return fmt.Errorf("an SM-DP+ certificate is revoked: %w", err)
+	case err != nil:
+		logger.WarnContext(ctx, "ES9+ refuses RSP sessions until the SM-DP+ certificates are usable", "error", err)
+	}
+
+	go crls.Run(ctx)
+
+	return nil
 }

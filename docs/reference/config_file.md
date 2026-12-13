@@ -22,30 +22,36 @@ Ella eSIM is configured using a YAML file. Start Ella eSIM with the `--config` f
     - `key` (object, optional): The root key.
         - `type` (string, optional): The kind of root key: `file`, or `pkcs11` for a key on an HSM. Default `file`.
         - `file` (object, optional): The root key file.
-            - `path` (string, optional): The path to the root key file. Created on first start. Default `encryption.key` in the directory of `db.path`. One line: at least 32 bytes, base64-encoded.
-        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap. See [Use an HSM](../how_to/use_an_hsm.md).
+            - `path` (string, optional): The path to the key file: one line of base64, of at least 32 bytes. Created when absent. Default `encryption.key` in the database's directory.
+        - `pkcs11` (object): With `type: pkcs11`. The key is on an HSM. Not available on the snap.
             - `library` (string): The absolute path to the HSM's PKCS#11 library.
             - `token_label` (string): The label of the token. Either `token_label` or `slot` must be set.
             - `slot` (int): The slot number. Either `token_label` or `slot` must be set.
-            - `pin_file` (string): The path to a file holding the user PIN, on one line.
+            - `pin_file` (string): The path to a file holding the user PIN.
             - `key_label` (string): The label of the key.
-            - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256.
-    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`. Must differ from `key`.
+            - `mechanism` (string): `aes-gcm`, for an AES-256 key with a check value, or `rsa-oaep`, for an RSA key of 3072 bits or more, with SHA-256. See the [validated HSMs](system_reqs.md#hsms).
+    - `previous_key` (object, optional): The key being replaced, while [changing the encryption key](../how_to/change_the_encryption_key.md), or the key of a backup to restore. Same fields as `key`.
 - `smdp` (object, optional): The SM-DP+ identity. Needed to create download orders.
-    - `address` (string): The SM-DP+ address, a fully qualified domain name with an optional port. The port, if set, is not `443`.
+    - `address` (string): The SM-DP+ fully qualified domain name, with an optional port.
     - `ci_certificates` (list of strings): The paths to the PEM or DER certificates of the trusted certificate issuers (CI).
+    - `crl_files` (list of strings, optional): The paths to CRL files. Default: CRLs are downloaded.
 - `signing` (object, optional): The SM-DP+ signing credentials. Needed by `es9plus`.
     - `dpauth` (object): The authentication credential, CERT.DPauth.ECDSA and SK.DPauth.ECDSA.
         - `type` (string, optional): The kind of private key: `file`. Default `file`.
         - `file` (object): The private key file.
             - `path` (string): The path to the PEM private key.
         - `certificate` (string): The path to the PEM or DER certificate.
-    - `dppb` (object): The profile binding credential, CERT.DPpb.ECDSA and SK.DPpb.ECDSA. Same fields as `dpauth`.
+    - `dppb` (object): The profile binding credential, CERT.DPpb.ECDSA and SK.DPpb.ECDSA.
+        - `type` (string, optional): The kind of private key: `file`, or `pkcs11` for a key on an HSM. Default `file`.
+        - `file` (object): With `type: file`. The private key file.
+            - `path` (string): The path to the PEM private key.
+        - `pkcs11` (object): With `type: pkcs11`. The EC P-256 key is on an HSM. Not available on the snap. Same fields as `encryption.key.pkcs11`, without `mechanism`.
+        - `certificate` (string): The path to the PEM or DER certificate.
 - `es9plus` (object, optional): The ES9+ interface that LPAs connect to.
     - `address` (string, optional): The IP address to listen on. Default `0.0.0.0`.
     - `port` (int, optional): The TCP port to listen on. Default `443`.
-    - `tls` (object): The TLS credential, CERT.DP.TLS.
-        - `cert` (string): The path to the PEM certificate chain, CERT.DP.TLS.
+    - `tls` (object): CERT.DP.TLS.
+        - `cert` (string): The path to the PEM certificate chain.
         - `key` (string): The path to the PEM private key.
 - `telemetry` (object, optional): The [traces](observability.md#3-traces).
     - `enabled` (boolean, optional): Export traces. Default `false`.
@@ -73,6 +79,8 @@ smdp:
   address: smdp.example.com
   ci_certificates:
     - /etc/esim/ci.pem
+  crl_files:
+    - /etc/esim/ci.crl
 signing:
   dpauth:
     type: file

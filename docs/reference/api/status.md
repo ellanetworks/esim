@@ -56,6 +56,8 @@ This path returns whether Ella eSIM is ready to serve requests.
 
 ### Checks
 
+The checks of the readiness path.
+
 | Name         | Passes when |
 | ------------ | ----------- |
 | `database`   | The database answers. |

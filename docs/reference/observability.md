@@ -16,11 +16,14 @@ Go runtime and process metrics, with the `go_` and `process_` prefixes.
 
 ### Custom metrics
 
+Ella eSIM metrics, with the `ellaesim_` prefix.
+
 | Metric | Description | Type |
 | --- | --- | --- |
 | `ellaesim_build_info` | Version of the running build. | Gauge |
 | `ellaesim_profiles` | Profiles, labeled by `state`. | Gauge |
 | `ellaesim_certificate_expiry_timestamp_seconds` | Expiry time of the SM-DP+ certificates, labeled by `role`. | Gauge |
+| `ellaesim_crl_next_update_timestamp_seconds` | Expiry time of the CRL held for each distribution point, labeled by `url`. `0` when no CRL is held. | Gauge |
 | `ellaesim_es9plus_requests_total` | ES9+ requests, labeled by `function` and `result`. | Counter |
 | `ellaesim_es9plus_request_duration_seconds` | Duration of ES9+ requests, labeled by `function`. | Histogram |
 | `ellaesim_profile_installations_total` | Profile installations reported by eUICCs, labeled by `result`. | Counter |
@@ -35,7 +38,12 @@ Go runtime and process metrics, with the `go_` and `process_` prefixes.
 
 ## 2. Logs
 
-Ella eSIM writes system logs and audit logs to standard output, in JSON. See the [configuration file](config_file.md).
+Ella eSIM produces two types of logs:
+
+ - **System Logs**: General operational information about the system.
+ - **Audit Logs**: Logs of user and system actions for security and compliance. You can view audit logs and manage their retention via the [API](api/audit_logs.md) and the Web UI.
+
+All logs are output to standard output in **JSON format**. See the [configuration file](config_file.md).
 
 ## 3. Traces
 

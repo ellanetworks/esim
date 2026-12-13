@@ -1,26 +1,29 @@
 ---
-description: Step-by-step instructions to keep the encryption key of Ella eSIM on a hardware security module.
+description: Step-by-step instructions to keep the encryption key and the profile binding key of Ella eSIM on a hardware security module.
 ---
 
 # Use an HSM
 
-This guide keeps the [encryption key](../explanation/encryption_at_rest.md) on a hardware security module (HSM), on a new installation. It uses a YubiHSM 2.
+This guide keeps the [encryption key](../explanation/encryption_at_rest.md) and the profile binding key, SK.DPpb.ECDSA, on a hardware security module (HSM). It uses a Thales Luna HSM. See the [validated HSMs](../reference/system_reqs.md#hsms).
 
 ## Prerequisites
 
-- Ella eSIM installed from the binary, with Docker or on Kubernetes, and never started. The snap cannot load an HSM's library.
-- The HSM's PKCS#11 library installed.
-- An RSA 3072 key labelled `ella-esim` on the HSM.
+- Ella eSIM installed from the binary, with Docker or on Kubernetes, and never started.
+- A Thales Luna HSM:
+    - A partition labelled `ella-esim`, without FIPS restrictions.
+    - The Luna client installed and configured for the partition.
+    - An RSA 3072 key labelled `ella-esim` on the partition.
+    - An EC P-256 key labelled `ella-esim-dppb` on the partition, that can sign with `CKM_ECDSA`.
 
 ## 1. Store the HSM PIN
 
-Store the HSM's PIN in a file that Ella eSIM can read:
+Store the partition's Crypto Officer password in a file that Ella eSIM can read:
 
 ```shell
-echo -n '0001password' | sudo install -D -m 0600 /dev/stdin /etc/ella-esim/hsm.pin
+echo -n 'password' | sudo install -D -m 0600 /dev/stdin /etc/ella-esim/hsm.pin
 ```
 
-Replace `0001password` with your PIN.
+Replace `password` with your password.
 
 ## 2. Configure Ella eSIM to use the HSM
 
@@ -31,23 +34,33 @@ encryption:
   key:
     type: pkcs11
     pkcs11:
-      library: /usr/lib/x86_64-linux-gnu/pkcs11/yubihsm_pkcs11.so
-      token_label: YubiHSM
+      library: /usr/safenet/lunaclient/lib/libCryptoki2_64.so
+      token_label: ella-esim
       pin_file: /etc/ella-esim/hsm.pin
       key_label: ella-esim
       mechanism: rsa-oaep
 ```
 
-## 3. Configure the HSM's library
+## 3. Configure the profile binding key
 
-Configure the library as its vendor documents. For a YubiHSM 2 on USB:
+Export the public key of `ella-esim-dppb` with the Luna client's tools, as PEM, then have CERT.DPpb.ECDSA issued for it to `/etc/ella-esim/dppb.pem`.
 
-```shell
-echo "connector = yhusb://" | sudo tee /etc/ella-esim/yubihsm_pkcs11.conf
+Set `signing.dppb` in `esim.yaml`:
+
+```yaml
+signing:
+  dppb:
+    type: pkcs11
+    pkcs11:
+      library: /usr/safenet/lunaclient/lib/libCryptoki2_64.so
+      token_label: ella-esim
+      pin_file: /etc/ella-esim/hsm.pin
+      key_label: ella-esim-dppb
+    certificate: /etc/ella-esim/dppb.pem
 ```
-
-Start Ella eSIM with `YUBIHSM_PKCS11_CONF=/etc/ella-esim/yubihsm_pkcs11.conf` in its environment.
 
 ## 4. Verify
 
-Ella eSIM logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`.
+Ella eSIM logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`, then `esim started`.
+
+Ella eSIM also logs `SK.DPpb key agreement on the HSM`, with `session_keys` set to `hsm`.

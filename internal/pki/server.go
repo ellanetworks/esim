@@ -177,6 +177,7 @@ func checkServerAltName(cert *x509.Certificate, role Role) (asn1.ObjectIdentifie
 	return names.registeredIDs[0], nil
 }
 
+// SGP.22 v2.5 section 4.5.2.1.0.4
 // SGP.22 v3.1 section 4.5.2.1.0.4
 func CheckDPCertificatePair(auth, pb *x509.Certificate) error {
 	mismatch := func(what string) error {
@@ -190,6 +191,8 @@ func CheckDPCertificatePair(auth, pb *x509.Certificate) error {
 		return mismatch("signature algorithm")
 	case !bytes.Equal(auth.RawIssuer, pb.RawIssuer):
 		return mismatch("issuer")
+	case !namesMatch(auth.Subject.Names, pb.Subject.Names):
+		return mismatch("subject")
 	}
 
 	authAlg, okAuth := publicKeyAlgorithm(auth)
@@ -249,24 +252,30 @@ func comparableExtensions(cert *x509.Certificate) map[string]extensionValue {
 // SGP.22 v2.5 section 4.5.2.1.0.5
 // SGP.22 v3.1 section 4.5.2.1.0.5
 func CheckDPTLSSubject(tls, sig *x509.Certificate) error {
-	tlsNames, sigNames := withoutCommonName(tls), withoutCommonName(sig)
-
-	if len(tlsNames) != len(sigNames) {
+	if !namesMatch(withoutCommonName(tls), withoutCommonName(sig)) {
 		return fmt.Errorf("%w: CERT.DP.TLS subject %q and %q differ beyond commonName", ErrDPCertificateMismatch, tls.Subject, sig.Subject)
 	}
 
-	for i := range tlsNames {
-		a, b := tlsNames[i], sigNames[i]
+	return nil
+}
+
+func namesMatch(x, y []pkix.AttributeTypeAndValue) bool {
+	if len(x) != len(y) {
+		return false
+	}
+
+	for i := range x {
+		a, b := x[i], y[i]
 
 		as, okA := a.Value.(string)
 		bs, okB := b.Value.(string)
 
 		if !a.Type.Equal(b.Type) || !okA || !okB || !caseIgnoreMatch(as, bs) {
-			return fmt.Errorf("%w: CERT.DP.TLS subject %q and %q differ beyond commonName", ErrDPCertificateMismatch, tls.Subject, sig.Subject)
+			return false
 		}
 	}
 
-	return nil
+	return true
 }
 
 func withoutCommonName(cert *x509.Certificate) []pkix.AttributeTypeAndValue {

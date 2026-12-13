@@ -42,3 +42,26 @@ jobs:
         env:
           SOFTHSM2_LIB: /home/runner/softhsm/build/src/lib/libsofthsm2.so
         run: go test -cover ./...
+
+  hsm-session-key-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: quay.io/fedora/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
+    steps:
+      - name: Install Kryoptic
+        run: dnf -y install kryoptic gcc git tar gzip
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+
+      - name: HSM session key tests
+        shell: bash
+        env:
+          SOFTHSM2_LIB: /usr/lib64/pkcs11/libkryoptic_pkcs11.so
+        run: |
+          go test -count=1 -v -run 'PKCS11|HSM' ./internal/signer ./internal/es9plus ./cmd/esim | tee hsm.log
+          ! grep -q -- '--- SKIP: TestPKCS11Agree' hsm.log

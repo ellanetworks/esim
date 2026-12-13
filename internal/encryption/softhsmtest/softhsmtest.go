@@ -105,6 +105,16 @@ func setUp(library string) (*Token, error) {
 		return nil, err
 	}
 
+	kryoptic := filepath.Join(dir, "kryoptic.conf")
+	if err := os.WriteFile(kryoptic, []byte("[[slots]]\nslot = 1\ndbtype = \"sqlite\"\ndbargs = \""+
+		filepath.Join(tokens, "kryoptic.sql")+"\"\n"), 0o600); err != nil {
+		return nil, err
+	}
+
+	if err := os.Setenv("KRYOPTIC_CONF", kryoptic); err != nil {
+		return nil, err
+	}
+
 	pinFile := filepath.Join(dir, "pin")
 	if err := os.WriteFile(pinFile, []byte(userPIN+"\n"), 0o600); err != nil {
 		return nil, err
@@ -218,6 +228,31 @@ func (tok *Token) RSA(t testing.TB, label string, bits int) {
 	})
 }
 
+func (tok *Token) EC(t testing.TB, label string, curve []byte) {
+	t.Helper()
+
+	tok.generate(t, label, func(ctx *pkcs11.Ctx, session pkcs11.SessionHandle) error {
+		_, _, err := ctx.GenerateKeyPair(session,
+			[]*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_EC_KEY_PAIR_GEN, nil)},
+			[]*pkcs11.Attribute{
+				pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+				pkcs11.NewAttribute(pkcs11.CKA_VERIFY, true),
+				pkcs11.NewAttribute(pkcs11.CKA_EC_PARAMS, curve),
+				pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+			},
+			[]*pkcs11.Attribute{
+				pkcs11.NewAttribute(pkcs11.CKA_TOKEN, true),
+				pkcs11.NewAttribute(pkcs11.CKA_PRIVATE, true),
+				pkcs11.NewAttribute(pkcs11.CKA_SENSITIVE, true),
+				pkcs11.NewAttribute(pkcs11.CKA_EXTRACTABLE, false),
+				pkcs11.NewAttribute(pkcs11.CKA_SIGN, true),
+				pkcs11.NewAttribute(pkcs11.CKA_LABEL, label),
+			})
+
+		return err
+	})
+}
+
 func (tok *Token) generate(t testing.TB, label string, gen func(*pkcs11.Ctx, pkcs11.SessionHandle) error) {
 	t.Helper()
 
@@ -256,4 +291,36 @@ func (tok *Token) WrongPINFile(t testing.TB) string {
 	}
 
 	return path
+}
+
+func (tok *Token) SessionObjects(t testing.TB) int {
+	t.Helper()
+
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+
+	session, err := tok.ctx.OpenSession(tok.slot, pkcs11.CKF_SERIAL_SESSION)
+	if err != nil {
+		t.Fatalf("open a SoftHSM2 session: %v", err)
+	}
+
+	defer func() { _ = tok.ctx.CloseSession(session) }()
+
+	if err := tok.ctx.Login(session, pkcs11.CKU_USER, userPIN); err != nil &&
+		err != pkcs11.Error(pkcs11.CKR_USER_ALREADY_LOGGED_IN) {
+		t.Fatalf("log in to SoftHSM2: %v", err)
+	}
+
+	if err := tok.ctx.FindObjectsInit(session, []*pkcs11.Attribute{pkcs11.NewAttribute(pkcs11.CKA_TOKEN, false)}); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tok.ctx.FindObjectsFinal(session) }()
+
+	found, _, err := tok.ctx.FindObjects(session, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return len(found)
 }

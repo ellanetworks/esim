@@ -24,6 +24,7 @@ type Config struct {
 	Auth           AuthStore
 	ProfileTypes   ProfileTypeStore
 	Profiles       ProfileStore
+	AuditLogs      AuditLogStore
 	SMDPAddress    string
 	Encryption     Encryption
 	EncryptionKey  string
@@ -126,6 +127,10 @@ func routes(cfg Config, a *auth) []route {
 		{"POST /api/v1/encryption/rotate", PermManageEncryption, a.needsLogin(RotateEncryptionKeys(a))},
 		{"POST /api/v1/backup", PermBackup, Backup(a)},
 		{"POST /api/v1/restore", PermRestore, a.needsLogin(Restore(a))},
+
+		{"GET /api/v1/logs/audit", PermListAuditLogs, ListAuditLogs(a)},
+		{"GET /api/v1/logs/audit/retention", PermGetAuditRetention, GetAuditLogRetentionPolicy(a)},
+		{"PUT /api/v1/logs/audit/retention", PermSetAuditRetention, UpdateAuditLogRetentionPolicy(a)},
 
 		{"GET /api/v1/users", PermManageUsers, a.needsLogin(ListUsers(a))},
 		{"POST /api/v1/users", PermManageUsers, a.needsLogin(CreateUser(a))},

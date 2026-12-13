@@ -255,6 +255,15 @@ describe("EsimProfiles", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Confirmation code/), {
       target: { value: "1234" },
     });
+    fireEvent.change(within(dialog).getByLabelText("Expiry date"), {
+      target: { value: "2000-01-01" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Create" }),
+    ).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Expiry date"), {
+      target: { value: "2999-01-31" },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
 
     expect(
@@ -271,6 +280,7 @@ describe("EsimProfiles", () => {
       body: {
         eid: "89049032123451234512345678901235",
         confirmation_code: "1234",
+        expires_at: new Date(2999, 1, 1).toISOString(),
       },
     });
   });
@@ -418,6 +428,7 @@ describe("EsimProfiles", () => {
       "Confirmation code",
       "Download attempts",
       "Created",
+      "Expires",
     ]) {
       expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
     }

@@ -170,7 +170,7 @@ func TestRSPSessionExpiry(t *testing.T) {
 	if err := d.CreateRSPSession(ctx, RSPSession{
 		TransactionID: txid, ServerChallenge: make([]byte, 16), EUICCCISKI: make([]byte, 20), CreatedAt: now,
 		ExpiresAt: now.Add(time.Minute),
-	}, 1); err != nil {
+	}, 1, 1); err != nil {
 		t.Fatal(err)
 	}
 

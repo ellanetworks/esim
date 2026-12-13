@@ -2,6 +2,7 @@ package es9plus_test
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/db/dbtest"
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/es9plus"
 	"github.com/ellanetworks/esim/internal/euiccsim"
 	"github.com/ellanetworks/esim/internal/labpki"
@@ -78,6 +80,7 @@ type env struct {
 	euicc   []byte
 	eum     []byte
 	euiccSK signer.Signer
+	creds   *es9plus.Credentials
 }
 
 func read(t *testing.T, path string) []byte {
@@ -92,10 +95,13 @@ func read(t *testing.T, path string) []byte {
 }
 
 type options struct {
-	maxDownloadAttempts int
-	maxCCAttempts       int
-	maxSessions         int
-	rateBurst           int
+	maxDownloadAttempts   int
+	maxCCAttempts         int
+	keyRenewalAttempts    int
+	maxSessions           int
+	maxInitiatedPerSource int
+	rateBurst             int
+	hsm                   *encryption.PKCS11Config
 }
 
 func newEnv(t *testing.T, opts options) *env {
@@ -116,9 +122,15 @@ func newEnv(t *testing.T, opts options) *env {
 
 	now := time.Now()
 
+	var dppbPublic *ecdsa.PublicKey
+
+	if opts.hsm != nil {
+		dppbPublic = hsmPublicKey(t, *opts.hsm)
+	}
+
 	set, err := labpki.Mint(labpki.Request{
 		FQDN: smdpAddress, Organization: "Ella Test", SMDPOID: labpki.DefaultSMDPOID, NotBefore: now.Add(-time.Hour),
-		NotAfter: now.AddDate(0, 0, 30), CI: ci, CIKey: ciKey,
+		NotAfter: now.AddDate(0, 0, 30), CI: ci, CIKey: ciKey, DPPbPublic: dppbPublic,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,10 +142,12 @@ func newEnv(t *testing.T, opts options) *env {
 
 	creds, err := es9plus.LoadCredentials([]string{pkiData + "CERT_CI_SIG_NIST.pem"},
 		es9plus.KeyPair{Certificate: filepath.Join(dir, "dpauth.pem"), Key: filepath.Join(dir, "dpauth.key")},
-		es9plus.KeyPair{Certificate: filepath.Join(dir, "dppb.pem"), Key: filepath.Join(dir, "dppb.key")}, now)
+		es9plus.KeyPair{Certificate: filepath.Join(dir, "dppb.pem"), Key: filepath.Join(dir, "dppb.key"), PKCS11: opts.hsm}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(func() { _ = creds.Close() })
 
 	tlsCert, err := tls.LoadX509KeyPair(filepath.Join(dir, "dptls.pem"), filepath.Join(dir, "dptls.key"))
 	if err != nil {
@@ -164,7 +178,8 @@ func newEnv(t *testing.T, opts options) *env {
 		Address: smdpAddress, Credentials: creds, DB: database, Now: c.Now, Logger: rec.Logger(), Metrics: metrics,
 		TracerProvider:      sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)),
 		MaxDownloadAttempts: opts.maxDownloadAttempts, MaxCCAttempts: opts.maxCCAttempts, MaxSessions: opts.maxSessions,
-		RateBurst: opts.rateBurst,
+		RateBurst: opts.rateBurst, TransportKeyRenewalAttempts: opts.keyRenewalAttempts,
+		MaxInitiatedPerSource: opts.maxInitiatedPerSource,
 	}).Handler())
 	srv.TLS = es9plus.TLSConfig(tlsCert)
 	srv.StartTLS()
@@ -184,7 +199,7 @@ func newEnv(t *testing.T, opts options) *env {
 
 	e := &env{
 		t: t, db: database, srv: srv, clock: c, rec: rec, spans: spans, metrics: registry, ci: ci, store: creds.CIs, eid: chain.EID, euicc: euiccDER,
-		eum: eumDER, euiccSK: euiccSK,
+		eum: eumDER, euiccSK: euiccSK, creds: creds,
 	}
 	if _, err := e.db.CreateProfileType(ctx, testType(), e.clock.Now()); err != nil {
 		t.Fatal(err)
@@ -739,55 +754,8 @@ func TestInsufficientMemory(t *testing.T) {
 	_, f, err := l.Download(t.Context(), code, "")
 	expectFailure(t, euiccsim.BindingJSON, f, err, "8.1", "4.8", 0)
 
-	if e.state() != db.StateReleased {
-		t.Fatalf("state = %s", e.state())
-	}
-}
-
-func TestTemporaryInstallationError(t *testing.T) {
-	e := newEnv(t, options{})
-	code := e.order("", "")
-	l := e.lpa(euiccsim.BindingJSON)
-	ctx := t.Context()
-	mid := matchingID(t, code)
-
-	s, _, _ := l.InitiateAuthentication(ctx, smdpAddress)
-	if f, err := l.AuthenticateClient(ctx, s, mid); f != nil || err != nil {
-		t.Fatal(f, err)
-	}
-
-	bound, f, err := l.GetBoundProfilePackage(ctx, s, "")
-	if f != nil || err != nil {
-		t.Fatal(f, err)
-	}
-
-	l.EUICC.FreeMemory = 16
-
-	res, err := l.Install(s, bound)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if res.PIR.Data.Error == nil {
-		t.Fatal("expected an installation error")
-	}
-
-	if f, err := l.HandleNotification(ctx, &rspasn1.PendingNotification{ProfileInstallationResult: res.PIR}); f != nil || err != nil {
-		t.Fatal(f, err)
-	}
-
-	if e.state() != db.StateDownloaded {
-		t.Fatalf("state = %s, want downloaded", e.state())
-	}
-
-	l.EUICC.FreeMemory = 64 << 10
-
-	if _, f, err := l.Download(ctx, code, ""); f != nil || err != nil {
-		t.Fatal(f, err)
-	}
-
-	if e.state() != db.StateInstalled {
-		t.Fatalf("state = %s, want installed", e.state())
+	if e.state() != db.StateError {
+		t.Fatalf("state = %s, want error", e.state())
 	}
 }
 

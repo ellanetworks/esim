@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/golang-jwt/jwt/v5"
@@ -83,6 +84,9 @@ const (
 	PermManageEncryption  Permission = "encryption:manage"
 	PermBackup            Permission = "backup:create"
 	PermRestore           Permission = "backup:restore"
+	PermListAuditLogs     Permission = "audit_logs:list"
+	PermGetAuditRetention Permission = "audit_logs:get_retention"
+	PermSetAuditRetention Permission = "audit_logs:set_retention"
 )
 
 var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles}
@@ -92,6 +96,7 @@ var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, Pe
 var permissions = map[db.Role][]Permission{
 	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
 		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermManageEncryption, PermBackup, PermRestore,
+		PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
 	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
@@ -107,10 +112,12 @@ func validRole(role db.Role) bool {
 }
 
 type Principal struct {
-	UserID   int64
-	Email    string
-	Role     db.Role
-	APIToken bool
+	UserID    int64
+	Email     string
+	Role      db.Role
+	APIToken  bool
+	TokenID   string
+	TokenName string
 }
 
 type principalKey struct{}
@@ -122,6 +129,7 @@ func PrincipalFrom(ctx context.Context) (Principal, bool) {
 
 type auth struct {
 	cfg        Config
+	auditor    *audit.Logger
 	dummyHash  func() []byte
 	logins     *rateLimiter
 	failures   *rateLimiter
@@ -148,8 +156,14 @@ func newAuth(cfg Config) *auth {
 
 	go dummyHash()
 
+	var store audit.Store
+	if cfg.AuditLogs != nil {
+		store = cfg.AuditLogs
+	}
+
 	return &auth{
 		cfg:       cfg,
+		auditor:   audit.New(cfg.Logger, store),
 		dummyHash: dummyHash,
 		logins:    newRateLimiter(LoginRateLimit, LoginRateWindow, cfg.Now),
 		failures:  newRateLimiter(AccountFailureLimit, AccountFailureWindow, cfg.Now),
@@ -238,12 +252,14 @@ func (a *auth) principal(r *http.Request) (Principal, error) {
 
 	var (
 		userID int64
+		apiTok db.APIToken
 		err    error
 	)
 
 	isAPIToken := strings.HasPrefix(token, APITokenPrefix)
 	if isAPIToken {
-		userID, err = a.checkAPIToken(r.Context(), token)
+		apiTok, err = a.checkAPIToken(r.Context(), token)
+		userID = apiTok.UserID
 	} else {
 		userID, err = a.checkAccessToken(r.Context(), token)
 	}
@@ -257,33 +273,35 @@ func (a *auth) principal(r *http.Request) (Principal, error) {
 		return Principal{}, storeError("get user", err)
 	}
 
-	return Principal{UserID: u.ID, Email: u.Email, Role: u.Role, APIToken: isAPIToken}, nil
+	return Principal{
+		UserID: u.ID, Email: u.Email, Role: u.Role, APIToken: isAPIToken, TokenID: apiTok.TokenID, TokenName: apiTok.Name,
+	}, nil
 }
 
-func (a *auth) checkAPIToken(ctx context.Context, token string) (int64, error) {
+func (a *auth) checkAPIToken(ctx context.Context, token string) (db.APIToken, error) {
 	tokenID, secret, ok := strings.Cut(strings.TrimPrefix(token, APITokenPrefix), "_")
 	if !ok || tokenID == "" || secret == "" {
-		return 0, errInvalidToken
+		return db.APIToken{}, errInvalidToken
 	}
 
 	t, err := a.cfg.Auth.GetAPITokenByTokenID(ctx, tokenID)
 	if err != nil {
-		return 0, storeError("get API token", err)
+		return db.APIToken{}, storeError("get API token", err)
 	}
 
 	hash := sha256.Sum256([]byte(secret))
 	if subtle.ConstantTimeCompare(hash[:], t.TokenHash) != 1 {
-		return 0, errInvalidToken
+		return db.APIToken{}, errInvalidToken
 	}
 
 	now := a.cfg.Now()
 	if !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt) {
-		return 0, errors.New("API token expired")
+		return db.APIToken{}, errors.New("API token expired")
 	}
 
 	a.touch(ctx, t.ID, now)
 
-	return t.UserID, nil
+	return t, nil
 }
 
 func (a *auth) touch(ctx context.Context, id int64, now time.Time) {
@@ -367,7 +385,7 @@ func (a *auth) checkAccessToken(ctx context.Context, token string) (int64, error
 func (a *auth) authorize(perm Permission, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := PrincipalFrom(r.Context()); !ok || !allowed(p.Role, perm) {
-			writeError(r.Context(), w, http.StatusForbidden, "Forbidden", nil, a.cfg.Logger)
+			a.forbid(w, r, "Forbidden", fmt.Sprintf("role %d lacks the permission %s", p.Role, perm))
 			return
 		}
 
@@ -378,7 +396,7 @@ func (a *auth) authorize(perm Permission, next http.Handler) http.Handler {
 func (a *auth) needsLogin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, _ := PrincipalFrom(r.Context()); p.APIToken {
-			writeError(r.Context(), w, http.StatusForbidden, "This needs a login, not an API token", nil, a.cfg.Logger)
+			a.forbid(w, r, "This needs a login, not an API token", "an API token cannot be used here")
 			return
 		}
 
@@ -490,6 +508,15 @@ func (a *auth) audit(r *http.Request, action, actor, details string) {
 		actor = actor[:maxActorLength]
 	}
 
-	a.cfg.Logger.InfoContext(r.Context(), "audit event", slog.String("action", action), slog.String("actor", actor),
-		slog.String("ip", clientIP(r)), slog.String("details", details))
+	if p, ok := PrincipalFrom(r.Context()); ok && p.APIToken {
+		details += fmt.Sprintf(" (API token %s, %s)", p.TokenID, p.TokenName)
+	}
+
+	a.auditor.Log(r.Context(), action, actor, clientIP(r), details)
+}
+
+func (a *auth) forbid(w http.ResponseWriter, r *http.Request, msg, reason string) {
+	p, _ := PrincipalFrom(r.Context())
+	a.audit(r, "user_authorization", p.Email, fmt.Sprintf("Forbidden: %s %s: %s", r.Method, r.URL.Path, reason))
+	writeError(r.Context(), w, http.StatusForbidden, msg, nil, a.cfg.Logger)
 }

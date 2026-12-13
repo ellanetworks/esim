@@ -132,7 +132,7 @@ func (m *Manager) probe(ctx context.Context) {
 			continue
 		}
 
-		err := m.probeKey()
+		err := m.probeKey(ctx)
 
 		m.metrics.setKeyAvailable(err == nil)
 
@@ -154,14 +154,14 @@ func (m *Manager) probe(ctx context.Context) {
 	}
 }
 
-func (m *Manager) probeKey() error {
+func (m *Manager) probeKey(ctx context.Context) error {
 	if err := m.rejectedErr(); err != nil {
 		return err
 	}
 
 	k, err := m.cfg.Key.load()
 	if err != nil {
-		m.rejectPIN(err)
+		m.rejectPIN(ctx, err)
 		return err
 	}
 

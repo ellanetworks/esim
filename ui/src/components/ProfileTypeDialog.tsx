@@ -156,6 +156,8 @@ export function CreateProfileTypeDialog({ onClose }: { onClose: () => void }) {
       createProfileType(name, {
         ...settings,
         pin: defaultProfileTypeSettings().pin,
+        refuse_field_test_euiccs:
+          defaultProfileTypeSettings().refuse_field_test_euiccs,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["profileTypes"] });
@@ -576,6 +578,33 @@ export function EditPINPolicyDialog({
           fullWidth
         />
       </Box>
+    </EditSettingsDialog>
+  );
+}
+
+export function EditDownloadPolicyDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [refuse, setRefuse] = useState(profileType.refuse_field_test_euiccs);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Download Policy"
+      valid
+      patch={() => ({ refuse_field_test_euiccs: refuse })}
+      onClose={onClose}
+    >
+      <FormControlLabel
+        label="Refuse Field-Test eUICCs"
+        control={
+          <Switch
+            checked={refuse}
+            onChange={(e) => setRefuse(e.target.checked)}
+          />
+        }
+      />
     </EditSettingsDialog>
   );
 }

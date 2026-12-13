@@ -3,8 +3,11 @@ package labpki_test
 import (
 	"crypto/x509"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,14 +114,14 @@ func TestMintRejectsIncompleteRequests(t *testing.T) {
 	}
 }
 
-func mint(t *testing.T, crlURL string) *labpki.Set {
+func mint(t *testing.T, crlURLs ...string) *labpki.Set {
 	t.Helper()
 
 	ciCert, ciKey := ci(t)
 	now := time.Now()
 
 	set, err := labpki.Mint(labpki.Request{
-		FQDN: "smdp.lab.example", Organization: "Ella Lab", SMDPOID: labpki.DefaultSMDPOID, CRLURL: crlURL,
+		FQDN: "smdp.lab.example", Organization: "Ella Lab", SMDPOID: labpki.DefaultSMDPOID, CRLURLs: crlURLs,
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), CI: ciCert, CIKey: ciKey,
 	})
 	if err != nil {
@@ -128,8 +131,16 @@ func mint(t *testing.T, crlURL string) *labpki.Set {
 	return set
 }
 
+func testCI(t *testing.T) *x509.Certificate {
+	t.Helper()
+
+	cert, _ := ci(t)
+
+	return cert
+}
+
 func TestCRLDistributionPoints(t *testing.T) {
-	if got := mint(t, "").DPAuth.Certificate.CRLDistributionPoints; len(got) != 0 {
+	if got, want := mint(t).DPAuth.Certificate.CRLDistributionPoints, pki.CRLURLs(testCI(t)); len(want) == 0 || !slices.Equal(got, want) {
 		t.Fatalf("cRLDistributionPoints without a URL = %v", got)
 	}
 
@@ -149,7 +160,7 @@ func TestCRLDistributionPoints(t *testing.T) {
 
 	for _, bad := range []string{"crl.lab.example", "ftp://crl.lab.example/ci.crl", "http://"} {
 		if _, err := labpki.Mint(labpki.Request{
-			FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, CRLURL: bad, NotBefore: time.Now(),
+			FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, CRLURLs: []string{bad}, NotBefore: time.Now(),
 			NotAfter: time.Now().Add(time.Hour), CI: ciCert, CIKey: ciKey,
 		}); err == nil {
 			t.Errorf("%q: minted", bad)
@@ -165,7 +176,7 @@ func TestWriteRefusesToOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := mint(t, "").Write(dir, false); !errors.Is(err, labpki.ErrExists) {
+	if err := mint(t).Write(dir, false); !errors.Is(err, labpki.ErrExists) {
 		t.Fatalf("Write over an existing file = %v, want ErrExists", err)
 	}
 
@@ -190,7 +201,7 @@ func TestWriteForceRestrictsKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	set := mint(t, "")
+	set := mint(t)
 	if err := set.Write(dir, true); err != nil {
 		t.Fatal(err)
 	}
@@ -207,5 +218,64 @@ func TestWriteForceRestrictsKeys(t *testing.T) {
 
 	if err := signer.MatchesCertificate(key, set.DPAuth.Certificate); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCRL(t *testing.T) {
+	ciCert, ciKey := ci(t)
+	urls := []string{"http://ci.test.example.com/CRL-1.crl", "http://ci.test.example.com/CRL-2.crl"}
+	set := mint(t, urls...)
+
+	crl, err := pki.ParseCRL(set.CRL, ciCert)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(crl.URLs, urls) || len(crl.List.RevokedCertificateEntries) != 0 {
+		t.Fatalf("CRL URLs %v, entries %d", crl.URLs, len(crl.List.RevokedCertificateEntries))
+	}
+
+	for _, i := range []labpki.Issued{set.DPAuth, set.DPPb, set.DPTLS} {
+		if !crl.Covers(i.Certificate) || crl.Revoked(i.Certificate) {
+			t.Fatalf("%s: covered %t, revoked %t", i.Certificate.Subject, crl.Covers(i.Certificate), crl.Revoked(i.Certificate))
+		}
+	}
+
+	dir := t.TempDir()
+	if err := set.Write(dir, false); err != nil {
+		t.Fatal(err)
+	}
+
+	store := pki.NewStore()
+	if _, err := store.Add(ciCert.Raw); err != nil {
+		t.Fatal(err)
+	}
+
+	checker, err := pki.NewCRLChecker(store, []string{filepath.Join(dir, "ci.crl")}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store.SetRevocationChecker(checker)
+
+	if _, err := store.VerifyServerCertificate(set.DPAuth.Certificate.Raw, pki.RoleDPAuth, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	ov3, err := os.ReadFile("../pki/testdata/variant_ov3/CERT_CI_SIG_NIST.der")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov3CI, err := x509.ParseCertificate(ov3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := labpki.Mint(labpki.Request{
+		FQDN: "a.b", Organization: "O", SMDPOID: labpki.DefaultSMDPOID, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour),
+		CI: ov3CI, CIKey: ciKey,
+	}); err == nil || !strings.Contains(err.Error(), "CRL URL") {
+		t.Fatalf("CI without cRLDistributionPoints = %v", err)
 	}
 }

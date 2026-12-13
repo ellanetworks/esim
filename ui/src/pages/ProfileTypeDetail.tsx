@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import {
   EditApplicationsDialog,
   EditBrandingDialog,
+  EditDownloadPolicyDialog,
   EditPINPolicyDialog,
   EditPLMNListDialog,
   EditServicesDialog,
@@ -43,6 +44,7 @@ type Editing =
   | "usim"
   | "isim"
   | "pin"
+  | "download"
   | "delete";
 
 const PLMN_KEYS: PLMNListKey[] = ["hplmnwact", "oplmnwact", "fplmn"];
@@ -113,6 +115,14 @@ function Cards({
         </InfoRow>
         <InfoRow label="PIN attempts">{t.pin.pin_attempts}</InfoRow>
         <InfoRow label="PUK attempts">{t.pin.puk_attempts}</InfoRow>
+      </InfoCard>
+      <InfoCard
+        title="Download Policy"
+        action={edit("download", "Edit download policy")}
+      >
+        <InfoRow label="Field-Test eUICCs">
+          {t.refuse_field_test_euiccs ? "Refused" : "Allowed"}
+        </InfoRow>
       </InfoCard>
       <InfoCard
         title="USIM Services"
@@ -238,6 +248,9 @@ export default function ProfileTypeDetail() {
       )}
       {t && editing === "pin" && (
         <EditPINPolicyDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "download" && (
+        <EditDownloadPolicyDialog profileType={t} onClose={close} />
       )}
       {editing === "delete" && (
         <ConfirmDialog

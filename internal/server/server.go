@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/es9plus"
+	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/ellanetworks/esim/version"
 	"github.com/prometheus/client_golang/prometheus"
@@ -30,6 +32,9 @@ import (
 const (
 	shutdownTimeout   = 5 * time.Second
 	readHeaderTimeout = 10 * time.Second
+	readTimeout       = time.Minute
+	writeTimeout      = 5 * time.Minute
+	idleTimeout       = 120 * time.Second
 	CheckDatabase     = "database"
 	CheckEncryption   = "encryption"
 )
@@ -46,12 +51,14 @@ type Config struct {
 	OTLPEndpoint   string
 	TracerProvider trace.TracerProvider
 	Logger         *slog.Logger
+	KeyLoads       []string
 }
 
 type ES9Plus struct {
 	Listener    net.Listener
 	TLS         *tls.Config
 	Credentials *es9plus.Credentials
+	CRLs        *pki.CRLChecker
 }
 
 const (
@@ -81,6 +88,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		if cfg.ES9Plus != nil {
 			_ = cfg.ES9Plus.Listener.Close()
 		}
+	}
+
+	auditor := audit.New(cfg.Logger, database)
+
+	for _, load := range cfg.KeyLoads {
+		auditor.Log(ctx, "load_key", "system", "", load)
 	}
 
 	keys := keymanager.New(database, keyManagerConfig(cfg.Encryption, cfg.DBPath, cfg.Logger))
@@ -119,6 +132,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	var background sync.WaitGroup
 
 	background.Go(func() { keys.Run(keysCtx) })
+	background.Go(func() { runDataRetention(keysCtx, database, cfg.Logger) })
 
 	defer func() {
 		stopKeys()
@@ -147,6 +161,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			Auth:           database,
 			ProfileTypes:   database,
 			Profiles:       database,
+			AuditLogs:      database,
 			SMDPAddress:    cfg.SMDPAddress,
 			Encryption:     encryptionSvc,
 			EncryptionKey:  cfg.Encryption.Key.Type,
@@ -158,6 +173,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			Logger:         cfg.Logger,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 		TLSConfig:         cfg.TLS,
 	}
 
@@ -294,6 +312,10 @@ func newRegistry(
 
 	if e != nil {
 		registry.MustRegister(certificatesCollector{expiries: certificateExpiries(e)})
+
+		if e.CRLs != nil {
+			registry.MustRegister(e.CRLs.Collectors()...)
+		}
 	}
 
 	return registry

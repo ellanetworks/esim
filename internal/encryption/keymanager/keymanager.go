@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
 )
@@ -95,6 +96,7 @@ type Manager struct {
 	configured bool
 	rejected   error
 	onChange   func(locked bool)
+	auditor    *audit.Logger
 }
 
 func New(d *db.DB, cfg Config) *Manager {
@@ -108,7 +110,7 @@ func New(d *db.DB, cfg Config) *Manager {
 
 	m := &Manager{
 		db: d, cfg: cfg, metrics: newMetrics(), wake: make(chan struct{}, 1), changed: make(chan struct{}, 1),
-		tidying: make(chan struct{}, 1),
+		tidying: make(chan struct{}, 1), auditor: audit.New(cfg.Logger, d),
 	}
 
 	d.SetKeys(&m.keys)
@@ -219,18 +221,18 @@ func (m *Manager) unlockLocked(ctx context.Context) error {
 	}
 
 	if err := m.checkHighWater(st); err != nil {
-		m.lock(st, "", err)
+		m.lock(ctx, st, "", err)
 		return err
 	}
 
 	advanced := m.advance(st)
 	if advanced {
 		if err := m.raiseHighWater(st); err != nil {
-			return m.fail(st, m.Status().Fingerprint, fmt.Errorf("record the active term: %w", err))
+			return m.fail(ctx, st, m.Status().Fingerprint, fmt.Errorf("record the active term: %w", err))
 		}
 
 		m.installed = digest
-		m.set(Status{Initialized: true, Fingerprint: m.Status().Fingerprint, ActiveTerm: st.ActiveTerm}, nil)
+		m.set(ctx, Status{Initialized: true, Fingerprint: m.Status().Fingerprint, ActiveTerm: st.ActiveTerm}, nil)
 		m.signal()
 
 		if m.isConfigured() {
@@ -253,13 +255,14 @@ func (m *Manager) bootstrap(ctx context.Context) error {
 		if err == nil {
 			m.cfg.Logger.InfoContext(ctx, "encryption key file created", slog.String("path", m.cfg.Key.Path),
 				slog.String("key", ck.Fingerprint()))
+			m.audit(ctx, "create_encryption_key", "Encryption key "+ck.Fingerprint()+" created in "+m.cfg.Key.Path)
 		}
 	}
 
 	if err != nil {
 		err = fmt.Errorf("the encryption key: %w", err)
-		m.rejectPIN(err)
-		m.lock(db.EncryptionKeys{}, "", err)
+		m.rejectPIN(ctx, err)
+		m.lock(ctx, db.EncryptionKeys{}, "", err)
 
 		return err
 	}
@@ -268,7 +271,7 @@ func (m *Manager) bootstrap(ctx context.Context) error {
 
 	sealed, keyring, err := encryption.Initialize(ck)
 	if err != nil {
-		m.lock(db.EncryptionKeys{}, ck.Fingerprint(), err)
+		m.lock(ctx, db.EncryptionKeys{}, ck.Fingerprint(), err)
 		return err
 	}
 
@@ -276,7 +279,7 @@ func (m *Manager) bootstrap(ctx context.Context) error {
 
 	if err := m.db.InitializeEncryption(ctx, sealed); err != nil {
 		m.keys.Lock()
-		m.lock(db.EncryptionKeys{}, ck.Fingerprint(), err)
+		m.lock(ctx, db.EncryptionKeys{}, ck.Fingerprint(), err)
 
 		return err
 	}
@@ -304,7 +307,7 @@ func (m *Manager) advance(st db.EncryptionKeys) bool {
 func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, digest [sha256.Size]byte) error {
 	ck, source, err := m.matchingKey(st)
 	if err != nil {
-		return m.fail(st, "", err)
+		return m.fail(ctx, st, "", err)
 	}
 
 	fingerprint := ck.Fingerprint()
@@ -313,20 +316,20 @@ func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, diges
 	ck.Zeroize()
 
 	if err != nil {
-		return m.fail(st, fingerprint, err)
+		return m.fail(ctx, st, fingerprint, err)
 	}
 
 	if keyring.ActiveTerm() != st.ActiveTerm || !slices.Equal(keyring.Terms(), st.Terms) {
 		keyring.Zeroize()
 
-		return m.fail(st, fingerprint, fmt.Errorf("the keyring's terms %v (active %d) are not the database's %v (active %d)",
+		return m.fail(ctx, st, fingerprint, fmt.Errorf("the keyring's terms %v (active %d) are not the database's %v (active %d)",
 			keyring.Terms(), keyring.ActiveTerm(), st.Terms, st.ActiveTerm))
 	}
 
 	if err := m.raiseHighWater(st); err != nil {
 		keyring.Zeroize()
 
-		return m.fail(st, fingerprint, fmt.Errorf("record the active term: %w", err))
+		return m.fail(ctx, st, fingerprint, fmt.Errorf("record the active term: %w", err))
 	}
 
 	wasLocked := !m.keys.Unlocked()
@@ -334,36 +337,38 @@ func (m *Manager) unlockWithKey(ctx context.Context, st db.EncryptionKeys, diges
 	m.keys.Install(keyring)
 	m.installed = digest
 	m.setConfigured(source == 0)
-	m.set(Status{Initialized: true, Fingerprint: fingerprint, ActiveTerm: st.ActiveTerm}, nil)
+	m.set(ctx, Status{Initialized: true, Fingerprint: fingerprint, ActiveTerm: st.ActiveTerm}, nil)
 	m.signal()
 
 	if wasLocked {
 		m.cfg.Logger.InfoContext(ctx, "encryption keys unlocked", slog.String("key", fingerprint),
 			slog.Uint64("term", uint64(st.ActiveTerm)))
+		m.audit(ctx, "unlock_encryption_keys", fmt.Sprintf("Encryption keys unlocked with key %s, term %d", fingerprint,
+			st.ActiveTerm))
 		m.notify(false)
 	}
 
 	return nil
 }
 
-func (m *Manager) fail(st db.EncryptionKeys, fingerprint string, err error) error {
-	m.rejectPIN(err)
+func (m *Manager) fail(ctx context.Context, st db.EncryptionKeys, fingerprint string, err error) error {
+	m.rejectPIN(ctx, err)
 
 	id, idErr := m.keys.KeyringID()
 	if idErr == nil && bytes.Equal(id, st.KeyringID) {
 		s := m.Status()
 		if s.Detail != err.Error() {
-			m.cfg.Logger.Warn("cannot reload the encryption keys: this node keeps its current keys",
+			m.cfg.Logger.WarnContext(ctx, "cannot reload the encryption keys: this node keeps its current keys",
 				slog.Any("error", err))
 		}
 
 		s.Detail = err.Error()
-		m.set(s, nil)
+		m.set(ctx, s, nil)
 
 		return err
 	}
 
-	m.lock(st, fingerprint, err)
+	m.lock(ctx, st, fingerprint, err)
 
 	return err
 }
@@ -400,7 +405,7 @@ func (m *Manager) signal() {
 	}
 }
 
-func (m *Manager) lock(st db.EncryptionKeys, fingerprint string, err error) {
+func (m *Manager) lock(ctx context.Context, st db.EncryptionKeys, fingerprint string, err error) {
 	wasUnlocked := m.keys.Unlocked()
 
 	if wasUnlocked {
@@ -409,7 +414,7 @@ func (m *Manager) lock(st db.EncryptionKeys, fingerprint string, err error) {
 
 	m.keys.Lock()
 	m.installed = [sha256.Size]byte{}
-	m.set(Status{
+	m.set(ctx, Status{
 		Initialized: st.Initialized(), Locked: true, Fingerprint: fingerprint, ActiveTerm: st.ActiveTerm,
 		Detail: err.Error(),
 	}, err)
@@ -429,7 +434,7 @@ func (m *Manager) notify(locked bool) {
 	}
 }
 
-func (m *Manager) set(s Status, err error) {
+func (m *Manager) set(ctx context.Context, s Status, err error) {
 	m.mu.Lock()
 	previous := m.status
 	m.status = s
@@ -438,8 +443,9 @@ func (m *Manager) set(s Status, err error) {
 	m.metrics.setLocked(s.Locked)
 
 	if err != nil && (!previous.Locked || previous.Detail != s.Detail) {
-		m.cfg.Logger.Error("encryption keys locked: this node cannot read or write secrets until it unlocks",
+		m.cfg.Logger.ErrorContext(ctx, "encryption keys locked: this node cannot read or write secrets until it unlocks",
 			slog.Any("error", err))
+		m.audit(ctx, "lock_encryption_keys", "Encryption keys locked: "+err.Error())
 	}
 }
 
@@ -450,14 +456,19 @@ func (m *Manager) setDetail(err error) {
 	m.status.Detail = err.Error()
 }
 
-func (m *Manager) rejectPIN(err error) {
+func (m *Manager) rejectPIN(ctx context.Context, err error) {
 	if !errors.Is(err, encryption.ErrPINRejected) {
 		return
 	}
 
 	m.mu.Lock()
+	first := m.rejected == nil
 	m.rejected = fmt.Errorf("%w: fix the PIN and restart Ella eSIM", err)
 	m.mu.Unlock()
+
+	if first {
+		m.audit(ctx, "reject_encryption_key_pin", "PIN rejected: "+err.Error())
+	}
 }
 
 func (m *Manager) rejectedErr() error {
@@ -554,6 +565,5 @@ func fingerprints(st db.EncryptionKeys) []string {
 }
 
 func (m *Manager) audit(ctx context.Context, action, details string) {
-	m.cfg.Logger.InfoContext(ctx, "audit event", slog.String("action", action), slog.String("actor", "system"),
-		slog.String("details", details))
+	m.auditor.Log(ctx, action, "system", "", details)
 }

@@ -157,6 +157,29 @@ func TestAWrongKeyLocksAndTheRightKeyUnlocks(t *testing.T) {
 	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) {
 		t.Fatal("the JWT secret changed")
 	}
+
+	logs, _, err := n.db.ListAuditLogs(t.Context(), db.AuditLogFilters{}, 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	actions := map[string]int{}
+
+	for _, l := range logs {
+		if l.Actor != "system" {
+			t.Errorf("actor of %+v", l)
+		}
+
+		actions[l.Action]++
+	}
+
+	for action, want := range map[string]int{
+		"create_encryption_key": 1, "initialize_encryption": 1, "unlock_encryption_keys": 2, "lock_encryption_keys": 1,
+	} {
+		if actions[action] != want {
+			t.Errorf("%s audited %d times, want %d: %v", action, actions[action], want, actions)
+		}
+	}
 }
 
 func TestAMissingKeyFileLocksAnInitializedNode(t *testing.T) {

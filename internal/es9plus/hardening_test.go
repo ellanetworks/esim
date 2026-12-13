@@ -309,13 +309,14 @@ func TestPIRIsVerifiedWithTheBoundCertificate(t *testing.T) {
 	if err := e.db.CreateRSPSession(ctx, db.RSPSession{
 		TransactionID: txid, ServerChallenge: make([]byte, 16), EUICCCISKI: e.ci.SubjectKeyId, CreatedAt: now,
 		ExpiresAt: now.Add(es9plus.DefaultSessionTTL),
-	}, es9plus.DefaultMaxSessions); err != nil {
+	}, es9plus.DefaultMaxSessions, es9plus.DefaultMaxSessions); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := e.db.Authenticate(ctx, db.Authentication{
 		TransactionID: txid, OrderID: o.ID, SmdpSignature2: []byte{1},
-		EUICC: db.EUICC{EID: e.eid, EUICCCertificate: e.eum, EUMCertificate: e.eum, EUICCInfo2: []byte{1}, DeviceInfo: []byte{1}},
+		EUICC:     db.EUICC{EID: e.eid, EUICCCertificate: e.eum, EUMCertificate: e.eum, EUICCInfo2: []byte{1}, DeviceInfo: []byte{1}},
+		ExpiresAt: now.Add(es9plus.DefaultSessionTTL),
 	}, now); err != nil {
 		t.Fatal(err)
 	}

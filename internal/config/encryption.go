@@ -28,12 +28,22 @@ type EncryptionKey struct {
 }
 
 type PKCS11Key struct {
+	PKCS11Token `yaml:",inline"`
+	Mechanism   string `yaml:"mechanism"`
+}
+
+type PKCS11Token struct {
 	Library    string `yaml:"library"`
 	TokenLabel string `yaml:"token_label"`
 	Slot       *uint  `yaml:"slot"`
 	PINFile    string `yaml:"pin_file"`
 	KeyLabel   string `yaml:"key_label"`
-	Mechanism  string `yaml:"mechanism"`
+}
+
+func (p PKCS11Token) Config() encryption.PKCS11Config {
+	return encryption.PKCS11Config{
+		Library: p.Library, TokenLabel: p.TokenLabel, Slot: p.Slot, PINFile: p.PINFile, KeyLabel: p.KeyLabel,
+	}
 }
 
 func (e *Encryption) applyDefaults(dbPath string) {
@@ -127,6 +137,30 @@ func (k EncryptionKey) validatePKCS11(name string) error {
 		return fmt.Errorf("%s.file is set but %s.type is %q", name, name, k.Type)
 	case p == nil:
 		return fmt.Errorf("%s.pkcs11 is required", name)
+	}
+
+	if err := p.validateFields(name); err != nil {
+		return err
+	}
+
+	if p.Mechanism != encryption.MechanismAESGCM && p.Mechanism != encryption.MechanismRSAOAEP {
+		return fmt.Errorf("%s.pkcs11.mechanism %q is not supported: use %q or %q", name, p.Mechanism,
+			encryption.MechanismAESGCM, encryption.MechanismRSAOAEP)
+	}
+
+	return p.validateFiles(name)
+}
+
+func (p PKCS11Token) validate(name string) error {
+	if err := p.validateFields(name); err != nil {
+		return err
+	}
+
+	return p.validateFiles(name)
+}
+
+func (p PKCS11Token) validateFields(name string) error {
+	switch {
 	case p.Library == "":
 		return fmt.Errorf("%s.pkcs11.library is required", name)
 	case !filepath.IsAbs(p.Library):
@@ -135,10 +169,13 @@ func (k EncryptionKey) validatePKCS11(name string) error {
 		return fmt.Errorf("%s.pkcs11 needs one of token_label or slot", name)
 	case p.KeyLabel == "":
 		return fmt.Errorf("%s.pkcs11.key_label is required", name)
-	case p.Mechanism != encryption.MechanismAESGCM && p.Mechanism != encryption.MechanismRSAOAEP:
-		return fmt.Errorf("%s.pkcs11.mechanism %q is not supported: use %q or %q", name, p.Mechanism,
-			encryption.MechanismAESGCM, encryption.MechanismRSAOAEP)
-	case p.PINFile == "":
+	}
+
+	return nil
+}
+
+func (p PKCS11Token) validateFiles(name string) error {
+	if p.PINFile == "" {
 		return fmt.Errorf("%s.pkcs11.pin_file is required", name)
 	}
 

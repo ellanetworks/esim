@@ -53,6 +53,7 @@ type KeyFile struct {
 type SMDP struct {
 	Address        string   `yaml:"address"`
 	CICertificates []string `yaml:"ci_certificates"`
+	CRLFiles       []string `yaml:"crl_files"`
 }
 
 type Signing struct {
@@ -61,9 +62,10 @@ type Signing struct {
 }
 
 type SigningKey struct {
-	Type        string  `yaml:"type"`
-	File        KeyFile `yaml:"file"`
-	Certificate string  `yaml:"certificate"`
+	Type        string       `yaml:"type"`
+	File        KeyFile      `yaml:"file"`
+	PKCS11      *PKCS11Token `yaml:"pkcs11"`
+	Certificate string       `yaml:"certificate"`
 }
 
 type ES9Plus struct {
@@ -249,11 +251,11 @@ func (c Config) validateES9Plus() error {
 		return err
 	}
 
-	if err := c.Signing.DPAuth.validate("signing.dpauth"); err != nil {
+	if err := c.Signing.DPAuth.validate("signing.dpauth", false); err != nil {
 		return err
 	}
 
-	return c.Signing.DPPb.validate("signing.dppb")
+	return c.Signing.DPPb.validate("signing.dppb", true)
 }
 
 func (s SMDP) validate() error {
@@ -283,12 +285,28 @@ func (s SMDP) validate() error {
 		}
 	}
 
+	for i, path := range s.CRLFiles {
+		if _, err := os.Stat(path); err != nil {
+			return fmt.Errorf("smdp.crl_files[%d]: %w", i, err)
+		}
+	}
+
 	return nil
 }
 
-func (k SigningKey) validate(name string) error {
-	if k.Type != KeyTypeFile {
+func (k SigningKey) validate(name string, hsm bool) error {
+	switch {
+	case k.Type == KeyTypePKCS11 && hsm:
+		return k.validatePKCS11(name)
+	case k.Type == KeyTypeFile:
+	case hsm:
+		return fmt.Errorf("%s.type %q is not supported: use %q or %q", name, k.Type, KeyTypeFile, KeyTypePKCS11)
+	default:
 		return fmt.Errorf("%s.type %q is not supported: use %q", name, k.Type, KeyTypeFile)
+	}
+
+	if k.PKCS11 != nil {
+		return fmt.Errorf("%s.pkcs11 is set but %s.type is %q", name, name, k.Type)
 	}
 
 	for _, f := range []struct{ name, path string }{{name + ".file.path", k.File.Path}, {name + ".certificate", k.Certificate}} {
@@ -306,4 +324,21 @@ func (k SigningKey) validate(name string) error {
 	}
 
 	return nil
+}
+
+func (k SigningKey) validatePKCS11(name string) error {
+	switch {
+	case k.File.Path != "":
+		return fmt.Errorf("%s.file is set but %s.type is %q", name, name, k.Type)
+	case k.PKCS11 == nil:
+		return fmt.Errorf("%s.pkcs11 is required", name)
+	case k.Certificate == "":
+		return fmt.Errorf("%s.certificate is required", name)
+	}
+
+	if _, err := os.Stat(k.Certificate); err != nil {
+		return fmt.Errorf("%s.certificate: %w", name, err)
+	}
+
+	return k.PKCS11.validate(name)
 }

@@ -4,9 +4,11 @@ description: RESTful API reference for managing database restores.
 
 # Restore
 
-This path restores the database from a provided backup file. The backup file must be uploaded as the request body. Requires admin privileges and a [login](auth.md#log-in) session: API tokens are refused.
+Requires admin privileges and a [login](auth.md#log-in) session: API tokens are refused.
 
 ## Restore a Backup
+
+This path restores the database from a backup file, uploaded as the request body.
 
 | Method | Path              |
 | ------ | ----------------- |
