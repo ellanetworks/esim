@@ -1,7 +1,9 @@
 package bpp
 
 import (
+	"bytes"
 	"crypto"
+	"crypto/aes"
 	"crypto/ecdh"
 	"crypto/rand"
 	"errors"
@@ -24,42 +26,54 @@ type BindInput struct {
 	StoreMetadata []byte
 	UPP           []byte
 	Signer        crypto.Signer
+	KeyAgreement  KeyAgreement
 	Rand          io.Reader
 }
 
+type SessionCrypto interface {
+	Cipher
+	PublicKey() []byte
+	Close() error
+}
+
+type KeyAgreement interface {
+	Agree(peerUncompressed, sharedInfo []byte) (SessionCrypto, error)
+}
+
 // SGP.22 v2.5 section 2.5.4
-func Bind(in BindInput) ([]byte, error) {
+func Bind(in BindInput) (bound []byte, err error) {
 	r := in.Rand
 	if r == nil {
 		r = rand.Reader
 	}
-
-	otSK, err := ecdh.P256().GenerateKey(r)
-	if err != nil {
-		return nil, err
-	}
-
-	shared, err := SharedSecret(otSK, in.EUICCOtpk)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(shared)
 
 	hostID := make([]byte, hostIDLength)
 	if _, err := io.ReadFull(r, hostID); err != nil {
 		return nil, err
 	}
 
-	keys, err := DeriveSessionKeys(shared, KeyTypeAES, KeyLength, hostID, in.EID)
+	info, err := SharedInfo(KeyTypeAES, KeyLength, hostID, in.EID)
 	if err != nil {
 		return nil, err
 	}
-	defer keys.Zeroize()
 
-	ch, err := NewSessionChannel(keys)
+	if _, err := ecdh.P256().NewPublicKey(in.EUICCOtpk); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidKey, err)
+	}
+
+	ka := in.KeyAgreement
+	if ka == nil {
+		ka = softwareKeyAgreement{rand: r}
+	}
+
+	sc, err := ka.Agree(in.EUICCOtpk, info)
 	if err != nil {
 		return nil, err
 	}
+
+	defer func() { err = errors.Join(err, sc.Close()) }()
+
+	ch := NewCipherChannel(sc)
 
 	v := &rspasn1.BoundProfilePackage{
 		InitialiseSecureChannel: rspasn1.InitialiseSecureChannelRequest{
@@ -68,7 +82,7 @@ func Bind(in BindInput) ([]byte, error) {
 			KeyType:       KeyTypeAES,
 			KeyLen:        KeyLength,
 			HostID:        hostID,
-			SmdpOtpk:      otSK.PublicKey().Bytes(),
+			SmdpOtpk:      sc.PublicKey(),
 		},
 	}
 
@@ -85,6 +99,142 @@ func Bind(in BindInput) ([]byte, error) {
 	}
 
 	return sign(v, in.EUICCOtpk, in.Signer)
+}
+
+type softwareKeyAgreement struct {
+	rand io.Reader
+}
+
+type softwareSession struct {
+	*softCipher
+	public []byte
+}
+
+func (s *softwareSession) PublicKey() []byte { return s.public }
+
+func (s *softwareSession) Close() error {
+	clear(s.mcv[:])
+
+	return nil
+}
+
+func (a softwareKeyAgreement) Agree(peerUncompressed, sharedInfo []byte) (SessionCrypto, error) {
+	otSK, err := ecdh.P256().GenerateKey(a.rand)
+	if err != nil {
+		return nil, err
+	}
+
+	shared, err := SharedSecret(otSK, peerUncompressed)
+	if err != nil {
+		return nil, err
+	}
+
+	return newSoftwareSession(otSK.PublicKey().Bytes(), shared, sharedInfo)
+}
+
+type ECDH func(peerUncompressed []byte) (publicKey, shared []byte, err error)
+
+func (f ECDH) Agree(peerUncompressed, sharedInfo []byte) (SessionCrypto, error) {
+	public, shared, err := f(peerUncompressed)
+	if err != nil {
+		return nil, err
+	}
+
+	return newSoftwareSession(public, shared, sharedInfo)
+}
+
+func newSoftwareSession(public, shared, sharedInfo []byte) (SessionCrypto, error) {
+	defer clear(shared)
+
+	keys := deriveKeys(shared, sharedInfo)
+	defer keys.Zeroize()
+
+	enc, err := aes.NewCipher(keys.ENC[:])
+	if err != nil {
+		return nil, err
+	}
+
+	mac, err := aes.NewCipher(keys.MAC[:])
+	if err != nil {
+		return nil, err
+	}
+
+	return &softwareSession{
+		softCipher: &softCipher{enc: enc, mac: mac, mcv: keys.InitialMCV},
+		public:     public,
+	}, nil
+}
+
+func CheckKeyAgreement(ka KeyAgreement) (err error) {
+	peer, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+
+	hostID := make([]byte, hostIDLength)
+	if _, err := rand.Read(hostID); err != nil {
+		return err
+	}
+
+	eid := bytes.Repeat([]byte{0x89}, hostIDLength)
+
+	info, err := SharedInfo(KeyTypeAES, KeyLength, hostID, eid)
+	if err != nil {
+		return err
+	}
+
+	sc, err := ka.Agree(peer.PublicKey().Bytes(), info)
+	if err != nil {
+		return err
+	}
+
+	defer func() { err = errors.Join(err, sc.Close()) }()
+
+	tx := NewCipherChannel(sc)
+
+	plain := bytes.Repeat([]byte{0xA5}, 2*MaxEncryptedPayload)
+
+	encrypted, err := tx.Encrypt(TagProfileSegment, plain)
+	if err != nil {
+		return err
+	}
+
+	maced, err := tx.MAC(TagMACOnly, plain[:MaxMACOnlyPayload])
+	if err != nil {
+		return err
+	}
+
+	shared, err := SharedSecret(peer, sc.PublicKey())
+	if err != nil {
+		return err
+	}
+	defer clear(shared)
+
+	keys, err := DeriveSessionKeys(shared, KeyTypeAES, KeyLength, hostID, eid)
+	if err != nil {
+		return err
+	}
+	defer keys.Zeroize()
+
+	rx, err := NewSessionChannel(keys)
+	if err != nil {
+		return err
+	}
+
+	got, err := rx.DecryptAll(encrypted, TagProfileSegment)
+	if err != nil {
+		return fmt.Errorf("the encrypted segments do not decrypt with the eUICC session keys: %w", err)
+	}
+
+	if !bytes.Equal(got, plain) {
+		return fmt.Errorf("%w: the decrypted segments differ", ErrSecurity)
+	}
+
+	if _, err := rx.VerifyAll(maced, TagMACOnly); err != nil {
+		return fmt.Errorf("the MAC-only segment does not verify with the eUICC session keys: %w", err)
+	}
+
+	return nil
 }
 
 func sign(v *rspasn1.BoundProfilePackage, euiccOtpk []byte, s crypto.Signer) ([]byte, error) {

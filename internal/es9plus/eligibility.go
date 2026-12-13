@@ -14,10 +14,18 @@ const (
 	maxResourceValue   = 8
 )
 
-var minimumProfileVersion = rspasn1.VersionType{2, 3, 0}
+var (
+	minimumProfileVersion = rspasn1.VersionType{2, 3, 0}
+	fieldTestPPVersion    = rspasn1.VersionType{255, 255, 255}
+)
 
 // SGP.22 v2.5 Annex F
+// SGP.22 v2.5 section 5.6.3
 func eligible(info *rspasn1.EUICCInfo2, p db.Profile) *Status {
+	if p.RefuseFieldTest && info.PPVersion == fieldTestPPVersion {
+		return status(subjectProfileType, reasonStoppedOnWarning, "the profile type refuses Field-Test eUICCs")
+	}
+
 	if compareVersion(info.ProfileVersion, minimumProfileVersion) < 0 {
 		return status(subjectProfileType, reasonStoppedOnWarning, "eUICC profile package version %s is older than %s",
 			info.ProfileVersion, minimumProfileVersion)

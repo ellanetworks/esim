@@ -86,6 +86,7 @@ type ListProfilesResponse struct {
 type CreateOrderParams struct {
 	EID              string `json:"eid"`
 	ConfirmationCode string `json:"confirmation_code"`
+	ExpiresAt        string `json:"expires_at"`
 }
 
 type ProfileCodes struct {
@@ -113,6 +114,7 @@ type Order struct {
 	State                    string `json:"state"`
 	DownloadAttempts         int    `json:"download_attempts"`
 	CreatedAt                string `json:"created_at"`
+	ExpiresAt                string `json:"expires_at,omitempty"`
 }
 
 func profileResponse(p db.Profile) Profile {
@@ -372,10 +374,16 @@ func activationCode(address, matchingID string, ccRequired bool) string {
 }
 
 func orderResponse(o db.Order) Order {
-	return Order{
+	out := Order{
 		ICCID: o.ICCID, EID: o.EID, ConfirmationCodeRequired: o.CCRequired, State: string(o.State),
 		DownloadAttempts: o.DownloadAttempts, CreatedAt: formatTime(o.CreatedAt),
 	}
+
+	if !o.ExpiresAt.IsZero() {
+		out.ExpiresAt = formatTime(o.ExpiresAt)
+	}
+
+	return out
 }
 
 func activationCodeResponse(o db.Order, address string) ActivationCode {
@@ -416,6 +424,21 @@ func CreateOrder(a *auth) http.Handler {
 			return
 		}
 
+		var expiresAt time.Time
+
+		if params.ExpiresAt != "" {
+			var err error
+			if expiresAt, err = time.Parse(time.RFC3339, params.ExpiresAt); err != nil {
+				writeError(ctx, w, http.StatusBadRequest, "expires_at must be an RFC 3339 time", err, cfg.Logger)
+				return
+			}
+
+			if !expiresAt.After(cfg.Now()) {
+				writeError(ctx, w, http.StatusBadRequest, "expires_at must be in the future", nil, cfg.Logger)
+				return
+			}
+		}
+
 		mid, err := newMatchingID()
 		if err != nil {
 			writeError(ctx, w, http.StatusInternalServerError, "Failed to create download order", err, cfg.Logger)
@@ -423,7 +446,7 @@ func CreateOrder(a *auth) http.Handler {
 		}
 
 		iccid := r.PathValue("iccid")
-		o := db.NewOrder{ICCID: iccid, MatchingID: mid, EID: params.EID}
+		o := db.NewOrder{ICCID: iccid, MatchingID: mid, EID: params.EID, ExpiresAt: expiresAt}
 
 		if params.ConfirmationCode != "" {
 			sum := sha256.Sum256([]byte(params.ConfirmationCode))
@@ -489,6 +512,10 @@ func GetActivationCode(a *auth) http.Handler {
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
 			return
+		}
+
+		if err == nil {
+			err = o.SecretsErr
 		}
 
 		if err != nil {

@@ -44,7 +44,57 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathPrefix+functionHandleNotification, s.jsonHandleNotification)
 	mux.HandleFunc("POST "+pathASN1, s.asn1Handler)
 
-	return s.traced(s.limit(mux))
+	return protocolHeaders(s.traced(s.limit(mux)))
+}
+
+// SGP.22 v2.5 section 6.2
+func protocolHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(&protocolWriter{ResponseWriter: w}, r)
+	})
+}
+
+type protocolWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+	emptyBody   bool
+}
+
+func (w *protocolWriter) WriteHeader(code int) {
+	if w.wroteHeader {
+		return
+	}
+
+	w.wroteHeader = true
+
+	h := w.Header()
+	h.Set(headerAdminProtocol, adminProtocol)
+
+	if code >= http.StatusBadRequest {
+		w.emptyBody = true
+
+		h.Del("Content-Type")
+		h.Del("Content-Length")
+		h.Del("X-Content-Type-Options")
+	}
+
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *protocolWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+
+	if w.emptyBody {
+		return len(b), nil
+	}
+
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *protocolWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func (s *Server) traced(next http.Handler) http.Handler {
@@ -81,6 +131,14 @@ func (s *Server) limit(next http.Handler) http.Handler {
 }
 
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errSource) {
+		s.cfg.Logger.WarnContext(r.Context(), "ES9+ refused a new RSP session", "path", r.URL.Path, "error", err)
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+
+		return
+	}
+
 	if errors.Is(err, errBusy) {
 		s.cfg.Logger.WarnContext(r.Context(), "ES9+ refused a new RSP session", "path", r.URL.Path, "error", err)
 		w.Header().Set("Retry-After", "1")

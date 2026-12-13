@@ -211,11 +211,12 @@ func TestCheckDPCertificatePair(t *testing.T) {
 		return cert
 	}
 
-	if err := CheckDPCertificatePair(auth, mintPb(func(c *x509.Certificate) { c.Subject.CommonName = "Other name" })); err != nil {
-		t.Fatalf("pair differing in subject, serial and key: %v", err)
+	if err := CheckDPCertificatePair(auth, mintPb(nil)); err != nil {
+		t.Fatalf("pair differing in serial and key: %v", err)
 	}
 
 	for name, other := range map[string]*x509.Certificate{
+		"other subject":   mintPb(func(c *x509.Certificate) { c.Subject.CommonName = "Other name" }),
 		"TLS certificate": tls,
 		"other SM-DP+ OID": mintPb(func(c *x509.Certificate) {
 			c.ExtraExtensions = replaceExtension(c.ExtraExtensions, sanExtension(t, generalName{oid: asn1.ObjectIdentifier{2, 999, 11}}))

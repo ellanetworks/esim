@@ -116,7 +116,7 @@ func UpdateMyPassword(a *auth) http.Handler {
 		}
 
 		account := lowerASCII(u.Email)
-		if !a.allowAccount(r.Context(), w, account) {
+		if !a.allowAccount(w, r, account, "update_user_password", u.Email) {
 			return
 		}
 
@@ -128,6 +128,7 @@ func UpdateMyPassword(a *auth) http.Handler {
 
 		if !ok {
 			a.failures.allow(account)
+			a.audit(r, "update_user_password", u.Email, "Failed to update password of "+u.Email+": current password is incorrect")
 			writeError(r.Context(), w, http.StatusBadRequest, "Current password is incorrect", nil, cfg.Logger)
 
 			return
@@ -287,7 +288,7 @@ func UpdateUser(a *auth) http.Handler {
 
 		p, _ := PrincipalFrom(r.Context())
 		if u.ID == p.UserID {
-			writeError(r.Context(), w, http.StatusForbidden, "Cannot modify your own account", nil, cfg.Logger)
+			a.forbid(w, r, "Cannot modify your own account", "cannot modify your own account")
 			return
 		}
 
@@ -330,8 +331,7 @@ func UpdateUserPassword(a *auth) http.Handler {
 		}
 
 		if p, _ := PrincipalFrom(r.Context()); u.ID == p.UserID {
-			writeError(r.Context(), w, http.StatusForbidden, "Change your own password with PUT /api/v1/users/me/password", nil,
-				a.cfg.Logger)
+			a.forbid(w, r, "Change your own password with PUT /api/v1/users/me/password", "cannot set your own password here")
 
 			return
 		}
@@ -355,7 +355,7 @@ func DeleteUser(a *auth) http.Handler {
 
 		p, _ := PrincipalFrom(r.Context())
 		if u.ID == p.UserID {
-			writeError(r.Context(), w, http.StatusForbidden, "Cannot delete your own account", nil, cfg.Logger)
+			a.forbid(w, r, "Cannot delete your own account", "cannot delete your own account")
 			return
 		}
 
@@ -393,7 +393,7 @@ func DeleteUserPassword(a *auth) http.Handler {
 	cfg := a.cfg
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, ok := otherUser(w, r, cfg)
+		u, ok := otherUser(a, w, r)
 		if !ok {
 			return
 		}
@@ -425,14 +425,14 @@ func DeleteUserPassword(a *auth) http.Handler {
 	})
 }
 
-func otherUser(w http.ResponseWriter, r *http.Request, cfg Config) (db.User, bool) {
-	u, ok := lookupUser(w, r, cfg)
+func otherUser(a *auth, w http.ResponseWriter, r *http.Request) (db.User, bool) {
+	u, ok := lookupUser(w, r, a.cfg)
 	if !ok {
 		return db.User{}, false
 	}
 
 	if p, _ := PrincipalFrom(r.Context()); u.ID == p.UserID {
-		writeError(r.Context(), w, http.StatusForbidden, "Cannot modify your own account", nil, cfg.Logger)
+		a.forbid(w, r, "Cannot modify your own account", "cannot modify your own account")
 		return db.User{}, false
 	}
 

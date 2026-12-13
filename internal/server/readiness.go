@@ -6,12 +6,13 @@ import (
 
 	"github.com/ellanetworks/esim/internal/api"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 const readinessTick = time.Second
 
-var checkNames = []string{CheckDatabase}
+var checkNames = []string{CheckDatabase, CheckEncryption}
 
 type readinessMetrics struct {
 	checks *prometheus.GaugeVec
@@ -64,7 +65,7 @@ func (m *readinessMetrics) run(ctx context.Context, ready func(context.Context) 
 	}
 }
 
-func readiness(database *db.DB) func(ctx context.Context) []api.Check {
+func readiness(database *db.DB, keys *keymanager.Manager) func(ctx context.Context) []api.Check {
 	return func(ctx context.Context) []api.Check {
 		check := api.Check{Name: CheckDatabase, OK: true}
 
@@ -72,6 +73,14 @@ func readiness(database *db.DB) func(ctx context.Context) []api.Check {
 			check = api.Check{Name: CheckDatabase, Detail: err.Error()}
 		}
 
-		return []api.Check{check}
+		return []api.Check{check, checkEncryption(keys)}
 	}
+}
+
+func checkEncryption(keys *keymanager.Manager) api.Check {
+	if s := keys.Status(); s.Locked {
+		return api.Check{Name: CheckEncryption, Detail: "the encryption keys are locked: " + s.Detail}
+	}
+
+	return api.Check{Name: CheckEncryption, OK: true}
 }

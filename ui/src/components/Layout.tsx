@@ -32,6 +32,7 @@ import {
   Menu as MenuIcon,
   OpenInNew as OpenInNewIcon,
   Person as PersonIcon,
+  ReceiptLong as ReceiptLongIcon,
   SimCard as SimCardIcon,
   SimCardDownload as SimCardDownloadIcon,
 } from "@mui/icons-material";
@@ -114,6 +115,12 @@ const navSections: { title?: string; items: NavItem[] }[] = [
         label: "Users",
         icon: <AdminPanelSettingsIcon color="primary" />,
         permission: "user:admin",
+      },
+      {
+        to: "/audit-logs",
+        label: "Audit Logs",
+        icon: <ReceiptLongIcon color="primary" />,
+        permission: "audit_logs:list",
       },
     ],
   },

@@ -173,6 +173,7 @@ This path releases a profile for download.
 
 - `eid` (string, optional): The EID of the only eUICC that may download the profile.
 - `confirmation_code` (string, optional): The code the end user enters to download the profile.
+- `expires_at` (string, optional): The RFC 3339 time at which the order expires, in the future. Downloads of an expired order fail with `8.8.5` `4.10`. Default: the order does not expire.
 
 ### Sample Response
 
@@ -185,6 +186,7 @@ This path releases a profile for download.
         "state": "released",
         "download_attempts": 0,
         "created_at": "2026-12-12T15:53:00.204Z",
+        "expires_at": "2026-12-19T15:53:00.000Z",
         "matching_id": "34VG9-BE77X-PMKOG-6GAHY",
         "activation_code": "LPA:1$smdp.example.com$34VG9-BE77X-PMKOG-6GAHY"
     }
@@ -213,7 +215,8 @@ None
         "confirmation_code_required": false,
         "state": "downloaded",
         "download_attempts": 1,
-        "created_at": "2026-12-12T15:53:00.204Z"
+        "created_at": "2026-12-12T15:53:00.204Z",
+        "expires_at": "2026-12-19T15:53:00.000Z"
     }
 }
 ```
@@ -266,6 +269,8 @@ This path cancels the download order of a profile.
 ```
 
 ## Profile States
+
+The states of a profile, from creation to installation.
 
 | State         | Description |
 | ------------- | ----------- |

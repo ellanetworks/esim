@@ -67,9 +67,10 @@ func (d *DB) CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	return write(ctx, d, "create profile type", func(tx querier) (int64, error) {
 		res, err := tx.ExecContext(ctx, `INSERT INTO profile_types (name, isim, suci_scheme, spn, smsc_address,
 			hplmnwact, oplmnwact, fplmn, usim_services, isim_services, pin1_enabled, pin_attempts, puk_attempts,
-			created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name, t.ISIM,
-			string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices, row.isimServices,
-			t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, now.UnixNano(), now.UnixNano())
+			refuse_field_test_euiccs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name,
+			t.ISIM, string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices,
+			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.RefuseFieldTestEUICCs, now.UnixNano(),
+			now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintUnique) {
 			return 0, ErrDuplicate
 		}
@@ -136,9 +137,9 @@ func (d *DB) UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	return d.exec(ctx, "update profile type", func(tx querier) error {
 		res, err := tx.ExecContext(ctx, `UPDATE profile_types SET isim = ?, suci_scheme = ?, spn = ?,
 			smsc_address = ?, hplmnwact = ?, oplmnwact = ?, fplmn = ?, usim_services = ?, isim_services = ?,
-			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, updated_at = ? WHERE name = ?`, t.ISIM,
-			string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices, row.isimServices, t.PIN.PIN1Enabled,
-			t.PIN.PINAttempts, t.PIN.PUKAttempts, now.UnixNano(), t.Name)
+			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, refuse_field_test_euiccs = ?, updated_at = ? WHERE name = ?`,
+			t.ISIM, string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices,
+			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.RefuseFieldTestEUICCs, now.UnixNano(), t.Name)
 		if err != nil {
 			return err
 		}
@@ -172,7 +173,7 @@ func (d *DB) DeleteProfileType(ctx context.Context, name string) (err error) {
 }
 
 const profileTypeColumns = `id, name, isim, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
-	isim_services, pin1_enabled, pin_attempts, puk_attempts,
+	isim_services, pin1_enabled, pin_attempts, puk_attempts, refuse_field_test_euiccs,
 	(SELECT COUNT(*) FROM profiles WHERE profiles.profile_type_id = profile_types.id), created_at, updated_at`
 
 func scanProfileType(s scanner) (ProfileType, error) {
@@ -185,8 +186,8 @@ func scanProfileType(s scanner) (ProfileType, error) {
 
 	t := &p.Type
 	if err := s.Scan(&p.ID, &t.Name, &t.ISIM, &scheme, &t.SPN, &t.SMSCAddress, &row.hplmnwact, &row.oplmnwact, &row.fplmn,
-		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &p.ProfileCount,
-		&createdAt, &updatedAt); err != nil {
+		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &t.RefuseFieldTestEUICCs,
+		&p.ProfileCount, &createdAt, &updatedAt); err != nil {
 		return ProfileType{}, err
 	}
 

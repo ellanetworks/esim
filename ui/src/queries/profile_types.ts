@@ -35,6 +35,7 @@ export interface ProfileTypeSettings {
   usim_services: number[];
   isim_services: number[];
   pin: PINPolicy;
+  refuse_field_test_euiccs: boolean;
 }
 
 export interface ProfileType extends ProfileTypeSettings {
@@ -55,6 +56,7 @@ export const profileTypeSettings = ({
   usim_services,
   isim_services,
   pin,
+  refuse_field_test_euiccs,
 }: ProfileTypeSettings): ProfileTypeSettings => ({
   isim,
   suci_protection_scheme,
@@ -66,6 +68,7 @@ export const profileTypeSettings = ({
   usim_services,
   isim_services,
   pin,
+  refuse_field_test_euiccs,
 });
 
 export const suciSchemeLabels: Record<SUCIScheme, string> = {
@@ -133,6 +136,7 @@ export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
   usim_services: [],
   isim_services: [],
   pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
+  refuse_field_test_euiccs: false,
 });
 
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;

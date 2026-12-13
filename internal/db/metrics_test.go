@@ -64,7 +64,7 @@ func TestMetricsLint(t *testing.T) {
 
 func TestEveryCallIsObserved(t *testing.T) {
 	unobserved := map[string]bool{
-		"Close": true, "Collectors": true, "Ping": true, "JWTSecret": true,
+		"Close": true, "Collectors": true, "Ping": true, "JWTSecret": true, "SetKeys": true,
 	}
 
 	files, err := filepath.Glob("*.go")

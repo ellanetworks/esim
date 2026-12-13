@@ -14,4 +14,6 @@ Initial setup and configuration of Ella eSIM.
 Ongoing management and maintenance of a running Ella eSIM deployment.
 
 - [Run a Test Download](run_a_test_download.md)
-- [Back Up and Restore](back_up_and_restore.md)
+- [Backup and Restore](back_up_and_restore.md)
+- [Use an HSM](use_an_hsm.md)
+- [Change the Encryption Key](change_the_encryption_key.md)

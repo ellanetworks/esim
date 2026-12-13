@@ -42,7 +42,7 @@ func Login(a *auth) http.Handler {
 	cfg := a.cfg
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.allowLogin(w, r) {
+		if !a.allowLogin(w, r, "auth_login") {
 			return
 		}
 
@@ -57,7 +57,7 @@ func Login(a *auth) http.Handler {
 		}
 
 		account := lowerASCII(params.Email)
-		if !a.allowAccount(r.Context(), w, account) {
+		if !a.allowAccount(w, r, account, "auth_login", params.Email) {
 			return
 		}
 
@@ -103,10 +103,12 @@ func Login(a *auth) http.Handler {
 	})
 }
 
-func (a *auth) allowLogin(w http.ResponseWriter, r *http.Request) bool {
+func (a *auth) allowLogin(w http.ResponseWriter, r *http.Request, action string) bool {
 	if a.logins.allow(clientKey(r)) {
 		return true
 	}
+
+	a.audit(r, action, "", "Refused: too many attempts from this address")
 
 	w.Header().Set("Retry-After", strconv.Itoa(int(LoginRateWindow.Seconds())))
 	writeError(r.Context(), w, http.StatusTooManyRequests, "Too many login attempts. Please try again later.", nil, a.cfg.Logger)
@@ -114,13 +116,14 @@ func (a *auth) allowLogin(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *auth) allowAccount(ctx context.Context, w http.ResponseWriter, account string) bool {
+func (a *auth) allowAccount(w http.ResponseWriter, r *http.Request, account, action, actor string) bool {
 	if !a.failures.exceeded(account) {
 		return true
 	}
 
+	a.audit(r, action, actor, "Refused: too many failed attempts for this account")
 	w.Header().Set("Retry-After", strconv.Itoa(int(AccountFailureWindow.Seconds())))
-	writeError(ctx, w, http.StatusTooManyRequests, "Too many failed attempts for this account. Please try again later.", nil,
+	writeError(r.Context(), w, http.StatusTooManyRequests, "Too many failed attempts for this account. Please try again later.", nil,
 		a.cfg.Logger)
 
 	return false
@@ -225,7 +228,7 @@ func Initialize(a *auth) http.Handler {
 	cfg := a.cfg
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.allowLogin(w, r) {
+		if !a.allowLogin(w, r, "initialize") {
 			return
 		}
 
@@ -237,7 +240,9 @@ func Initialize(a *auth) http.Handler {
 			}
 
 			if n > 0 {
+				a.audit(r, "initialize", "", "Refused: system already initialized")
 				writeError(ctx, w, http.StatusForbidden, "System already initialized", nil, cfg.Logger)
+
 				return true
 			}
 

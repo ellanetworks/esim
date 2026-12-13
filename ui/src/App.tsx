@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "@/components/Layout";
+import AuditLogs from "@/pages/AuditLogs";
 import { AuthProvider, useAuth, type Permission } from "@/contexts/AuthContext";
 import Dashboard from "@/pages/Dashboard";
 import Initialize from "@/pages/Initialize";
@@ -40,6 +41,11 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
       path: "/users/:email",
       element: <UserDetail />,
       permission: "user:admin",
+    },
+    {
+      path: "/audit-logs",
+      element: <AuditLogs />,
+      permission: "audit_logs:list",
     },
     {
       path: "/profile-types",

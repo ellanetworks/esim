@@ -120,7 +120,7 @@ func TestRecordInstallationResult(t *testing.T) {
 	if err := d.CreateRSPSession(ctx, RSPSession{
 		TransactionID: b.TransactionID, ServerChallenge: make([]byte, 16), EUICCCISKI: make([]byte, 20), CreatedAt: now,
 		ExpiresAt: now.Add(time.Minute),
-	}, 10); err != nil {
+	}, 10, 10); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,16 +170,16 @@ func TestCreateRSPSessionCap(t *testing.T) {
 	}
 
 	for i := range byte(2) {
-		if err := d.CreateRSPSession(ctx, session(i, now), 2); err != nil {
+		if err := d.CreateRSPSession(ctx, session(i, now), 2, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := d.CreateRSPSession(ctx, session(3, now), 2); !errors.Is(err, ErrTooManySessions) {
+	if err := d.CreateRSPSession(ctx, session(3, now), 2, 10); !errors.Is(err, ErrTooManySessions) {
 		t.Fatalf("CreateRSPSession over the cap = %v", err)
 	}
 
-	if err := d.CreateRSPSession(ctx, session(3, now.Add(2*time.Minute)), 2); err != nil {
+	if err := d.CreateRSPSession(ctx, session(3, now.Add(2*time.Minute)), 2, 10); err != nil {
 		t.Fatalf("CreateRSPSession after expiry = %v", err)
 	}
 }

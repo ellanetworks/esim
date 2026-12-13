@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/upp"
 	"github.com/mattn/go-sqlite3"
 )
@@ -49,6 +50,7 @@ type Profile struct {
 	SPN              string
 	ProfileName      string
 	UPPSize          int
+	RefuseFieldTest  bool
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
@@ -85,8 +87,11 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 
 	sealed := map[string][]byte{}
 
-	for column, plain := range map[string][]byte{"ki": p.Ki, "opc": p.OPc, "codes": codes, "upp": p.UPP} {
-		if sealed[column], err = d.seal(tableProfiles, column, p.ICCID, plain); err != nil {
+	for _, v := range []struct {
+		secret rowSecret
+		plain  []byte
+	}{{kiSecret, p.Ki}, {opcSecret, p.OPc}, {codesSecret, codes}, {uppSecret, p.UPP}} {
+		if sealed[v.secret.column], err = d.sealSecret(v.plain, v.secret.at(p.ICCID)); err != nil {
 			return 0, err
 		}
 	}
@@ -135,8 +140,8 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 }
 
 const profileColumns = `p.id, t.name, p.iccid, p.imsi, p.mnc_length, p.msisdn, p.ims_domain, p.suci_key_id, p.suci_public_key,
-	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, p.state, p.download_attempts,
-	p.created_at, p.updated_at`
+	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, t.refuse_field_test_euiccs, p.state,
+	p.download_attempts, p.created_at, p.updated_at`
 
 const profileFrom = ` FROM profiles p JOIN profile_types t ON t.id = p.profile_type_id`
 
@@ -152,7 +157,8 @@ func scanProfile(s scanner) (Profile, error) {
 	)
 
 	if err := s.Scan(&p.ID, &p.ProfileType, &p.ICCID, &p.IMSI, &p.MNCLength, &msisdn, &domain, &keyID, &publicKey, &ri, &sqn,
-		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &state, &p.DownloadAttempts, &createdAt, &updatedAt); err != nil {
+		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &p.RefuseFieldTest, &state, &p.DownloadAttempts, &createdAt,
+		&updatedAt); err != nil {
 		return Profile{}, err
 	}
 
@@ -305,7 +311,7 @@ func (d *DB) ProfileUPP(ctx context.Context, id int64) (_ []byte, err error) {
 		return nil, fmt.Errorf("read profile package: %w", err)
 	}
 
-	return d.open(tableProfiles, "upp", iccid, sealed)
+	return d.openSecretOf(sealed, uppSecret.at(iccid))
 }
 
 func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, err error) {
@@ -326,8 +332,11 @@ func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, er
 
 	plain := map[string][]byte{}
 
-	for column, v := range map[string][]byte{"ki": ki, "opc": opc, "codes": codes, "upp": pkg} {
-		if plain[column], err = d.open(tableProfiles, column, iccid, v); err != nil {
+	for _, v := range []struct {
+		secret rowSecret
+		raw    []byte
+	}{{kiSecret, ki}, {opcSecret, opc}, {codesSecret, codes}, {uppSecret, pkg}} {
+		if plain[v.secret.column], err = d.openSecretOf(v.raw, v.secret.at(iccid)); err != nil {
 			return NewProfile{}, err
 		}
 	}
@@ -356,6 +365,8 @@ type Order struct {
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
+	ExpiresAt        time.Time
+	SecretsErr       error
 }
 
 type NewOrder struct {
@@ -363,6 +374,7 @@ type NewOrder struct {
 	MatchingID string
 	EID        string
 	CCHash     []byte
+	ExpiresAt  time.Time
 }
 
 const tableOrders = "download_orders"
@@ -376,7 +388,7 @@ func MatchingIDHash(matchingID string) []byte {
 func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err error) {
 	defer d.observe(ctx, "CreateOrder", poolWrite, &err)()
 
-	mid, err := d.seal(tableOrders, "matching_id", o.ICCID, []byte(o.MatchingID))
+	mid, err := d.sealSecret([]byte(o.MatchingID), matchingIDSecret.at(o.ICCID))
 	if err != nil {
 		return err
 	}
@@ -384,7 +396,7 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 	var cc []byte
 
 	if o.CCHash != nil {
-		if cc, err = d.seal(tableOrders, "cc_hash", o.ICCID, o.CCHash); err != nil {
+		if cc, err = d.sealSecret(o.CCHash, ccHashSecret.at(o.ICCID)); err != nil {
 			return err
 		}
 	}
@@ -408,9 +420,14 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 			return ErrProfileState
 		}
 
+		var expiresAt sql.NullInt64
+		if !o.ExpiresAt.IsZero() {
+			expiresAt = sql.NullInt64{Int64: o.ExpiresAt.UnixNano(), Valid: true}
+		}
+
 		if _, err := tx.ExecContext(ctx, `INSERT INTO download_orders (profile_id, matching_id_hash, matching_id, eid, cc_hash,
-			created_at) VALUES (?, ?, ?, ?, ?, ?)`, id, MatchingIDHash(o.MatchingID), mid, nullableString(o.EID), cc,
-			now.UnixNano()); err != nil {
+			created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, MatchingIDHash(o.MatchingID), mid, nullableString(o.EID), cc,
+			now.UnixNano(), expiresAt); err != nil {
 			if isConstraint(err, sqlite3.ErrConstraintUnique) {
 				return ErrDuplicate
 			}
@@ -426,7 +443,7 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 }
 
 const orderColumns = `o.id, o.profile_id, p.iccid, o.matching_id, o.eid, o.cc_hash IS NOT NULL, o.cc_attempts, o.transaction_id,
-	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at`
+	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at, o.expires_at`
 
 const orderFrom = ` FROM download_orders o JOIN profiles p ON p.id = o.profile_id`
 
@@ -437,20 +454,25 @@ func (d *DB) scanOrder(s scanner) (Order, error) {
 		eid       sql.NullString
 		state     string
 		createdAt int64
+		expiresAt sql.NullInt64
 	)
 
 	if err := s.Scan(&o.ID, &o.ProfileID, &o.ICCID, &mid, &eid, &o.CCRequired, &o.CCAttempts, &o.TransactionID,
-		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt); err != nil {
+		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt, &expiresAt); err != nil {
 		return Order{}, err
 	}
 
-	plain, err := d.open(tableOrders, "matching_id", o.ICCID, mid)
+	plain, err := d.openRowSecret(&o, mid, matchingIDSecret.at(o.ICCID))
 	if err != nil {
 		return Order{}, err
 	}
 
 	o.MatchingID, o.EID, o.State = string(plain), eid.String, ProfileState(state)
 	o.CreatedAt = time.Unix(0, createdAt).UTC()
+
+	if expiresAt.Valid {
+		o.ExpiresAt = time.Unix(0, expiresAt.Int64).UTC()
+	}
 
 	return o, nil
 }
@@ -509,6 +531,18 @@ func (d *DB) OrdersForEID(ctx context.Context, eid string) (_ []Order, err error
 }
 
 // SGP.22 v2.5 section 3.1.6
+func (d *DB) EIDHasUnreleasedOrder(ctx context.Context, eid string) (_ bool, err error) {
+	defer d.observe(ctx, "EIDHasUnreleasedOrder", poolRead, &err)()
+
+	var found bool
+
+	err = d.reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+orderFrom+` WHERE o.eid = ? AND p.state IN (?, ?, ?))`, eid,
+		string(StateAllocated), string(StateLinked), string(StateConfirmed)).Scan(&found)
+
+	return found, err
+}
+
+// SGP.22 v2.5 section 3.1.6
 func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, now time.Time) (err error) {
 	defer d.observe(ctx, "CancelOrder", poolWrite, &err)()
 
@@ -560,7 +594,7 @@ func (d *DB) OrderCCHash(ctx context.Context, o Order) (_ []byte, err error) {
 		return nil, nil
 	}
 
-	return d.open(tableOrders, "cc_hash", o.ICCID, sealed)
+	return d.openSecretOf(sealed, ccHashSecret.at(o.ICCID))
 }
 
 func (d *DB) OrderBPP(ctx context.Context, o Order) (_ []byte, err error) {
@@ -575,5 +609,37 @@ func (d *DB) OrderBPP(ctx context.Context, o Order) (_ []byte, err error) {
 		return nil, nil
 	}
 
-	return d.open(tableOrders, "bpp", o.ICCID, sealed)
+	return d.openSecretOf(sealed, bppSecret.at(o.ICCID))
+}
+
+func (d *DB) openRowSecret(o *Order, raw []byte, at encryption.Location) ([]byte, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+
+	plaintext, err := d.openSecret(raw, at)
+
+	switch {
+	case err == nil:
+		return plaintext, nil
+	case errors.Is(err, encryption.ErrLocked), d.leaveOut(err):
+		if o != nil && o.SecretsErr == nil {
+			o.SecretsErr = fmt.Errorf("the %s of profile %s: %w", at.Column, at.Row, err)
+		}
+
+		return nil, nil
+	}
+
+	return nil, fmt.Errorf("decrypt the %s.%s of profile %s: %w", at.Table, at.Column, at.Row, err)
+}
+
+func (d *DB) openSecretOf(raw []byte, at encryption.Location) ([]byte, error) {
+	plaintext, err := d.openSecret(raw, at)
+	if err != nil {
+		d.leaveOut(err)
+
+		return nil, fmt.Errorf("decrypt the %s.%s of profile %s: %w", at.Table, at.Column, at.Row, err)
+	}
+
+	return plaintext, nil
 }

@@ -201,11 +201,12 @@ func TestLoadSMDPErrors(t *testing.T) {
 		"bad port":          {"address: smdp.example.com", "address: smdp.example.com:0", "invalid port"},
 		"no ci":             {"ci_certificates: [" + filepath.Join(dir, "ci.pem") + "]", "ci_certificates: []", "smdp.ci_certificates"},
 		"missing ci":        {filepath.Join(dir, "ci.pem"), filepath.Join(dir, "none.pem"), "smdp.ci_certificates[0]"},
+		"missing crl file":  {"\nsigning:", "\n  crl_files: [" + filepath.Join(dir, "none.crl") + "]\nsigning:", "smdp.crl_files[0]"},
 		"no es9plus tls":    {"  port: 8443\n  tls:", "  port: 8443\n  unused:", "parse config"},
 		"readable key":      {"dpauth:\n    file:\n      path: " + filepath.Join(dir, "dp.key"), "dpauth:\n    file:\n      path: " + open, "signing.dpauth.file.path"},
 		"pkcs11 signing":    {"dpauth:\n", "dpauth:\n    type: pkcs11\n", "signing.dpauth.type"},
 		"readable tls key":  {"    key: " + filepath.Join(dir, "dp.key") + "\n", "    key: " + open + "\n", "es9plus.tls.key"},
-		"pkcs11 encryption": {"db:\n", "encryption:\n  key:\n    type: pkcs11\ndb:\n", "encryption.key.type"},
+		"pkcs11 encryption": {"db:\n", "encryption:\n  key:\n    type: pkcs11\ndb:\n", "encryption.key.pkcs11"},
 		"no smdp":           {"smdp:\n  address", "smdx:\n  address", "parse config"},
 	}
 
@@ -225,5 +226,48 @@ func TestLoadSMDPErrors(t *testing.T) {
 		if _, err := Load(writeConfig(t, c)); err == nil {
 			t.Errorf("%s: Load succeeded", name)
 		}
+	}
+}
+
+func TestLoadDPPbPKCS11(t *testing.T) {
+	dir, content := smdpConfig(t)
+	library := touch(t, dir, "libhsm.so", 0o600)
+	pin := touch(t, dir, "hsm.pin", 0o600)
+	file := "dppb:\n    file:\n      path: " + filepath.Join(dir, "dp.key") + "\n"
+	hsm := "dppb:\n    type: pkcs11\n    pkcs11:\n      library: " + library + "\n      token_label: t\n      pin_file: " + pin +
+		"\n      key_label: ella-esim-dppb\n"
+
+	cfg, err := Load(writeConfig(t, strings.Replace(content, file, hsm, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	k := cfg.Signing.DPPb
+	if k.Type != KeyTypePKCS11 || k.PKCS11 == nil || k.PKCS11.KeyLabel != "ella-esim-dppb" || k.File.Path != "" {
+		t.Fatalf("DPPb = %+v", k)
+	}
+
+	if c := k.PKCS11.Config(); c.Library != library || c.TokenLabel != "t" || c.PINFile != pin || c.Mechanism != "" {
+		t.Fatalf("Config() = %+v", c)
+	}
+
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"no pkcs11":       {hsm, "dppb:\n    type: pkcs11\n", "signing.dppb.pkcs11 is required"},
+		"file and pkcs11": {hsm, hsm + "    file:\n      path: x\n", "signing.dppb.file is set"},
+		"pkcs11 for file": {"type: pkcs11", "type: file", "signing.dppb.pkcs11 is set"},
+		"no key label":    {"      key_label: ella-esim-dppb\n", "", "signing.dppb.pkcs11.key_label"},
+		"slot and label":  {"      token_label: t\n", "      token_label: t\n      slot: 0\n", "token_label or slot"},
+		"relative lib":    {library, "libhsm.so", "signing.dppb.pkcs11.library must be an absolute path"},
+		"no pin file":     {"      pin_file: " + pin + "\n", "", "signing.dppb.pkcs11.pin_file is required"},
+		"mechanism":       {"      key_label:", "      mechanism: rsa-oaep\n      key_label:", "parse config"},
+		"bad type":        {"type: pkcs11", "type: kms", "signing.dppb.type"},
+		"dpauth pkcs11":   {"dpauth:\n", "dpauth:\n    type: pkcs11\n", "signing.dpauth.type \"pkcs11\" is not supported"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, strings.Replace(strings.Replace(content, file, hsm, 1), tc.from, tc.to, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

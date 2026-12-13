@@ -18,6 +18,7 @@ const ROUTES = [
     route: `/users/${encodeURIComponent(ADMIN_EMAIL)}`,
     heading: new RegExp(`^Users\\s*/\\s*${ADMIN_EMAIL.replace(/\./g, "\\.")}$`),
   },
+  { label: "Audit logs", route: "/audit-logs", heading: "Audit Logs" },
   { label: "Profile", route: "/profile", heading: "Profile" },
   {
     label: "Profile Types",

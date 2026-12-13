@@ -1,7 +1,10 @@
 package db
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -9,89 +12,348 @@ import (
 	"github.com/ellanetworks/esim/internal/encryption"
 )
 
-func (d *DB) Unlock(ctx context.Context, ck encryption.ClusterKey) (err error) {
-	defer d.observe(ctx, "Unlock", poolWrite, &err)()
+const keyringIDLength = encryption.KeyringIDSize
 
-	k, err := write(ctx, d, "unlock the encryption keys", func(tx querier) (*encryption.Keyring, error) {
-		var (
-			keyringID, sealed []byte
-			activeTerm        uint32
-		)
+var (
+	ErrKeysChanged        = errors.New("the encryption keys changed meanwhile")
+	ErrKeyChange          = errors.New("a key change is in progress")
+	ErrNotInitialized     = errors.New("encryption at rest is not initialized")
+	ErrAlreadyInitialized = errors.New("encryption at rest is already initialized")
+)
 
-		err := tx.QueryRowContext(ctx, `SELECT keyring_id, active_term, sealed FROM encryption_keyring WHERE id = 1`).
-			Scan(&keyringID, &activeTerm, &sealed)
-		if errors.Is(err, sql.ErrNoRows) {
-			return initialize(ctx, tx, ck)
-		}
+var jwtSecretAt = encryption.Location{Table: "jwt_secret", Column: "secret"}
 
-		if err != nil {
-			return nil, err
-		}
-
-		var wraps []encryption.RootWrap
-
-		if err := each(ctx, tx, `SELECT fingerprint, key_type, mechanism, wrapped_root FROM encryption_root_wraps`,
-			func(s scanner) error {
-				var w encryption.RootWrap
-				if err := s.Scan(&w.Fingerprint, &w.Type, &w.Mechanism, &w.Wrapped); err != nil {
-					return err
-				}
-
-				wraps = append(wraps, w)
-
-				return nil
-			}); err != nil {
-			return nil, err
-		}
-
-		return encryption.Unlock(ck, wraps, sealed, keyringID)
-	})
-	if err != nil {
-		return err
-	}
-
-	d.keys.Install(k)
-
-	return nil
+type rowSecret struct {
+	table, column string
 }
 
-func initialize(ctx context.Context, tx querier, ck encryption.ClusterKey) (*encryption.Keyring, error) {
-	sealed, k, err := encryption.Initialize(ck)
+var (
+	kiSecret         = rowSecret{tableProfiles, "ki"}
+	opcSecret        = rowSecret{tableProfiles, "opc"}
+	codesSecret      = rowSecret{tableProfiles, "codes"}
+	uppSecret        = rowSecret{tableProfiles, "upp"}
+	matchingIDSecret = rowSecret{tableOrders, "matching_id"}
+	ccHashSecret     = rowSecret{tableOrders, "cc_hash"}
+	bppSecret        = rowSecret{tableOrders, "bpp"}
+	rowSecrets       = []rowSecret{
+		kiSecret, opcSecret, codesSecret, uppSecret, matchingIDSecret, ccHashSecret, bppSecret,
+	}
+)
+
+func (s rowSecret) at(iccid string) encryption.Location {
+	return encryption.Location{Table: s.table, Column: s.column, Row: iccid}
+}
+
+func (s rowSecret) iccid() string {
+	if s.table == tableOrders {
+		return `(SELECT p.iccid FROM profiles p WHERE p.id = download_orders.profile_id)`
+	}
+
+	return `iccid`
+}
+
+func (s rowSecret) byICCID() string {
+	if s.table == tableOrders {
+		return `profile_id = (SELECT id FROM profiles WHERE iccid = ?)`
+	}
+
+	return `iccid = ?`
+}
+
+type EncryptionKeys struct {
+	ActiveTerm uint32
+	KeyringID  []byte
+	Wraps      []encryption.RootWrap
+	Keyring    []byte
+	Terms      []uint32
+	Upgrades   map[uint32][]byte
+}
+
+func (k EncryptionKeys) Initialized() bool {
+	return k.ActiveTerm != 0
+}
+
+func (d *DB) SetKeys(k *encryption.Keys) {
+	d.keys = k
+}
+
+func (d *DB) unlocked() bool {
+	return d.keys != nil && d.keys.Unlocked()
+}
+
+func (d *DB) sealSecret(plaintext []byte, at encryption.Location) ([]byte, error) {
+	if !d.unlocked() {
+		return nil, encryption.ErrLocked
+	}
+
+	return d.keys.Encrypt(plaintext, at)
+}
+
+func (d *DB) openSecret(raw []byte, at encryption.Location) ([]byte, error) {
+	if !d.unlocked() {
+		return nil, encryption.ErrLocked
+	}
+
+	return d.keys.Decrypt(raw, at)
+}
+
+func undecryptable(err error) bool {
+	return errors.Is(err, encryption.ErrAuthentication) || errors.Is(err, encryption.ErrMalformed) ||
+		errors.Is(err, encryption.ErrNotEncrypted) || errors.Is(err, encryption.ErrUnsupportedVersion) ||
+		errors.Is(err, encryption.ErrUnknownTerm)
+}
+
+func (d *DB) leaveOut(err error) bool {
+	if !undecryptable(err) {
+		return false
+	}
+
+	d.metrics.undecryptable.Inc()
+
+	return true
+}
+
+func BackupEncryptionKeys(ctx context.Context, path string) (_ EncryptionKeys, err error) {
+	conn, err := sql.Open("sqlite3", dsn(path)+"?mode=ro")
 	if err != nil {
-		return nil, err
+		return EncryptionKeys{}, err
 	}
 
-	w := sealed.Wrap
+	defer func() { _ = conn.Close() }()
 
-	if _, err := tx.ExecContext(ctx, `INSERT INTO encryption_root_wraps (fingerprint, key_type, mechanism, wrapped_root)
-		VALUES (?, ?, ?, ?)`, w.Fingerprint, w.Type, w.Mechanism, w.Wrapped); err != nil {
-		k.Zeroize()
-		return nil, err
+	return readEncryptionKeys(ctx, conn)
+}
+
+func (d *DB) EncryptionKeys(ctx context.Context) (_ EncryptionKeys, err error) {
+	defer d.observe(ctx, "EncryptionKeys", poolRead, &err)()
+
+	return readEncryptionKeys(ctx, d.reader())
+}
+
+func readEncryptionKeys(ctx context.Context, q querier) (EncryptionKeys, error) {
+	var k EncryptionKeys
+
+	err := q.QueryRowContext(ctx, `SELECT active_term, keyring_id, sealed FROM encryption_keyring WHERE id = 1`).
+		Scan(&k.ActiveTerm, &k.KeyringID, &k.Keyring)
+	if errors.Is(err, sql.ErrNoRows) {
+		return EncryptionKeys{}, nil
 	}
 
-	if _, err := tx.ExecContext(ctx, `INSERT INTO encryption_keyring (id, keyring_id, active_term, sealed) VALUES (1, ?, ?, ?)`,
-		sealed.KeyringID, k.ActiveTerm(), sealed.Keyring); err != nil {
-		k.Zeroize()
-		return nil, err
+	if err != nil {
+		return EncryptionKeys{}, fmt.Errorf("read the encryption state: %w", err)
+	}
+
+	if err := each(ctx, q, `SELECT fingerprint, key_type, mechanism, wrapped_root FROM encryption_root_wraps
+		ORDER BY fingerprint`, func(s scanner) error {
+		var w encryption.RootWrap
+		if err := s.Scan(&w.Fingerprint, &w.Type, &w.Mechanism, &w.Wrapped); err != nil {
+			return err
+		}
+
+		k.Wraps = append(k.Wraps, w)
+
+		return nil
+	}); err != nil {
+		return EncryptionKeys{}, fmt.Errorf("read the root key wraps: %w", err)
+	}
+
+	k.Upgrades = map[uint32][]byte{}
+
+	if err := each(ctx, q, `SELECT term, upgrade FROM encryption_terms ORDER BY term`, func(s scanner) error {
+		var (
+			term    uint32
+			upgrade []byte
+		)
+
+		if err := s.Scan(&term, &upgrade); err != nil {
+			return err
+		}
+
+		k.Terms = append(k.Terms, term)
+
+		if upgrade != nil {
+			k.Upgrades[term] = upgrade
+		}
+
+		return nil
+	}); err != nil {
+		return EncryptionKeys{}, fmt.Errorf("read the data key terms: %w", err)
 	}
 
 	return k, nil
 }
 
-func (d *DB) seal(table, column, row string, plaintext []byte) ([]byte, error) {
-	v, err := d.keys.Encrypt(plaintext, encryption.Location{Table: table, Column: column, Row: row})
-	if err != nil {
-		return nil, fmt.Errorf("encrypt %s.%s: %w", table, column, err)
-	}
-
-	return v, nil
+type applyCtx struct {
+	ctx context.Context
+	tx  querier
+	now int64
 }
 
-func (d *DB) open(table, column, row string, value []byte) ([]byte, error) {
-	v, err := d.keys.Decrypt(value, encryption.Location{Table: table, Column: column, Row: row})
-	if err != nil {
-		return nil, fmt.Errorf("decrypt %s.%s: %w", table, column, err)
+func (d *DB) apply(ctx context.Context, what string, fn func(a *applyCtx) error) error {
+	return d.exec(ctx, what, func(tx querier) error {
+		return fn(&applyCtx{ctx: ctx, tx: tx, now: d.now().UnixNano()})
+	})
+}
+
+type clusterKeys struct {
+	Wrap       encryption.RootWrap
+	Keyring    []byte
+	ActiveTerm uint32
+	KeyringID  []byte
+}
+
+func newClusterKeys(sealed encryption.Sealed, activeTerm uint32) clusterKeys {
+	return clusterKeys{Wrap: sealed.Wrap, Keyring: sealed.Keyring, ActiveTerm: activeTerm, KeyringID: sealed.KeyringID}
+}
+
+func (k clusterKeys) validate() error {
+	switch {
+	case k.ActiveTerm == 0:
+		return fmt.Errorf("%w: active term 0", ErrInvalid)
+	case validWrap(k.Wrap) != nil:
+		return validWrap(k.Wrap)
+	case len(k.Keyring) == 0:
+		return fmt.Errorf("%w: empty keyring", ErrInvalid)
+	case len(k.KeyringID) != keyringIDLength:
+		return fmt.Errorf("%w: a keyring ID of %d bytes", ErrInvalid, len(k.KeyringID))
 	}
 
-	return v, nil
+	return nil
+}
+
+func insertClusterKeys(a *applyCtx, k clusterKeys) error {
+	if err := k.validate(); err != nil {
+		return err
+	}
+
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{
+			`INSERT INTO encryption_root_wraps (fingerprint, key_type, mechanism, wrapped_root) VALUES (?, ?, ?, ?)`,
+			[]any{k.Wrap.Fingerprint, k.Wrap.Type, k.Wrap.Mechanism, k.Wrap.Wrapped},
+		},
+		{
+			`INSERT INTO encryption_keyring (id, keyring_id, active_term, sealed) VALUES (1, ?, ?, ?)`,
+			[]any{k.KeyringID, k.ActiveTerm, k.Keyring},
+		},
+		{`INSERT INTO encryption_terms (term, upgrade, created_at) VALUES (?, NULL, ?)`, []any{k.ActiveTerm, a.now}},
+	} {
+		if _, err := a.tx.ExecContext(a.ctx, q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (d *DB) InitializeEncryption(ctx context.Context, sealed encryption.Sealed) (err error) {
+	defer d.observe(ctx, "InitializeEncryption", poolWrite, &err)()
+
+	if !d.unlocked() {
+		return encryption.ErrLocked
+	}
+
+	term, err := d.keys.ActiveTerm()
+	if err != nil {
+		return err
+	}
+
+	return d.apply(ctx, "initialize encryption", func(a *applyCtx) error {
+		st, err := readEncryptionKeys(a.ctx, a.tx)
+		if err != nil {
+			return err
+		}
+
+		if st.Initialized() {
+			return ErrAlreadyInitialized
+		}
+
+		if err := insertClusterKeys(a, newClusterKeys(sealed, term)); err != nil {
+			return err
+		}
+
+		return d.createSecrets(a)
+	})
+}
+
+func (d *DB) createSecrets(a *applyCtx) error {
+	value := randomSecret(secretLength)
+
+	sealed, err := d.keys.Encrypt(value, jwtSecretAt)
+	clear(value)
+
+	if err != nil {
+		return err
+	}
+
+	_, err = a.tx.ExecContext(a.ctx, `INSERT INTO jwt_secret (id, secret) VALUES (1, ?)`, sealed)
+
+	return err
+}
+
+func KeyringSum(sealed []byte) []byte {
+	sum := sha256.Sum256(sealed)
+	return sum[:]
+}
+
+func sameWrapKey(a, b encryption.RootWrap) bool {
+	return a.Fingerprint == b.Fingerprint && a.Type == b.Type && a.Mechanism == b.Mechanism
+}
+
+func validWrap(w encryption.RootWrap) error {
+	if w.Fingerprint == "" || w.Type == "" || w.Mechanism == "" || len(w.Wrapped) == 0 {
+		return fmt.Errorf("%w: incomplete root key wrap", ErrInvalid)
+	}
+
+	return nil
+}
+
+type addRootWrap struct {
+	ActiveTerm uint32              `json:"active_term"`
+	KeyringSum []byte              `json:"keyring_sum"`
+	Wrap       encryption.RootWrap `json:"wrap"`
+}
+
+func (d *DB) AddRootWrap(ctx context.Context, st EncryptionKeys, w encryption.RootWrap) (err error) {
+	defer d.observe(ctx, "AddRootWrap", poolWrite, &err)()
+
+	p := addRootWrap{ActiveTerm: st.ActiveTerm, KeyringSum: KeyringSum(st.Keyring), Wrap: w}
+
+	return d.apply(ctx, "add a root key wrap", func(a *applyCtx) error { return applyAddRootWrap(a, p) })
+}
+
+func applyAddRootWrap(a *applyCtx, p addRootWrap) error {
+	if err := validWrap(p.Wrap); err != nil {
+		return err
+	}
+
+	st, err := readEncryptionKeys(a.ctx, a.tx)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case !st.Initialized():
+		return fmt.Errorf("%w: no keys", ErrInvalid)
+	case st.ActiveTerm != p.ActiveTerm || !bytes.Equal(KeyringSum(st.Keyring), p.KeyringSum):
+		return ErrKeysChanged
+	case len(st.Wraps) == 1 && sameWrapKey(st.Wraps[0], p.Wrap):
+		return nil
+	case len(st.Wraps) != 1:
+		return ErrKeyChange
+	}
+
+	_, err = a.tx.ExecContext(a.ctx, `INSERT INTO encryption_root_wraps (fingerprint, key_type, mechanism,
+		wrapped_root) VALUES (?, ?, ?, ?)`, p.Wrap.Fingerprint, p.Wrap.Type, p.Wrap.Mechanism, p.Wrap.Wrapped)
+
+	return err
+}
+
+func randomSecret(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+
+	return b
 }

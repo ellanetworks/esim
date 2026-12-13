@@ -88,6 +88,86 @@ func TestUnlockRejectsTampering(t *testing.T) {
 	}
 }
 
+func TestRotateRoot(t *testing.T) {
+	ck := testFileKey(t)
+	loc := Location{Table: "oidc", Column: "client_secret"}
+
+	first, k, err := Initialize(ck)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old, err := k.encrypt([]byte("client secret"), loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var keys Keys
+
+	keys.Install(k)
+
+	second, next, _, err := keys.Rotate(ck)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if next.ActiveTerm() != 2 {
+		t.Fatalf("active term %d", next.ActiveTerm())
+	}
+
+	unlocked, err := Unlock(ck, []RootWrap{second.Wrap}, second.Keyring, second.KeyringID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := unlocked.decrypt(old, loc); err != nil || string(got) != "client secret" {
+		t.Fatalf("old value after rotation = %q, %v", got, err)
+	}
+
+	if _, err := Unlock(ck, []RootWrap{first.Wrap}, second.Keyring, second.KeyringID); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("the old root key opens the new keyring: %v", err)
+	}
+}
+
+func TestRewrap(t *testing.T) {
+	previous, current := testFileKey(t), testFileKey(t)
+
+	sealed, _, err := Initialize(previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrap, err := Rewrap(current, []RootWrap{sealed.Wrap}, sealed.Keyring, sealed.KeyringID, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if wrap.Fingerprint != current.Fingerprint() {
+		t.Fatalf("wrap fingerprint %s, want %s", wrap.Fingerprint, current.Fingerprint())
+	}
+
+	wraps := []RootWrap{sealed.Wrap, wrap}
+
+	for _, ck := range []*FileKey{previous, current} {
+		if _, err := Unlock(ck, wraps, sealed.Keyring, sealed.KeyringID); err != nil {
+			t.Fatalf("unlock with %s: %v", ck.Fingerprint(), err)
+		}
+	}
+
+	if _, err := Rewrap(current, []RootWrap{sealed.Wrap}, sealed.Keyring, sealed.KeyringID, testFileKey(t)); !errors.Is(err, ErrNoMatchingWrap) {
+		t.Fatalf("rewrap from an unknown key: %v", err)
+	}
+
+	stale, _, err := Initialize(previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Rewrap(current, []RootWrap{stale.Wrap}, sealed.Keyring, sealed.KeyringID, previous); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("rewrap a stale root key: %v", err)
+	}
+}
+
 func TestUnlockSkipsOtherWraps(t *testing.T) {
 	ck := testFileKey(t)
 
