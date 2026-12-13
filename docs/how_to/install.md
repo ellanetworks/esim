@@ -11,7 +11,7 @@ Choose one of the installation methods below.
     Install the snap:
 
     ```sh
-    sudo snap install ella-esim --channel=0.0/edge
+    sudo snap install ella-esim
     ```
 
     Start the service:
