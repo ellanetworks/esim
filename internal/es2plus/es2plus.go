@@ -193,25 +193,14 @@ func verifyChain(chain []*x509.Certificate, anchorPEM string, now time.Time) err
 func (s *Server) TLSConfig(ctx context.Context, cert tls.Certificate) *tls.Config {
 	cfg := es9plus.TLSConfig(cert)
 	cfg.ClientAuth = tls.RequireAnyClientCert
-	cfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
-		return s.verifyClient(ctx, raw)
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		return s.verifyClient(ctx, cs.PeerCertificates)
 	}
 
 	return cfg
 }
 
-func (s *Server) verifyClient(ctx context.Context, raw [][]byte) error {
-	chain := make([]*x509.Certificate, 0, len(raw))
-
-	for _, der := range raw {
-		c, err := x509.ParseCertificate(der)
-		if err != nil {
-			return err
-		}
-
-		chain = append(chain, c)
-	}
-
+func (s *Server) verifyClient(ctx context.Context, chain []*x509.Certificate) error {
 	clients, err := s.cfg.DB.AllES2PlusClients(ctx)
 	if err != nil {
 		return err
