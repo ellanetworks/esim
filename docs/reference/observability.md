@@ -46,7 +46,7 @@ Ella eSIM produces two types of logs:
 
 All logs are output to standard output in **JSON format**. See the [configuration file](config_file.md).
 
-An action that is audited fails, with HTTP 500, when its audit record cannot be stored. Each stored audit record is also written to standard output as an `audit event` log line.
+Each audit record is written to standard output as an `audit event` log line.
 
 ## 3. Traces
 

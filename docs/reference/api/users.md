@@ -42,7 +42,7 @@ This path changes the password of the calling user.
 ### Parameters
 
 - `current_password` (string): The current password.
-- `password` (string): The new password, 12 to 72 bytes.
+- `password` (string): The new password.
 
 ### Sample Response
 
@@ -181,7 +181,7 @@ This path creates a new user.
 ### Parameters
 
 - `email` (string): The email address.
-- `password` (string, optional): The password, 12 to 72 bytes. The user has no password when absent.
+- `password` (string, optional): The password. The user has no password when absent.
 - `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager, `4` Auditor.
 
 ### Sample Response
@@ -273,7 +273,7 @@ This path sets the password of a user.
 
 ### Parameters
 
-- `password` (string): The new password, 12 to 72 bytes.
+- `password` (string): The new password.
 
 ### Sample Response
 
