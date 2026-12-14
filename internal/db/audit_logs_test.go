@@ -51,8 +51,8 @@ func TestAuditLogs(t *testing.T) {
 
 	d.now = func() time.Time { return base.AddDate(0, 0, 1).Add(90 * time.Minute) }
 
-	if err := d.DeleteOldAuditLogs(ctx, 1); err != nil {
-		t.Fatal(err)
+	if n, err := d.DeleteOldAuditLogs(ctx, 1); err != nil || n != 2 {
+		t.Fatalf("deleted %d, %v", n, err)
 	}
 
 	logs, total, err = d.ListAuditLogs(ctx, AuditLogFilters{}, 1, 25)

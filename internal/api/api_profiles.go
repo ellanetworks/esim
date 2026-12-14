@@ -268,7 +268,7 @@ func CreateProfile(a *auth) http.Handler {
 		defer clear(s.Ki)
 		defer clear(s.OPc)
 
-		pt, err := cfg.ProfileTypes.GetProfileType(ctx, params.ProfileType)
+		pt, err := cfg.ProfileTypes.GetProfileTypeSettings(ctx, params.ProfileType)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusBadRequest, "Profile type not found", nil, cfg.Logger)
 			return
@@ -279,7 +279,7 @@ func CreateProfile(a *auth) http.Handler {
 			return
 		}
 
-		res, err := upp.Build(pt.Type, s)
+		res, err := upp.Build(pt, s)
 		if err != nil {
 			writeError(ctx, w, http.StatusBadRequest, err.Error(), nil, cfg.Logger)
 			return
@@ -290,9 +290,9 @@ func CreateProfile(a *auth) http.Handler {
 
 		_, err = cfg.Profiles.CreateProfile(ctx, db.NewProfile{
 			Profile: db.Profile{
-				ProfileType: pt.Type.Name, ICCID: s.ICCID, IMSI: s.IMSI, MNCLength: s.MNCLength, MSISDN: s.MSISDN,
-				IMSDomain: s.IMSDomain, SUCI: s.SUCI, LastUsedSQN: s.LastUsedSQN, ISIM: pt.Type.ISIM, SPN: pt.Type.SPN,
-				ProfileName: pt.Type.Name,
+				ProfileType: pt.Name, ICCID: s.ICCID, IMSI: s.IMSI, MNCLength: s.MNCLength, MSISDN: s.MSISDN,
+				IMSDomain: s.IMSDomain, SUCI: s.SUCI, LastUsedSQN: s.LastUsedSQN, ISIM: pt.ISIM, SPN: pt.SPN,
+				ProfileName: pt.Name,
 			},
 			Ki: s.Ki, OPc: s.OPc, UPP: pkg,
 			Codes: db.ProfileCodes{PIN1: s.PIN1, PUK1: s.PUK1, PIN2: res.PIN2, PUK2: res.PUK2, ADM1: res.ADM1},

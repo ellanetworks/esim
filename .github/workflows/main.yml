@@ -22,6 +22,8 @@ jobs:
     uses: ./.github/workflows/go-lint.yaml
   go-sec:
     uses: ./.github/workflows/go-sec.yaml
+  go-fuzz:
+    uses: ./.github/workflows/go-fuzz.yaml
   ui-lint:
     uses: ./.github/workflows/ui-lint.yaml
   ui-typecheck:
@@ -51,7 +53,7 @@ jobs:
     uses: ./.github/workflows/k8s-smoke.yaml
   image-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, image-build, chart-lint, k8s-smoke]
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, image-build, chart-lint, k8s-smoke]
     permissions:
       contents: read
       packages: write
@@ -63,7 +65,7 @@ jobs:
     uses: ./.github/workflows/image-build-ubi.yaml
   image-publish-ubi:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, image-build-ubi, chart-lint, k8s-smoke]
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, image-build-ubi, chart-lint, k8s-smoke]
     permissions:
       contents: read
       packages: write
@@ -74,7 +76,7 @@ jobs:
       tag-suffix: -ubi
   snap-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go-unit-test, go-lint, go-sec, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, snap-build, snap-strict-test]
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, snap-build, snap-strict-test]
     uses: ./.github/workflows/snap-publish.yaml
     secrets:
       SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}

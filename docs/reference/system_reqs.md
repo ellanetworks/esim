@@ -10,7 +10,8 @@ Ella eSIM runs on any Linux distribution, on amd64 and arm64.
 |-------------|-------|
 | **Operating System** | Linux |
 | **CPU** | 2 cores, amd64 or arm64 |
-| **Memory** | 512 MB RAM |
+| **Memory** | 4 GB RAM |
+| **Disk** | 10 GB |
 
 ## Kubernetes
 

@@ -70,15 +70,18 @@ func (d *DB) ListAuditLogs(ctx context.Context, f AuditLogFilters, page, perPage
 	return logs, total, nil
 }
 
-func (d *DB) DeleteOldAuditLogs(ctx context.Context, days int) (err error) {
+func (d *DB) DeleteOldAuditLogs(ctx context.Context, days int) (_ int64, err error) {
 	defer d.observe(ctx, "DeleteOldAuditLogs", poolWrite, &err)()
 
 	cutoff := d.now().UTC().AddDate(0, 0, -days)
 
-	return d.exec(ctx, "delete old audit logs", func(tx querier) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM audit_logs WHERE timestamp < ?`, cutoff.UnixNano())
+	return write(ctx, d, "delete old audit logs", func(tx querier) (int64, error) {
+		res, err := tx.ExecContext(ctx, `DELETE FROM audit_logs WHERE timestamp < ?`, cutoff.UnixNano())
+		if err != nil {
+			return 0, err
+		}
 
-		return err
+		return res.RowsAffected()
 	})
 }
 

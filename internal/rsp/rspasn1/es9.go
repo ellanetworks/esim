@@ -75,9 +75,11 @@ type InitiateAuthenticationOk struct {
 }
 
 // SGP.22 v2.5 section 6.6.2.2
+// SGP.22 v2.7 section 6.6.2.2
 type AuthenticateClientRequest struct {
 	TransactionID              TransactionID
 	AuthenticateServerResponse []byte
+	UseMatchingIDForACR        bool
 }
 
 // SGP.22 v2.5 section 6.6.2.2
@@ -101,6 +103,9 @@ const (
 	AuthenticateClientErrorInsufficientMemory      int64 = 11
 	AuthenticateClientErrorUndefined               int64 = 127
 )
+
+// SGP.22 v2.7 section 6.6.2.2
+const AuthenticateClientErrorDownloadOrderExpired int64 = 18
 
 // SGP.22 v2.5 section 6.6.2.2
 type AuthenticateClientOk struct {
@@ -463,6 +468,15 @@ func DecodeAuthenticateClientRequest(b []byte) (*AuthenticateClientRequest, erro
 			v.AuthenticateServerResponse = append([]byte{}, explicitInner(el)...)
 			return nil
 		}},
+		{name: "useMatchingIdForAcr", tag: tagNull, optional: true, decode: func(el element) error {
+			if len(el.content) != 0 {
+				return malformed("useMatchingIdForAcr is not NULL")
+			}
+
+			v.UseMatchingIDForACR = true
+
+			return nil
+		}},
 	})
 	if err != nil {
 		return nil, err
@@ -476,6 +490,10 @@ func (v *AuthenticateClientRequest) Encode() ([]byte, error) {
 		addTLV(b, tagAuthenticateClient, func(b *cryptobyte.Builder) {
 			addTransactionID(b, ctx(0), v.TransactionID)
 			addExplicit(b, tagAuthenticateServer, "authenticateServerResponse", v.AuthenticateServerResponse)
+
+			if v.UseMatchingIDForACR {
+				b.AddASN1NULL()
+			}
 		})
 	})
 }

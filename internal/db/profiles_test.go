@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"maps"
 	"testing"
 	"time"
@@ -328,5 +329,35 @@ func TestProfileKeepsTypeSnapshot(t *testing.T) {
 
 	if !p.ISIM || p.SPN != "Ella" || p.ProfileName != "snap" {
 		t.Fatalf("profile %+v lost the snapshot of its type", p)
+	}
+}
+
+func TestReencryptStaleScansInChunks(t *testing.T) {
+	d := unlockedTestDB(t)
+	ctx := t.Context()
+
+	for i := range 7 {
+		createTestProfile(t, d, fmt.Sprintf("8900012345678901%04d", i), fmt.Sprintf("00101012345%04d", i))
+	}
+
+	if _, err := d.writer.ExecContext(ctx, `UPDATE profiles SET ki = substr(ki, 1, 2) || ? || substr(ki, 7)
+		WHERE id IN (2, 3, 6)`, termBytes(99)); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := staleScanRows
+
+	t.Cleanup(func() { staleScanRows = rows })
+
+	for _, chunk := range []int64{1, 2, 3, 1000} {
+		staleScanRows = chunk
+
+		for limit, want := range map[int]int{1: 1, 2: 2, 3: 3, 10: 3} {
+			stale, undecryptable, err := d.ReencryptStale(ctx, limit)
+			if err != nil || stale != want || undecryptable != want {
+				t.Errorf("chunk %d, limit %d: ReencryptStale = %d, %d, %v, want %d stale and undecryptable",
+					chunk, limit, stale, undecryptable, err, want)
+			}
+		}
 	}
 }

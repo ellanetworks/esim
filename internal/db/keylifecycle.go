@@ -13,6 +13,8 @@ import (
 	"github.com/ellanetworks/esim/internal/encryption"
 )
 
+var staleScanRows int64 = 1000
+
 var resealable = []encryption.Location{jwtSecretAt, cookieKeyAt, clientSecretAt}
 
 type ResealedValue struct {
@@ -295,33 +297,43 @@ func (d *DB) ReencryptStale(ctx context.Context, limit int) (stale, undecryptabl
 	var batch reencrypt
 
 	for _, s := range rowSecrets {
-		if err := each(ctx, d.reader(), `SELECT `+s.iccid()+`, `+s.column+` FROM `+s.table+` WHERE `+s.column+
-			` IS NOT NULL AND substr(`+s.column+`, 3, 4) != ? ORDER BY id LIMIT ?`, func(sc scanner) error {
-			v := ReencryptedValue{Table: s.table, Column: s.column}
-			if err := sc.Scan(&v.ICCID, &v.Old); err != nil {
-				return err
-			}
-
-			stale++
-
-			plain, err := d.keys.Decrypt(v.Old, s.at(v.ICCID))
-			if err != nil {
-				undecryptable++
-				return nil
-			}
-
-			v.New, err = d.keys.Encrypt(plain, s.at(v.ICCID))
-			clear(plain)
-
-			if err != nil {
-				return err
-			}
-
-			batch.Values = append(batch.Values, v)
-
-			return nil
-		}, termBytes(active), limit); err != nil {
+		var last int64
+		if err := d.reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM `+s.table).Scan(&last); err != nil {
 			return 0, 0, err
+		}
+
+		found := 0
+
+		for from := int64(0); from < last && found < limit; from += staleScanRows {
+			if err := each(ctx, d.reader(), `SELECT `+s.iccid()+`, `+s.column+` FROM `+s.table+` WHERE id > ? AND id <= ? AND `+
+				s.column+` IS NOT NULL AND substr(`+s.column+`, 3, 4) != ? ORDER BY id LIMIT ?`, func(sc scanner) error {
+				v := ReencryptedValue{Table: s.table, Column: s.column}
+				if err := sc.Scan(&v.ICCID, &v.Old); err != nil {
+					return err
+				}
+
+				stale++
+				found++
+
+				plain, err := d.keys.Decrypt(v.Old, s.at(v.ICCID))
+				if err != nil {
+					undecryptable++
+					return nil
+				}
+
+				v.New, err = d.keys.Encrypt(plain, s.at(v.ICCID))
+				clear(plain)
+
+				if err != nil {
+					return err
+				}
+
+				batch.Values = append(batch.Values, v)
+
+				return nil
+			}, from, from+staleScanRows, termBytes(active), limit-found); err != nil {
+				return 0, 0, err
+			}
 		}
 	}
 

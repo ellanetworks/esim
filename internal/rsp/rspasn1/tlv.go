@@ -19,6 +19,7 @@ const (
 	tagInteger     Tag = 0x02
 	tagBitString   Tag = 0x03
 	tagOctetString Tag = 0x04
+	tagNull        Tag = 0x05
 	tagUTF8String  Tag = 0x0C
 	tagSequence    Tag = 0x30
 

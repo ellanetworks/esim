@@ -14,7 +14,7 @@ nav = [
   { "Home" = "index.md" },
   { "Tutorials" = [
     "tutorials/index.md",
-    { "Run Ella eSIM for the First Time" = "tutorials/first_run.md" },
+    { "Provision Your First eSIM (with a Simulated eUICC)" = "tutorials/first_esim_simulated.md" },
   ] },
   { "How-to Guides" = [
     "how_to/index.md",
@@ -49,7 +49,10 @@ nav = [
     { "Configuration File" = "reference/config_file.md" },
     { "Connectivity" = "reference/connectivity.md" },
     { "ES9+" = "reference/es9plus.md" },
+    { "GSMA Compliance" = "reference/gsma_compliance.md" },
     { "Observability" = "reference/observability.md" },
+    { "Performance" = "reference/performance.md" },
+    { "Production Hardening" = "reference/production_hardening.md" },
     { "System Requirements" = "reference/system_reqs.md" },
   ] },
   { "Explanation" = [

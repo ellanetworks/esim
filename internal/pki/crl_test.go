@@ -65,12 +65,44 @@ func sgp26CRL(t *testing.T, edit func(*CRLTemplate), urls ...string) []byte {
 		edit(&tmpl)
 	}
 
-	der, err := CreateCRL(tmpl, parseFixture(t, "variant_o", "CERT_CI_SIG_NIST.der"), ciKey(t, "variant_o"))
+	der, err := createCRL(tmpl, parseFixture(t, "variant_o", "CERT_CI_SIG_NIST.der"), ciKey(t, "variant_o"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	return der
+}
+
+func TestCreateCRLAuthorityKeyIdentifierNotCritical(t *testing.T) {
+	ci := parseFixture(t, "variant_o", "CERT_CI_SIG_NIST.der")
+
+	tmpl := CRLTemplate{URLs: []string{crl1}, Number: big.NewInt(1), ThisUpdate: testNow.Add(-time.Hour), NextUpdate: testNow.Add(time.Hour)}
+
+	der, err := CreateCRL(tmpl, ci, ciKey(t, "variant_o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := x509.ParseRevocationList(der)
+	if err != nil {
+		t.Fatalf("the standard library: %v", err)
+	}
+
+	i := slices.IndexFunc(list.Extensions, func(e pkix.Extension) bool { return e.Id.Equal(oidExtAuthorityKeyID) })
+	if i < 0 || list.Extensions[i].Critical {
+		t.Fatalf("authority key identifier = %+v", list.Extensions)
+	}
+
+	for name, der := range map[string][]byte{"non-critical": der, "critical": sgp26CRL(t, nil, crl1)} {
+		crl, err := ParseCRL(der, ci)
+		if err != nil {
+			t.Fatalf("%s authority key identifier: %v", name, err)
+		}
+
+		if !slices.Equal(crl.List.AuthorityKeyId, ci.SubjectKeyId) {
+			t.Fatalf("%s authority key identifier = %X", name, crl.List.AuthorityKeyId)
+		}
+	}
 }
 
 func TestParseCRLSGP26(t *testing.T) {
@@ -149,7 +181,7 @@ func TestParseCRLStandardLibrary(t *testing.T) {
 func issuingDP(t *testing.T, urls ...string) []byte {
 	t.Helper()
 
-	der, err := crlExtensions(CRLTemplate{URLs: urls, Number: big.NewInt(0)}, &x509.Certificate{})
+	der, err := crlExtensions(CRLTemplate{URLs: urls, Number: big.NewInt(0)}, &x509.Certificate{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

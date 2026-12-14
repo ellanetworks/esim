@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
@@ -21,7 +22,8 @@ import (
 
 const (
 	headerAdminProtocol = "X-Admin-Protocol"
-	adminProtocol       = "gsma/rsp/v2.5.0"
+	adminProtocolV25    = "gsma/rsp/v2.5.0"
+	adminProtocolV27    = "gsma/rsp/v2.7.0"
 	contentTypeJSON     = "application/json"
 	contentTypeASN1     = "application/x-gsma-rsp-asn1"
 	statusSuccess       = "Executed-Success"
@@ -31,7 +33,7 @@ const (
 )
 
 var (
-	adminProtocolRE = regexp.MustCompile(`^gsma/rsp/v([23])\.\d+(\.\d+)?$`)
+	adminProtocolRE = regexp.MustCompile(`^gsma/rsp/v([23])\.(\d+)(\.\d+)?$`)
 	transactionIDRE = regexp.MustCompile(`^(?i)([0-9a-f]{2}){1,16}$`)
 )
 
@@ -50,12 +52,34 @@ func (s *Server) Handler() http.Handler {
 // SGP.22 v2.5 section 6.2
 func protocolHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(&protocolWriter{ResponseWriter: w}, r)
+		next.ServeHTTP(&protocolWriter{ResponseWriter: w, protocol: responseProtocol(r)}, r)
 	})
+}
+
+// SGP.22 v2.7 section 6.2
+func clientV26(r *http.Request) bool {
+	m := adminProtocolRE.FindStringSubmatch(r.Header.Get(headerAdminProtocol))
+	if m == nil || m[1] != "2" {
+		return false
+	}
+
+	minor, err := strconv.Atoi(m[2])
+
+	return err == nil && minor >= 6
+}
+
+// SGP.22 v2.7 section 6.2
+func responseProtocol(r *http.Request) string {
+	if clientV26(r) {
+		return adminProtocolV27
+	}
+
+	return adminProtocolV25
 }
 
 type protocolWriter struct {
 	http.ResponseWriter
+	protocol    string
 	wroteHeader bool
 	emptyBody   bool
 }
@@ -68,7 +92,7 @@ func (w *protocolWriter) WriteHeader(code int) {
 	w.wroteHeader = true
 
 	h := w.Header()
-	h.Set(headerAdminProtocol, adminProtocol)
+	h.Set(headerAdminProtocol, w.protocol)
 
 	if code >= http.StatusBadRequest {
 		w.emptyBody = true
@@ -246,7 +270,7 @@ func (s *Server) jsonHandler(function string, f jsonFunction) http.HandlerFunc {
 
 		out["header"] = header
 
-		w.Header().Set(headerAdminProtocol, adminProtocol)
+		w.Header().Set(headerAdminProtocol, responseProtocol(r))
 		w.Header().Set("Content-Type", contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
 
@@ -544,7 +568,7 @@ func (s *Server) finishNotification(w http.ResponseWriter, r *http.Request, err 
 		return
 	}
 
-	w.Header().Set(headerAdminProtocol, adminProtocol)
+	w.Header().Set(headerAdminProtocol, responseProtocol(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -609,7 +633,7 @@ func (s *Server) asn1Handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set(headerAdminProtocol, adminProtocol)
+	w.Header().Set(headerAdminProtocol, responseProtocol(r))
 	w.Header().Set("Content-Type", contentTypeASN1)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out) // #nosec G705
@@ -637,6 +661,8 @@ func (s *Server) asn1Dispatch(ctx context.Context, r *http.Request, req *rspasn1
 		err   error
 	)
 
+	v26 := clientV26(r)
+
 	switch {
 	case req.InitiateAuthentication != nil:
 		var ok *rspasn1.InitiateAuthenticationOk
@@ -646,12 +672,12 @@ func (s *Server) asn1Dispatch(ctx context.Context, r *http.Request, req *rspasn1
 	case req.AuthenticateClient != nil:
 		var ok *rspasn1.AuthenticateClientOk
 		if ok, st, err = s.authenticateClient(ctx, r, req.AuthenticateClient); err == nil {
-			inner, err = (&rspasn1.AuthenticateClientResponseEs9{Ok: ok, Error: authenticateClientCode(st)}).Encode()
+			inner, err = (&rspasn1.AuthenticateClientResponseEs9{Ok: ok, Error: authenticateClientCode(st, v26)}).Encode()
 		}
 	case req.GetBoundProfilePackage != nil:
 		var ok *rspasn1.GetBoundProfilePackageOk
 		if ok, st, err = s.getBoundProfilePackage(ctx, r, req.GetBoundProfilePackage); err == nil {
-			inner, err = (&rspasn1.GetBoundProfilePackageResponse{Ok: ok, Error: getBoundProfilePackageCode(st)}).Encode()
+			inner, err = (&rspasn1.GetBoundProfilePackageResponse{Ok: ok, Error: getBoundProfilePackageCode(st, v26)}).Encode()
 		}
 	default:
 		if st, err = s.cancelSession(ctx, r, req.CancelSession); err == nil {
@@ -684,8 +710,9 @@ func initiateAuthenticationCode(st *Status) int64 {
 }
 
 // SGP.22 v2.5 section 6.6.2.2
-func authenticateClientCode(st *Status) int64 {
-	return code(st, map[string]int64{
+// SGP.22 v2.7 section 6.6.2.2
+func authenticateClientCode(st *Status, v26 bool) int64 {
+	codes := map[string]int64{
 		subjectEUMCertificate + "/" + reasonVerification:  rspasn1.AuthenticateClientErrorEUMCertificateInvalid,
 		subjectEUMCertificate + "/" + reasonExpired:       rspasn1.AuthenticateClientErrorEUMCertificateExpired,
 		subjectEUICCCert + "/" + reasonVerification:       rspasn1.AuthenticateClientErrorEUICCCertificateInvalid,
@@ -697,20 +724,32 @@ func authenticateClientCode(st *Status) int64 {
 		subjectCIPublicKey + "/" + reasonUnknown:          rspasn1.AuthenticateClientErrorCIPKUnknown,
 		subjectTransactionID + "/" + reasonUnknown:        rspasn1.AuthenticateClientErrorInvalidTransactionID,
 		subjectEUICC + "/" + reasonInsufficientMem:        rspasn1.AuthenticateClientErrorInsufficientMemory,
-	}, rspasn1.AuthenticateClientErrorUndefined)
+	}
+
+	if v26 {
+		codes[subjectDownloadOrder+"/"+reasonTimeToLiveExpired] = rspasn1.AuthenticateClientErrorDownloadOrderExpired
+	}
+
+	return code(st, codes, rspasn1.AuthenticateClientErrorUndefined)
 }
 
 // SGP.22 v2.5 section 6.6.2.3
-func getBoundProfilePackageCode(st *Status) int64 {
-	return code(st, map[string]int64{
-		subjectEUICC + "/" + reasonVerification:              rspasn1.GetBoundProfilePackageErrorEUICCSignatureInvalid,
-		subjectCC + "/" + reasonMissing:                      rspasn1.GetBoundProfilePackageErrorConfirmationCodeMissing,
-		subjectCC + "/" + reasonRefused:                      rspasn1.GetBoundProfilePackageErrorConfirmationCodeRefused,
-		subjectCC + "/" + reasonRetriesExceeded:              rspasn1.GetBoundProfilePackageErrorConfirmationCodeRetries,
-		subjectProfile + "/" + reasonUnavailable:             rspasn1.GetBoundProfilePackageErrorBPPRebindingRefused,
-		subjectDownloadOrder + "/" + reasonTimeToLiveExpired: rspasn1.GetBoundProfilePackageErrorDownloadOrderExpired,
-		subjectTransactionID + "/" + reasonUnknown:           rspasn1.GetBoundProfilePackageErrorInvalidTransactionID,
-	}, rspasn1.GetBoundProfilePackageErrorUndefined)
+// SGP.22 v2.7 section 6.6.2.3
+func getBoundProfilePackageCode(st *Status, v26 bool) int64 {
+	codes := map[string]int64{
+		subjectEUICC + "/" + reasonVerification:    rspasn1.GetBoundProfilePackageErrorEUICCSignatureInvalid,
+		subjectCC + "/" + reasonMissing:            rspasn1.GetBoundProfilePackageErrorConfirmationCodeMissing,
+		subjectCC + "/" + reasonRefused:            rspasn1.GetBoundProfilePackageErrorConfirmationCodeRefused,
+		subjectCC + "/" + reasonRetriesExceeded:    rspasn1.GetBoundProfilePackageErrorConfirmationCodeRetries,
+		subjectProfile + "/" + reasonUnavailable:   rspasn1.GetBoundProfilePackageErrorBPPRebindingRefused,
+		subjectTransactionID + "/" + reasonUnknown: rspasn1.GetBoundProfilePackageErrorInvalidTransactionID,
+	}
+
+	if !v26 {
+		codes[subjectDownloadOrder+"/"+reasonTimeToLiveExpired] = rspasn1.GetBoundProfilePackageErrorDownloadOrderExpired
+	}
+
+	return code(st, codes, rspasn1.GetBoundProfilePackageErrorUndefined)
 }
 
 // SGP.22 v2.5 section 6.6.2.5

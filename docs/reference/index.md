@@ -7,5 +7,8 @@ This section provides detailed reference material for Ella eSIM, from configurat
 - [Configuration File](config_file.md)
 - [Connectivity](connectivity.md)
 - [ES9+](es9plus.md)
+- [GSMA Compliance](gsma_compliance.md)
 - [Observability](observability.md)
+- [Performance](performance.md)
+- [Production Hardening](production_hardening.md)
 - [System Requirements](system_reqs.md)

@@ -60,6 +60,18 @@ jobs:
           echo "::error::ella-esim.esimd never became ready"
           exit 1
 
+      - name: Mint lab certificates
+        run: |
+          certs=/var/snap/ella-esim/common/certs
+          sudo mkdir -p "${certs}"
+          sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout "${certs}/ci.key" -out "${certs}/ci.pem" -days 1 -subj "/CN=Test CI" \
+            -addext "basicConstraints=critical,CA:true" -addext "keyUsage=critical,keyCertSign,cRLSign"
+          sudo ella-esim.esim lab-certs -fqdn smdp.example.com \
+            -ci-cert "${certs}/ci.pem" -ci-key "${certs}/ci.key" \
+            -crl-url http://ci.example.com/ci.crl -out "${certs}"
+          sudo test -s "${certs}/dpauth.pem"
+
       - name: Assert no confinement denials
         run: |
           denials="$(sudo journalctl -k --no-pager | grep -E 'apparmor="DENIED".*snap\.ella-esim|type=1326.*ella-esim' || true)"

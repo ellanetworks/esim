@@ -138,6 +138,12 @@ func TestRecordInstallationResult(t *testing.T) {
 		t.Fatalf("the RSP session survived: %v", err)
 	}
 
+	var bppKept, otpkKept bool
+	if err := d.reader().QueryRowContext(ctx, `SELECT bpp IS NOT NULL, bpp_euicc_otpk IS NOT NULL FROM download_orders
+		WHERE id = ?`, o.ID).Scan(&bppKept, &otpkKept); err != nil || bppKept || otpkKept {
+		t.Fatalf("bound profile package kept = %t, otPK kept = %t, %v", bppKept, otpkKept, err)
+	}
+
 	r.To = StateError
 
 	duplicate, applied, err = d.RecordInstallationResult(ctx, r)

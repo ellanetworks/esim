@@ -52,6 +52,15 @@ func TestProfileTypes(t *testing.T) {
 		t.Fatalf("GetProfileType = %+v, want %+v", got, want)
 	}
 
+	settings, err := d.GetProfileTypeSettings(ctx, "default")
+	if err != nil || !reflect.DeepEqual(settings, testProfileType("default")) {
+		t.Fatalf("GetProfileTypeSettings = %+v, %v", settings, err)
+	}
+
+	if _, err := d.GetProfileTypeSettings(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetProfileTypeSettings missing = %v", err)
+	}
+
 	sparse := upp.Type{Name: "sparse", SUCIScheme: upp.SUCINone, PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10}}
 	if _, err := d.CreateProfileType(ctx, sparse, now); err != nil {
 		t.Fatalf("CreateProfileType sparse: %v", err)

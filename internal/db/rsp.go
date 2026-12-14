@@ -304,6 +304,7 @@ type Binding struct {
 	EUICCOtpk        []byte
 	ProfileMetadata  []byte
 	EUICCCertificate []byte
+	SessionExpiresAt time.Time
 }
 
 type OrderBinding struct {
@@ -353,6 +354,11 @@ func (d *DB) Bind(ctx context.Context, o Order, b Binding, now time.Time) (err e
 			ON CONFLICT (order_id) DO UPDATE SET profile_metadata = excluded.profile_metadata,
 			euicc_certificate = excluded.euicc_certificate`, b.OrderID, b.ProfileMetadata,
 			b.EUICCCertificate); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `UPDATE rsp_sessions SET expires_at = min(expires_at, ?) WHERE transaction_id = ?`,
+			b.SessionExpiresAt.UnixNano(), b.TransactionID); err != nil {
 			return err
 		}
 
@@ -406,6 +412,7 @@ type InstallationResult struct {
 }
 
 // SGP.22 v2.5 section 3.5
+// SGP.21 v2.7 section 4.10.2
 func (d *DB) RecordInstallationResult(ctx context.Context, r InstallationResult) (duplicate, applied bool, err error) {
 	defer d.observe(ctx, "RecordInstallationResult", poolWrite, &err)()
 
@@ -431,8 +438,13 @@ func (d *DB) RecordInstallationResult(ctx context.Context, r InstallationResult)
 
 		applied = true
 
-		_, err = tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(r.To),
-			r.Notification.ReceivedAt.UnixNano(), r.ProfileID)
+		if _, err := tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(r.To),
+			r.Notification.ReceivedAt.UnixNano(), r.ProfileID); err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE download_orders SET bpp = NULL, bpp_euicc_otpk = NULL WHERE profile_id = ?`,
+			r.ProfileID)
 
 		return err
 	})

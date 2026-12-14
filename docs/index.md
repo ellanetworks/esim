@@ -12,7 +12,7 @@ description: An SM-DP+ for remote eSIM provisioning - easy to operate, reliable,
 
 ## Key features
 
-- **GSMA SGP.22 Compliant**: Ella eSIM implements the SM-DP+ of SGP.22 v2.5 consumer Remote SIM Provisioning.
+- **GSMA SGP.22 Compliant**: Ella eSIM implements the SM-DP+ of SGP.22 v2.5 and v2.7 consumer Remote SIM Provisioning.
 - **Private or GSMA-Certified**: Deliver profiles to eUICCs that trust your own certificate issuer, or to any eUICC with certificates issued under the GSMA CI.
 - **HSM-Backed Profile Binding**: The key that binds profiles to eUICCs stays on an HSM, such as a Thales Luna.
 - **Encrypted Secrets**: Profile secrets and other secrets are encrypted at rest, in the database and in backups, with the key in a file or on an HSM.
