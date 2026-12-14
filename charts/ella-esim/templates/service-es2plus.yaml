@@ -1,0 +1,26 @@
+{{- if .Values.es2plus.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ella-esim.fullname" . }}-es2plus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ella-esim.labels" . | nindent 4 }}
+    ellanetworks.com/service: es2plus
+  {{- with .Values.es2plus.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.es2plus.service.type }}
+  {{- if and .Values.es2plus.service.externalTrafficPolicy (ne .Values.es2plus.service.type "ClusterIP") }}
+  externalTrafficPolicy: {{ .Values.es2plus.service.externalTrafficPolicy }}
+  {{- end }}
+  selector:
+    {{- include "ella-esim.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: https-es2plus
+      protocol: TCP
+      port: 5041
+      targetPort: https-es2plus
+{{- end }}

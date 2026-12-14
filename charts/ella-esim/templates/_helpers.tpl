@@ -75,6 +75,34 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and .Values.encryption.previousSecretName $configured.previous_key }}
 {{- fail "encryption.previousSecretName and config.encryption.previous_key both set the previous encryption key: keep one" }}
 {{- end }}
+{{- if and .Values.smdp.address (not .Values.smdp.ci.secretName) }}
+{{- fail "smdp.address needs smdp.ci.secretName" }}
+{{- end }}
+{{- if and .Values.smdp.address (not .Values.smdp.ci.certificates) }}
+{{- fail "smdp.address needs at least one key in smdp.ci.certificates" }}
+{{- end }}
+{{- if .Values.es9plus.enabled }}
+{{- if not .Values.smdp.address }}
+{{- fail "es9plus.enabled needs smdp.address" }}
+{{- end }}
+{{- if not .Values.signing.dpauth.secretName }}
+{{- fail "es9plus.enabled needs signing.dpauth.secretName" }}
+{{- end }}
+{{- if not .Values.signing.dppb.secretName }}
+{{- fail "es9plus.enabled needs signing.dppb.secretName" }}
+{{- end }}
+{{- if not .Values.es9plus.tls.secretName }}
+{{- fail "es9plus.enabled needs es9plus.tls.secretName" }}
+{{- end }}
+{{- end }}
+{{- if .Values.es2plus.enabled }}
+{{- if not .Values.es9plus.enabled }}
+{{- fail "es2plus.enabled needs es9plus.enabled" }}
+{{- end }}
+{{- if not .Values.es2plus.tls.secretName }}
+{{- fail "es2plus.enabled needs es2plus.tls.secretName" }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- define "ella-esim.config" -}}
@@ -94,6 +122,31 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 {{- if .Values.api.tls.secretName }}
 {{- $_ := set $base.api "tls" (dict "cert" "/tls/api/tls.crt" "key" "/tls/api/tls.key") }}
+{{- end }}
+{{- if .Values.smdp.address }}
+{{- $ci := list }}
+{{- range .Values.smdp.ci.certificates }}
+{{- $ci = append $ci (printf "/secrets/ci/%s" .) }}
+{{- end }}
+{{- $smdp := dict "address" .Values.smdp.address "ci_certificates" $ci }}
+{{- if .Values.smdp.ci.crlFiles }}
+{{- $crls := list }}
+{{- range .Values.smdp.ci.crlFiles }}
+{{- $crls = append $crls (printf "/secrets/ci/%s" .) }}
+{{- end }}
+{{- $_ := set $smdp "crl_files" $crls }}
+{{- end }}
+{{- $_ := set $base "smdp" $smdp }}
+{{- end }}
+{{- if .Values.es9plus.enabled }}
+{{- $_ := set $base "signing" (dict
+  "dpauth" (dict "type" "file" "file" (dict "path" "/tls/dpauth/tls.key") "certificate" "/tls/dpauth/tls.crt")
+  "dppb" (dict "type" "file" "file" (dict "path" "/tls/dppb/tls.key") "certificate" "/tls/dppb/tls.crt")
+) }}
+{{- $_ := set $base "es9plus" (dict "address" "0.0.0.0" "port" 5043 "tls" (dict "cert" "/tls/es9plus/tls.crt" "key" "/tls/es9plus/tls.key")) }}
+{{- end }}
+{{- if .Values.es2plus.enabled }}
+{{- $_ := set $base "es2plus" (dict "address" "0.0.0.0" "port" 5041 "tls" (dict "cert" "/tls/es2plus/tls.crt" "key" "/tls/es2plus/tls.key")) }}
 {{- end }}
 {{- toYaml (mustMergeOverwrite $base (deepCopy .Values.config)) }}
 {{- end }}

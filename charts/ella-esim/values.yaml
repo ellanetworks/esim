@@ -23,6 +23,38 @@ api:
   tls:
     secretName: ""
 
+smdp:
+  address: ""
+  ci:
+    secretName: ""
+    certificates:
+      - ci.pem
+    crlFiles: []
+
+signing:
+  dpauth:
+    secretName: ""
+  dppb:
+    secretName: ""
+
+es9plus:
+  enabled: false
+  tls:
+    secretName: ""
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    annotations: {}
+
+es2plus:
+  enabled: false
+  tls:
+    secretName: ""
+  service:
+    type: ClusterIP
+    externalTrafficPolicy: ""
+    annotations: {}
+
 encryption:
   secretName: ""
   previousSecretName: ""
@@ -37,6 +69,10 @@ ingress:
 networkPolicy:
   enabled: true
   api:
+    from: []
+  es9plus:
+    from: []
+  es2plus:
     from: []
 
 persistence:

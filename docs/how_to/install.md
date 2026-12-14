@@ -42,12 +42,52 @@ Choose one of the installation methods below.
 
 === "Kubernetes"
 
-    Install the chart:
+    Create the namespace:
 
     ```sh
     kubectl create namespace ella
     kubectl label namespace ella pod-security.kubernetes.io/enforce=restricted
-    helm install ella-esim oci://ghcr.io/ellanetworks/charts/ella-esim --namespace ella
+    ```
+
+    Create Secrets with the CI certificate, its CRL and the SM-DP+ certificates. For test eUICCs, see [Mint Lab Certificates](mint_lab_certificates.md).
+
+    ```sh
+    kubectl -n ella create secret generic ella-esim-ci --from-file=ci.pem --from-file=ci.crl
+    kubectl -n ella create secret tls ella-esim-dpauth --cert=dpauth.pem --key=dpauth.key
+    kubectl -n ella create secret tls ella-esim-dppb --cert=dppb.pem --key=dppb.key
+    kubectl -n ella create secret tls ella-esim-dptls --cert=dptls.pem --key=dptls.key
+    ```
+
+    Write `values.yaml`:
+
+    ```yaml
+    smdp:
+      address: smdp.example.com
+      ci:
+        secretName: ella-esim-ci
+        crlFiles:
+          - ci.crl
+    signing:
+      dpauth:
+        secretName: ella-esim-dpauth
+      dppb:
+        secretName: ella-esim-dppb
+    es9plus:
+      enabled: true
+      tls:
+        secretName: ella-esim-dptls
+    ```
+
+    Install the chart:
+
+    ```sh
+    helm install ella-esim oci://ghcr.io/ellanetworks/charts/ella-esim --namespace ella -f values.yaml
+    ```
+
+    Point `smdp.example.com` at the address of the `ella-esim-es9plus` Service:
+
+    ```sh
+    kubectl -n ella get service ella-esim-es9plus
     ```
 
 === "Binary"

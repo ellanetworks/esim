@@ -103,6 +103,164 @@
         }
       }
     },
+    "smdp": {
+      "type": "object",
+      "description": "SM-DP+ identity.",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "SM-DP+ fully qualified domain name, with an optional port. Empty leaves smdp unset."
+        },
+        "ci": {
+          "type": "object",
+          "description": "Certificate issuers (CI).",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Secret that holds the CI certificates and CRL files. Required with address."
+            },
+            "certificates": {
+              "type": "array",
+              "description": "Keys of the Secret that hold a CI certificate, in PEM or DER.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "crlFiles": {
+              "type": "array",
+              "description": "Keys of the Secret that hold a CRL file. Empty downloads the CRLs.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "description": "SM-DP+ signing credentials, used when es9plus is enabled.",
+      "properties": {
+        "dpauth": {
+          "type": "object",
+          "description": "CERT.DPauth.ECDSA and SK.DPauth.ECDSA.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "kubernetes.io/tls Secret with the certificate in tls.crt and the private key in tls.key."
+            }
+          }
+        },
+        "dppb": {
+          "type": "object",
+          "description": "CERT.DPpb.ECDSA and SK.DPpb.ECDSA.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "kubernetes.io/tls Secret with the certificate in tls.crt and the private key in tls.key."
+            }
+          }
+        }
+      }
+    },
+    "es9plus": {
+      "type": "object",
+      "description": "ES9+ interface that LPAs connect to, on container port 5043.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Listen for ES9+. Needs smdp.address, smdp.ci.secretName, signing and es9plus.tls.secretName."
+        },
+        "tls": {
+          "type": "object",
+          "description": "CERT.DP.TLS.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Name of a kubernetes.io/tls Secret with the certificate chain in tls.crt and the private key in tls.key."
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Service that exposes ES9+ on port 443.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "Service type.",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "externalTrafficPolicy": {
+              "type": "string",
+              "description": "External traffic policy, when type is NodePort or LoadBalancer.",
+              "enum": [
+                "",
+                "Cluster",
+                "Local"
+              ]
+            },
+            "annotations": {
+              "type": "object",
+              "description": "Service annotations."
+            }
+          }
+        }
+      }
+    },
+    "es2plus": {
+      "type": "object",
+      "description": "ES2+ interface that operators connect to, on container port 5041.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Listen for ES2+. Needs es9plus.enabled."
+        },
+        "tls": {
+          "type": "object",
+          "description": "TLS certificate of the interface, with a NIST P-256 key and both the serverAuth and clientAuth extended key usages.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Name of a kubernetes.io/tls Secret with the certificate chain in tls.crt and the private key in tls.key."
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Service that exposes ES2+ on port 5041.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "Service type.",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "externalTrafficPolicy": {
+              "type": "string",
+              "description": "External traffic policy, when type is NodePort or LoadBalancer.",
+              "enum": [
+                "",
+                "Cluster",
+                "Local"
+              ]
+            },
+            "annotations": {
+              "type": "object",
+              "description": "Service annotations."
+            }
+          }
+        }
+      }
+    },
     "encryption": {
       "type": "object",
       "description": "Encryption at rest.",
@@ -167,7 +325,7 @@
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Create a NetworkPolicy that admits the API from the peers in its `from` list, or from anywhere when the list is empty."
+          "description": "Create a NetworkPolicy that admits the API, ES9+ and ES2+ from the peers in their `from` lists, or from anywhere when a list is empty."
         },
         "api": {
           "type": "object",
@@ -176,6 +334,32 @@
             "from": {
               "type": "array",
               "description": "NetworkPolicyPeers admitted to the API port. Empty admits any source.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "es9plus": {
+          "type": "object",
+          "description": "ES9+ ingress rule of the NetworkPolicy.",
+          "properties": {
+            "from": {
+              "type": "array",
+              "description": "NetworkPolicyPeers admitted to the ES9+ port. Empty admits any source.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "es2plus": {
+          "type": "object",
+          "description": "ES2+ ingress rule of the NetworkPolicy.",
+          "properties": {
+            "from": {
+              "type": "array",
+              "description": "NetworkPolicyPeers admitted to the ES2+ port. Empty admits any source.",
               "items": {
                 "type": "object"
               }
