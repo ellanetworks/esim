@@ -15,8 +15,20 @@ import { EditRoleDialog, PasswordDialog } from "@/components/UserDialogs";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import { listAPITokens } from "@/queries/api_tokens";
-import { deleteUser, getUser } from "@/queries/users";
-import { SELF_DELETE_REASON, SELF_ROLE_REASON } from "@/utils/reasons";
+import { getOIDC, roleFromGroups } from "@/queries/oidc";
+import {
+  deleteUser,
+  getUser,
+  removeUserPassword,
+  unlinkUser,
+} from "@/queries/users";
+import {
+  ROLE_FROM_GROUPS_REASON,
+  SELF_DELETE_REASON,
+  SELF_PASSWORD_REASON,
+  SELF_ROLE_REASON,
+  SELF_UNLINK_REASON,
+} from "@/utils/reasons";
 
 export default function UserDetail() {
   const email = useParams<{ email: string }>().email ?? "";
@@ -24,9 +36,9 @@ export default function UserDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
-  const [editing, setEditing] = useState<"role" | "password" | "delete" | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<
+    "role" | "password" | "delete" | "removePassword" | "unlink" | null
+  >(null);
 
   const self = email.toLowerCase() === auth.email.toLowerCase();
 
@@ -38,6 +50,7 @@ export default function UserDetail() {
     queryKey: tokenQueryKey(email),
     queryFn: () => listAPITokens(email),
   });
+  const oidc = useQuery({ queryKey: ["oidc"], queryFn: getOIDC });
 
   const remove = useMutation({
     mutationFn: () => deleteUser(email),
@@ -53,6 +66,36 @@ export default function UserDetail() {
       showSnackbar(`Failed to delete user: ${errorMessage(error)}`, "error");
     },
   });
+
+  const change = (request: () => Promise<void>, done: string, failed: string) =>
+    ({
+      mutationFn: request,
+      onSuccess: () => {
+        setEditing(null);
+        void queryClient.invalidateQueries({ queryKey: ["users"] });
+        showSnackbar(done, "success");
+      },
+      onError: (error: Error) => {
+        setEditing(null);
+        showSnackbar(`${failed}: ${errorMessage(error)}`, "error");
+      },
+    }) as const;
+
+  const removePassword = useMutation(
+    change(
+      () => removeUserPassword(email),
+      "Password removed successfully.",
+      "Failed to remove the password",
+    ),
+  );
+  const unlink = useMutation(
+    change(
+      () => unlinkUser(email),
+      "User unlinked successfully.",
+      "Failed to unlink the user",
+    ),
+  );
+  const fromGroups = user.data ? roleFromGroups(user.data, oidc.data) : false;
 
   return (
     <Box component="section" aria-labelledby="user-title">
@@ -87,18 +130,39 @@ export default function UserDetail() {
         {user.data ? (
           <UserAccountCard
             user={user.data}
+            fromGroups={fromGroups}
             onEditRole={() => setEditing("role")}
-            editRoleReason={self ? SELF_ROLE_REASON : undefined}
+            editRoleReason={
+              self
+                ? SELF_ROLE_REASON
+                : fromGroups
+                  ? ROLE_FROM_GROUPS_REASON
+                  : undefined
+            }
+            onUnlink={() => setEditing("unlink")}
+            unlinkReason={self ? SELF_UNLINK_REASON : undefined}
           />
         ) : (
           <Skeleton variant="rounded" height={140} />
         )}
         <UserPasswordCard
-          description="Setting a new password ends the user's sessions. Its API tokens keep working."
-          onChangePassword={() => setEditing("password")}
-          disabledReason={
-            self ? "Change your own password on your profile." : undefined
+          description={
+            user.data?.password_set === false
+              ? "This user has no password and signs in only with single sign-on."
+              : "Setting a new password ends the user's sessions. Its API tokens keep working."
           }
+          changeLabel={
+            user.data?.password_set === false
+              ? "Set Password"
+              : "Change Password"
+          }
+          onChangePassword={() => setEditing("password")}
+          onRemovePassword={
+            user.data?.password_set
+              ? () => setEditing("removePassword")
+              : undefined
+          }
+          disabledReason={self ? SELF_PASSWORD_REASON : undefined}
         />
       </Box>
       <Box sx={{ mt: 3 }}>
@@ -113,6 +177,26 @@ export default function UserDetail() {
       )}
       {editing === "password" && (
         <PasswordDialog email={email} onClose={() => setEditing(null)} />
+      )}
+      {editing === "removePassword" && (
+        <ConfirmDialog
+          title="Remove Password"
+          description={`Remove the password of ${email}?`}
+          confirmLabel="Remove"
+          pending={removePassword.isPending}
+          onConfirm={() => removePassword.mutate()}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing === "unlink" && (
+        <ConfirmDialog
+          title="Unlink from Identity Provider"
+          description={`Unlink ${email} from their identity provider account?`}
+          confirmLabel="Unlink"
+          pending={unlink.isPending}
+          onConfirm={() => unlink.mutate()}
+          onClose={() => setEditing(null)}
+        />
       )}
       {editing === "delete" && (
         <ConfirmDialog

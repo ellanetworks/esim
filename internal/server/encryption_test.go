@@ -143,11 +143,18 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := n.db.UpdateOIDC(ctx, db.OIDC{
+		ClientSecret: "client-secret-of-the-idp", Scopes: []string{"openid"}, SessionLifetime: time.Hour,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	archive := n.backup(t)
 
 	for _, name := range []string{"esim.db"} {
 		raw := member(t, archive, name)
-		if bytes.Contains(raw, []byte("ki-of-profile-a!")) || bytes.Contains(raw, secrets.JWT) {
+		if bytes.Contains(raw, []byte("ki-of-profile-a!")) || bytes.Contains(raw, secrets.JWT) ||
+			bytes.Contains(raw, secrets.OIDCCookieKey) || bytes.Contains(raw, []byte("client-secret-of-the-idp")) {
 			t.Fatal("the backup holds a secret in plain text")
 		}
 	}
@@ -166,6 +173,10 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if o, err := n.db.GetOIDC(ctx); err != nil || o.ClientSecret != "client-secret-of-the-idp" {
+		t.Fatalf("OIDC settings after the rotation = %+v, %v", o, err)
+	}
+
 	if err := n.svc.Restore(ctx, bytes.NewReader(archive)); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +187,10 @@ func TestBackupAndRestore(t *testing.T) {
 
 	if after, err := n.db.Secrets(ctx); err != nil || !bytes.Equal(after.JWT, secrets.JWT) {
 		t.Fatalf("secrets after the restore = %+v, %v", after, err)
+	}
+
+	if o, err := n.db.GetOIDC(ctx); err != nil || o.ClientSecret != "client-secret-of-the-idp" || o.ClientSecretLocked {
+		t.Fatalf("OIDC settings after the restore = %+v, %v", o, err)
 	}
 
 	if n.changes != 1 {

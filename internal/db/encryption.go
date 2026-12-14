@@ -21,7 +21,11 @@ var (
 	ErrAlreadyInitialized = errors.New("encryption at rest is already initialized")
 )
 
-var jwtSecretAt = encryption.Location{Table: "jwt_secret", Column: "secret"}
+var (
+	jwtSecretAt    = encryption.Location{Table: "jwt_secret", Column: "secret"}
+	cookieKeyAt    = encryption.Location{Table: "oidc_cookie_key", Column: "key"}
+	clientSecretAt = encryption.Location{Table: "oidc", Column: "client_secret"}
+)
 
 type rowSecret struct {
 	table, column string
@@ -279,18 +283,28 @@ func (d *DB) InitializeEncryption(ctx context.Context, sealed encryption.Sealed)
 }
 
 func (d *DB) createSecrets(a *applyCtx) error {
-	value := randomSecret(secretLength)
+	for _, s := range []struct {
+		at     encryption.Location
+		insert string
+	}{
+		{jwtSecretAt, `INSERT INTO jwt_secret (id, secret) VALUES (1, ?)`},
+		{cookieKeyAt, `INSERT INTO oidc_cookie_key (id, key) VALUES (1, ?)`},
+	} {
+		value := randomSecret(secretLength)
 
-	sealed, err := d.keys.Encrypt(value, jwtSecretAt)
-	clear(value)
+		sealed, err := d.keys.Encrypt(value, s.at)
+		clear(value)
 
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
+
+		if _, err := a.tx.ExecContext(a.ctx, s.insert, sealed); err != nil {
+			return err
+		}
 	}
 
-	_, err = a.tx.ExecContext(a.ctx, `INSERT INTO jwt_secret (id, secret) VALUES (1, ?)`, sealed)
-
-	return err
+	return nil
 }
 
 func KeyringSum(sealed []byte) []byte {

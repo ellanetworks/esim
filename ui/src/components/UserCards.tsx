@@ -76,14 +76,29 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+export function signInMethods(user: User): string[] {
+  const methods = [];
+  if (user.password_set) methods.push("Password");
+  if (user.oidc_linked) methods.push("Single sign-on");
+  return methods;
+}
+
 export function UserAccountCard({
   user,
+  fromGroups = false,
   onEditRole,
   editRoleReason,
+  onUnlink,
+  unlinkReason,
+  link,
 }: {
   user: User;
+  fromGroups?: boolean;
   onEditRole: () => void;
   editRoleReason?: string;
+  onUnlink?: () => void;
+  unlinkReason?: string;
+  link?: { label: string; href: string; onClick?: () => void };
 }) {
   return (
     <Card variant="outlined" sx={{ height: "100%" }}>
@@ -103,6 +118,11 @@ export function UserAccountCard({
             color={roleChipColor(user.role_id)}
             variant="outlined"
           />
+          {fromGroups && (
+            <Tooltip title="Updated from the user's groups at each login.">
+              <Chip size="small" label="From groups" sx={{ ml: 1 }} />
+            </Tooltip>
+          )}
           <Box sx={{ flex: 1 }} />
           <Tooltip title={editRoleReason ?? ""}>
             <span>
@@ -120,6 +140,43 @@ export function UserAccountCard({
             </span>
           </Tooltip>
         </InfoRow>
+        <InfoRow label="Sign-in">
+          <Stack direction="row" spacing={1}>
+            {signInMethods(user).map((method) => (
+              <Chip
+                key={method}
+                size="small"
+                label={method}
+                variant="outlined"
+              />
+            ))}
+            {signInMethods(user).length === 0 && (
+              <Typography variant="body2" color="textSecondary">
+                Single sign-on, not linked yet
+              </Typography>
+            )}
+          </Stack>
+          <Box sx={{ flex: 1 }} />
+          {onUnlink && user.oidc_linked && (
+            <Tooltip title={unlinkReason ?? ""}>
+              <span>
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={onUnlink}
+                  disabled={unlinkReason !== undefined}
+                >
+                  Unlink
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {link && !user.oidc_linked && (
+            <Button size="small" href={link.href} onClick={link.onClick}>
+              {link.label}
+            </Button>
+          )}
+        </InfoRow>
       </CardContent>
     </Card>
   );
@@ -128,10 +185,14 @@ export function UserAccountCard({
 export function UserPasswordCard({
   description,
   onChangePassword,
+  onRemovePassword,
+  changeLabel = "Change Password",
   disabledReason,
 }: {
   description: string;
-  onChangePassword: () => void;
+  onChangePassword?: () => void;
+  onRemovePassword?: () => void;
+  changeLabel?: string;
   disabledReason?: string;
 }) {
   return (
@@ -143,18 +204,36 @@ export function UserPasswordCard({
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
           {description}
         </Typography>
-        <Tooltip title={disabledReason ?? ""}>
-          <span>
-            <Button
-              variant="contained"
-              color="success"
-              onClick={onChangePassword}
-              disabled={disabledReason !== undefined}
-            >
-              Change Password
-            </Button>
-          </span>
-        </Tooltip>
+        <Stack direction="row" spacing={1}>
+          {onChangePassword && (
+            <Tooltip title={disabledReason ?? ""}>
+              <span>
+                <Button
+                  variant="contained"
+                  color="success"
+                  onClick={onChangePassword}
+                  disabled={disabledReason !== undefined}
+                >
+                  {changeLabel}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {onRemovePassword && (
+            <Tooltip title={disabledReason ?? ""}>
+              <span>
+                <Button
+                  variant="outlined"
+                  color="error"
+                  onClick={onRemovePassword}
+                  disabled={disabledReason !== undefined}
+                >
+                  Remove Password
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+        </Stack>
       </CardContent>
     </Card>
   );

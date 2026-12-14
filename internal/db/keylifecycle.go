@@ -13,7 +13,7 @@ import (
 	"github.com/ellanetworks/esim/internal/encryption"
 )
 
-var resealable = []encryption.Location{jwtSecretAt}
+var resealable = []encryption.Location{jwtSecretAt, cookieKeyAt, clientSecretAt}
 
 type ResealedValue struct {
 	Table  string `json:"table"`
@@ -110,8 +110,9 @@ func reseal(a *applyCtx, term uint32, values []ResealedValue) error {
 		}
 
 		switch got, err := encryption.Term(v.New); {
-		case v.New == nil:
+		case v.New == nil && resealable[at] != clientSecretAt:
 			return fmt.Errorf("%w: the %s cannot be cleared", ErrInvalid, v.Table)
+		case v.New == nil:
 		case err != nil || got != term:
 			return fmt.Errorf("%w: the %s is not encrypted under term %d", ErrInvalid, v.Table, term)
 		}
@@ -150,6 +151,9 @@ func (d *DB) resealSecrets(ctx context.Context, next *encryption.Keyring) ([]Res
 		switch {
 		case err != nil && !d.leaveOut(err):
 			return nil, fmt.Errorf("decrypt the %s: %w", at.Table, err)
+		case err != nil && at == clientSecretAt:
+			out = append(out, ResealedValue{Table: at.Table, Column: at.Column, Old: value})
+			continue
 		case err != nil:
 			plain = randomSecret(secretLength)
 		}
@@ -468,6 +472,12 @@ func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring,
 		defer clear(plain)
 
 		return to.Encrypt(plain, at)
+	}
+
+	if err := reencryptRows(ctx, tx, `SELECT id, client_secret FROM oidc WHERE client_secret IS NOT NULL`,
+		`UPDATE oidc SET client_secret = ? WHERE id = ?`, func(string) encryption.Location { return clientSecretAt },
+		move); err != nil {
+		return fmt.Errorf("re-encrypt the OIDC client secret: %w", err)
 	}
 
 	for _, s := range rowSecrets {

@@ -6,6 +6,8 @@ description: Step-by-step instructions to backup and restore Ella eSIM.
 
 Ella eSIM stores all persistent data in an embedded database. You can create backups of this database to protect your data and restore it in case of data loss.
 
+The backup holds user accounts and the single sign-on client secret. Store and transfer it encrypted.
+
 ## Back up the encryption key
 
 === "Snap"

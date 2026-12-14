@@ -22,6 +22,7 @@ import (
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
+	"github.com/ellanetworks/esim/internal/oidc"
 )
 
 const (
@@ -85,6 +86,14 @@ func (h *secretsHolder) load(ctx context.Context, d *db.DB) error {
 func (h *secretsHolder) jwt() []byte {
 	if s := h.current.Load(); s != nil {
 		return s.JWT
+	}
+
+	return nil
+}
+
+func (h *secretsHolder) cookieKey() []byte {
+	if s := h.current.Load(); s != nil {
+		return s.OIDCCookieKey
 	}
 
 	return nil
@@ -383,4 +392,15 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 	}
 
 	return m, path, nil
+}
+
+func reloadOIDC(ctx context.Context, d *db.DB, live *oidc.Live) error {
+	o, err := d.GetOIDC(ctx)
+	if err != nil {
+		return err
+	}
+
+	live.Reload(o)
+
+	return nil
 }

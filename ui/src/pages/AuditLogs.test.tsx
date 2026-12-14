@@ -18,7 +18,7 @@ const logs = [
     user: "admin@example.com",
     action: "create_user",
     ip: "192.0.2.1",
-    details: "User noc@example.com created with role 2, pinned false",
+    details: "User noc@example.com created with role 2",
   },
   {
     id: "1",

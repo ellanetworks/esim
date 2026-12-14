@@ -16,7 +16,7 @@ const encryptionSchema = 1
 var (
 	ErrUnexpectedSchema = errors.New("unexpected schema")
 
-	secretTables = []string{"jwt_secret"}
+	secretTables = []string{"jwt_secret", "oidc_cookie_key"}
 	localTables  = append([]string{"encryption_root_wraps", "encryption_keyring", "encryption_terms"}, secretTables...)
 )
 

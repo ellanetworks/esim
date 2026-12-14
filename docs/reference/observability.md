@@ -28,6 +28,7 @@ Ella eSIM metrics, with the `ellaesim_` prefix.
 | `ellaesim_es9plus_request_duration_seconds` | Duration of ES9+ requests, labeled by `function`. | Histogram |
 | `ellaesim_profile_installations_total` | Profile installations reported by eUICCs, labeled by `result`. | Counter |
 | `ellaesim_api_request_duration_seconds` | Duration of API requests, labeled by `method`, `route` and `code`. | Histogram |
+| `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, or a [login error](api/auth.md#errors). | Counter |
 | `ellaesim_database_query_duration_seconds` | Duration of database calls, labeled by `pool`. | Histogram |
 | `ellaesim_database_query_errors_total` | Failed database calls, labeled by `pool`. | Counter |
 | `ellaesim_database_storage_bytes` | Size of the database on disk, labeled by `file`. | Gauge |

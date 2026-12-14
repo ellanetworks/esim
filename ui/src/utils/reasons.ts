@@ -9,8 +9,16 @@ export const SELF_DELETE_REASON = "You cannot delete your own account.";
 
 export const SELF_ROLE_REASON = "You cannot change your own role.";
 
+export const SELF_PASSWORD_REASON = "Change your own password on your profile.";
+
+export const SELF_UNLINK_REASON = "You cannot unlink your own account.";
+
+export const ROLE_FROM_GROUPS_REASON = "Set by the user's groups.";
+
 export const NO_ISIM = "The profile type has no ISIM.";
 
 export const NO_PROFILE_ORDER = "Your role cannot see activation codes.";
 
 export const NO_PROFILE_CODES = "Your role cannot see profile codes.";
+
+export const NO_OIDC_UPDATE = "Your role cannot change single sign-on.";

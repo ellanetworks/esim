@@ -10,7 +10,8 @@ import (
 const secretLength = 32
 
 type Secrets struct {
-	JWT []byte
+	JWT           []byte
+	OIDCCookieKey []byte
 }
 
 func (d *DB) Secrets(ctx context.Context) (_ Secrets, err error) {
@@ -22,7 +23,8 @@ func (d *DB) Secrets(ctx context.Context) (_ Secrets, err error) {
 
 	var raw Secrets
 
-	if err := d.reader().QueryRowContext(ctx, `SELECT secret FROM jwt_secret WHERE id = 1`).Scan(&raw.JWT); err != nil {
+	if err := d.reader().QueryRowContext(ctx, `SELECT j.secret, o.key FROM jwt_secret j, oidc_cookie_key o
+		WHERE j.id = 1 AND o.id = 1`).Scan(&raw.JWT, &raw.OIDCCookieKey); err != nil {
 		return Secrets{}, fmt.Errorf("read secrets: %w", err)
 	}
 
@@ -35,6 +37,7 @@ func (d *DB) Secrets(ctx context.Context) (_ Secrets, err error) {
 		out    *[]byte
 	}{
 		{jwtSecretAt, secretLength, raw.JWT, &plain.JWT},
+		{cookieKeyAt, secretLength, raw.OIDCCookieKey, &plain.OIDCCookieKey},
 	} {
 		v, err := d.openSecret(k.raw, k.at)
 		if err != nil {
@@ -55,4 +58,9 @@ func (d *DB) Secrets(ctx context.Context) (_ Secrets, err error) {
 func (d *DB) JWTSecret(ctx context.Context) ([]byte, error) {
 	s, err := d.Secrets(ctx)
 	return s.JWT, err
+}
+
+func (d *DB) OIDCCookieKey(ctx context.Context) ([]byte, error) {
+	s, err := d.Secrets(ctx)
+	return s.OIDCCookieKey, err
 }

@@ -19,6 +19,11 @@ const ROUTES = [
     heading: new RegExp(`^Users\\s*/\\s*${ADMIN_EMAIL.replace(/\./g, "\\.")}$`),
   },
   { label: "Audit logs", route: "/audit-logs", heading: "Audit Logs" },
+  {
+    label: "Single Sign-On",
+    route: "/single-sign-on",
+    heading: "Single Sign-On",
+  },
   { label: "Profile", route: "/profile", heading: "Profile" },
   {
     label: "Profile Types",

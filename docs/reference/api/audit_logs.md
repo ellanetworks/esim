@@ -38,7 +38,7 @@ This path returns the list of audit logs, newest first.
                 "user": "admin@example.com",
                 "action": "create_user",
                 "ip": "127.0.0.1",
-                "details": "User noc@example.com created with role 2, pinned false"
+                "details": "User noc@example.com created with role 2"
             }
         ],
         "page": 1,

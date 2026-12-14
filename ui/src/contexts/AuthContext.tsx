@@ -29,7 +29,9 @@ export type Permission =
   | "profile:codes"
   | "audit_logs:list"
   | "audit_logs:get_retention"
-  | "audit_logs:set_retention";
+  | "audit_logs:set_retention"
+  | "oidc:read"
+  | "oidc:update";
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -44,6 +46,8 @@ const permissions: Record<RoleID, Permission[]> = {
     "audit_logs:list",
     "audit_logs:get_retention",
     "audit_logs:set_retention",
+    "oidc:read",
+    "oidc:update",
   ],
   [RoleID.ReadOnly]: ["user:self", "profile_type:read", "profile:read"],
   [RoleID.NetworkManager]: [
@@ -108,10 +112,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       navigateRef.current("/login", { replace: true, state });
     };
 
-    const logout = () =>
-      logoutRequest()
-        .catch(() => {})
-        .finally(() => leave());
+    const logout = async () => {
+      let redirectURL: string | undefined;
+      try {
+        redirectURL = await logoutRequest();
+      } catch {
+        redirectURL = undefined;
+      }
+      if (redirectURL) {
+        over = true;
+        window.clearTimeout(timer);
+        setAccessToken(null);
+        queryClient.clear();
+        window.location.assign(redirectURL);
+        return;
+      }
+      leave();
+    };
 
     const schedule = (delay: number) => {
       window.clearTimeout(timer);
