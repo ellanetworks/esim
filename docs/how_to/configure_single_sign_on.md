@@ -8,9 +8,7 @@ This guide lets users log in to the Ella eSIM UI through an OpenID Connect ident
 
 ## Prerequisites
 
-- **Ella eSIM**: reached by users over HTTPS, at a URL with no path.
-- **Identity provider**: an OpenID Connect provider, reachable from Ella eSIM over HTTPS.
-- **Ella eSIM account**: an Admin that logs in with a password.
+- An OpenID Connect identity provider, reachable from Ella eSIM over HTTPS.
 
 The examples use these values:
 
