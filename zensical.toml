@@ -49,7 +49,9 @@ nav = [
     { "Configuration File" = "reference/config_file.md" },
     { "Connectivity" = "reference/connectivity.md" },
     { "ES9+" = "reference/es9plus.md" },
+    { "GSMA Compliance" = "reference/gsma_compliance.md" },
     { "Observability" = "reference/observability.md" },
+    { "Production Hardening" = "reference/production_hardening.md" },
     { "System Requirements" = "reference/system_reqs.md" },
   ] },
   { "Explanation" = [

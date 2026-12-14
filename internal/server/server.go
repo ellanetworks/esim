@@ -139,7 +139,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	var background sync.WaitGroup
 
 	background.Go(func() { keys.Run(keysCtx) })
-	background.Go(func() { runDataRetention(keysCtx, database, cfg.Logger) })
+	background.Go(func() { runDataRetention(keysCtx, database, auditor, cfg.Logger) })
 
 	defer func() {
 		stopKeys()

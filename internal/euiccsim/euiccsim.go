@@ -59,6 +59,10 @@ type EUICC struct {
 	retained    *ecdh.PrivateKey
 	Now         func() time.Time
 	CorruptStep string
+
+	VerificationCIs     [][]byte
+	SignedTransactionID []byte
+	SignedSMDPOID       asn1.ObjectIdentifier
 }
 
 type Failure struct {
@@ -81,10 +85,11 @@ func (f *Failure) Error() string {
 }
 
 type LPA struct {
-	BaseURL string
-	Client  *http.Client
-	Binding Binding
-	EUICC   *EUICC
+	BaseURL         string
+	Client          *http.Client
+	Binding         Binding
+	EUICC           *EUICC
+	EmptyMatchingID bool
 }
 
 type Session struct {
@@ -137,8 +142,24 @@ func (e *EUICC) sign(step string, message []byte) ([]byte, error) {
 	return sig, nil
 }
 
+func (e *EUICC) signedTransactionID(txid []byte) []byte {
+	if e.SignedTransactionID != nil {
+		return e.SignedTransactionID
+	}
+
+	return txid
+}
+
+func (e *EUICC) verificationCIs() [][]byte {
+	if e.VerificationCIs != nil {
+		return e.VerificationCIs
+	}
+
+	return [][]byte{e.CISKI}
+}
+
 func (e *EUICC) info1() rspasn1.EUICCInfo1 {
-	info := rspasn1.EUICCInfo1{SVN: e.SVN, CIPKIDsForVerification: [][]byte{e.CISKI}, CIPKIDsForSigning: [][]byte{e.CISKI}}
+	info := rspasn1.EUICCInfo1{SVN: e.SVN, CIPKIDsForVerification: e.verificationCIs(), CIPKIDsForSigning: [][]byte{e.CISKI}}
 
 	if e.SigningV3 != nil {
 		capability := asn1.BitString{Bytes: []byte{0x00}, BitLength: 1}
@@ -171,7 +192,7 @@ func (e *EUICC) info2() rspasn1.EUICCInfo2 {
 		ExtCardResource:        resource,
 		UICCCapability:         e.Capability,
 		RSPCapability:          asn1.BitString{Bytes: []byte{0x00}, BitLength: 1},
-		CIPKIDsForVerification: [][]byte{e.CISKI},
+		CIPKIDsForVerification: e.verificationCIs(),
 		CIPKIDsForSigning:      [][]byte{e.CISKI},
 		PPVersion:              pp,
 		SASAccreditationNumber: "LAB-SIM",
@@ -306,7 +327,7 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 
 	var (
 		signed1DER, sig1, certDER []byte
-		toBeUsed                  []byte
+		toBeUsed, txid            []byte
 	)
 
 	info := e.info1()
@@ -318,6 +339,7 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 		}
 
 		var out struct {
+			TransactionID       string `json:"transactionId"`
 			ServerSigned1       string `json:"serverSigned1"`
 			ServerSignature1    string `json:"serverSignature1"`
 			EUICCCIPKIDToBeUsed string `json:"euiccCiPKIdToBeUsed"`
@@ -332,6 +354,10 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 		}
 
 		if signed1DER, err = unb64(out.ServerSigned1); err != nil {
+			return nil, nil, err
+		}
+
+		if txid, err = hex.DecodeString(out.TransactionID); err != nil {
 			return nil, nil, err
 		}
 
@@ -375,7 +401,8 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 			return nil, &Failure{Code: r.Error}, nil
 		}
 
-		signed1DER, sig1, certDER, toBeUsed = r.Ok.ServerSigned1.Raw, r.Ok.ServerSignature1, r.Ok.ServerCertificate, r.Ok.EUICCCIPKIDToBeUsed
+		signed1DER, sig1, certDER, toBeUsed, txid = r.Ok.ServerSigned1.Raw, r.Ok.ServerSignature1, r.Ok.ServerCertificate,
+			r.Ok.EUICCCIPKIDToBeUsed, r.Ok.TransactionID
 		if signed1DER == nil {
 			if signed1DER, err = r.Ok.ServerSigned1.Encode(); err != nil {
 				return nil, nil, err
@@ -386,6 +413,10 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 	signed1, err := rspasn1.DecodeServerSigned1(signed1DER)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if !bytes.Equal(txid, signed1.TransactionID) {
+		return nil, nil, errors.New("LPA: transactionId differs from serverSigned1")
 	}
 
 	chain, err := e.CIs.VerifyServerCertificate(certDER, pki.RoleDPAuth, e.now())
@@ -422,13 +453,17 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 	}
 
 	common := &rspasn1.CtxParamsForCommonAuthentication{DeviceInfo: rspasn1.DeviceInfo{TAC: [4]byte{0x35, 0x29, 0x06, 0x11}}}
-	if matchingID != "" {
+	if matchingID != "" || l.EmptyMatchingID {
 		common.MatchingID = &matchingID
 	}
 
 	es1 := rspasn1.EUICCSigned1{
-		TransactionID: s.TransactionID, ServerAddress: s.SMDPAddress, ServerChallenge: signed1.ServerChallenge,
+		TransactionID: e.signedTransactionID(s.TransactionID), ServerAddress: s.SMDPAddress, ServerChallenge: signed1.ServerChallenge,
 		EUICCInfo2: e.info2(), CtxParams1: rspasn1.CtxParams1{CommonAuthentication: common},
+	}
+
+	if e.CorruptStep == "serverChallenge" {
+		es1.ServerChallenge[0] ^= 0xff
 	}
 
 	es1DER, err := es1.Encode()
@@ -468,6 +503,10 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 			return f, err
 		}
 
+		if !strings.EqualFold(out.TransactionID, fmt.Sprintf("%X", s.TransactionID)) {
+			return nil, errors.New("LPA: authenticateClient transactionId mismatch")
+		}
+
 		for _, v := range []struct {
 			in  string
 			out *[]byte
@@ -500,6 +539,10 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 
 		if r.Ok == nil {
 			return &Failure{Code: r.Error}, nil
+		}
+
+		if !bytes.Equal(r.Ok.TransactionID, s.TransactionID) {
+			return nil, errors.New("LPA: authenticateClient transactionId mismatch")
 		}
 
 		metadataDER, smdpSigned2DER, sig2, certDER = r.Ok.ProfileMetadata, r.Ok.SmdpSigned2, r.Ok.SmdpSignature2, r.Ok.SmdpCertificate
@@ -567,6 +610,14 @@ func (s *Session) SessionContext() *rspasn1.SessionContext {
 	return s.serverSigned1.SessionContext
 }
 
+func (s *Session) ServerChallenge() []byte {
+	if s.serverSigned1 == nil {
+		return nil
+	}
+
+	return bytes.Clone(s.serverSigned1.ServerChallenge[:])
+}
+
 func (s *Session) OtPK() []byte {
 	if s.otSK == nil {
 		return nil
@@ -592,7 +643,7 @@ func (l *LPA) GetBoundProfilePackage(ctx context.Context, s *Session, confirmati
 		s.otSK, e.retained = k, k
 	}
 
-	es2 := rspasn1.EUICCSigned2{TransactionID: s.TransactionID, EUICCOtpk: s.otSK.PublicKey().Bytes()}
+	es2 := rspasn1.EUICCSigned2{TransactionID: e.signedTransactionID(s.TransactionID), EUICCOtpk: s.otSK.PublicKey().Bytes()}
 
 	if confirmationCode != "" {
 		cc := sha256.Sum256([]byte(confirmationCode))
@@ -624,6 +675,7 @@ func (l *LPA) GetBoundProfilePackage(ctx context.Context, s *Session, confirmati
 
 	if l.Binding == BindingJSON {
 		var out struct {
+			TransactionID       string `json:"transactionId"`
 			BoundProfilePackage string `json:"boundProfilePackage"`
 		}
 
@@ -632,6 +684,10 @@ func (l *LPA) GetBoundProfilePackage(ctx context.Context, s *Session, confirmati
 		}, &out)
 		if f != nil || err != nil {
 			return nil, f, err
+		}
+
+		if !strings.EqualFold(out.TransactionID, fmt.Sprintf("%X", s.TransactionID)) {
+			return nil, nil, errors.New("LPA: getBoundProfilePackage transactionId mismatch")
 		}
 
 		b, err := unb64(out.BoundProfilePackage)
@@ -653,6 +709,10 @@ func (l *LPA) GetBoundProfilePackage(ctx context.Context, s *Session, confirmati
 
 	if r.Ok == nil {
 		return nil, &Failure{Code: r.Error}, nil
+	}
+
+	if !bytes.Equal(r.Ok.TransactionID, s.TransactionID) {
+		return nil, nil, errors.New("LPA: getBoundProfilePackage transactionId mismatch")
 	}
 
 	return r.Ok.BoundProfilePackage, nil, nil
@@ -754,7 +814,12 @@ func (l *LPA) HandleNotification(ctx context.Context, n *rspasn1.PendingNotifica
 func (l *LPA) CancelSession(ctx context.Context, s *Session, reason int64) (*Failure, error) {
 	e := l.EUICC
 
-	signed := rspasn1.EUICCCancelSessionSigned{TransactionID: s.TransactionID, SMDPOID: s.DPAuth.SMDPOID, Reason: reason}
+	oid := s.DPAuth.SMDPOID
+	if e.SignedSMDPOID != nil {
+		oid = e.SignedSMDPOID
+	}
+
+	signed := rspasn1.EUICCCancelSessionSigned{TransactionID: e.signedTransactionID(s.TransactionID), SMDPOID: oid, Reason: reason}
 
 	signedDER, err := signed.Encode()
 	if err != nil {

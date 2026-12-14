@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
 )
 
@@ -25,14 +26,23 @@ func TestEnforceAuditRetention(t *testing.T) {
 		}
 	}
 
-	enforceAuditRetention(t.Context(), database, slog.New(slog.DiscardHandler))
+	auditor := audit.New(slog.New(slog.DiscardHandler), database)
+
+	enforceAuditRetention(t.Context(), database, auditor, slog.New(slog.DiscardHandler))
 
 	logs, total, err := database.ListAuditLogs(t.Context(), db.AuditLogFilters{}, 1, 25)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if total != 1 || logs[0].Details != time.Hour.String() {
+	if total != 2 || logs[1].Details != time.Hour.String() || logs[0].Action != "delete_audit_logs" ||
+		logs[0].Actor != "system" || logs[0].Details != "Audit logs older than 7 days deleted by the retention policy: 1" {
 		t.Fatalf("logs = %+v", logs)
+	}
+
+	enforceAuditRetention(t.Context(), database, auditor, slog.New(slog.DiscardHandler))
+
+	if _, total, err := database.ListAuditLogs(t.Context(), db.AuditLogFilters{}, 1, 25); err != nil || total != 2 {
+		t.Fatalf("total = %d, %v", total, err)
 	}
 }
