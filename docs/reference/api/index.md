@@ -30,7 +30,7 @@ A role sets what a user can do.
 | Network Manager | `3`       | Operating profiles. |
 | Auditor         | `4`       | Reading the audit logs. |
 
-An API token has the role of its user, but cannot create API tokens, change a password, manage users, or update the [single sign-on](oidc.md#update-the-oidc-settings) or [session](sessions.md#update-the-session-settings) settings.
+An API token has the role of its user, but cannot create API tokens, change a password, manage users or [ES2+ clients](es2plus_clients.md), or update the [single sign-on](oidc.md#update-the-oidc-settings) or [session](sessions.md#update-the-session-settings) settings.
 
 ## Responses
 
@@ -50,7 +50,7 @@ A failed response carries an `error`:
 }
 ```
 
-`GET /api/v1/livez` and `DELETE /api/v1/es2plus-clients/{name}` answer 204 with no body, and `POST /api/v1/auth/logout` too, except for a [single sign-on session](auth.md#log-out). `GET /api/v1/readyz` answers 200 when ready and 503 when not, with the same body in both cases. `GET /api/v1/metrics` returns text in the [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/#text-format-details), and `GET /api/v1/openapi.yaml` returns YAML.
+`GET /api/v1/livez` answers 204 with no body, and `POST /api/v1/auth/logout` too, except for a [single sign-on session](auth.md#log-out). `GET /api/v1/readyz` answers 200 when ready and 503 when not, with the same body in both cases. `GET /api/v1/metrics` returns text in the [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/#text-format-details), and `GET /api/v1/openapi.yaml` returns YAML.
 
 ## OpenAPI Specification
 

@@ -4,6 +4,7 @@ import Layout from "@/components/Layout";
 import AuditLogs from "@/pages/AuditLogs";
 import { AuthProvider, useAuth, type Permission } from "@/contexts/AuthContext";
 import Dashboard from "@/pages/Dashboard";
+import ES2PlusClientDetail from "@/pages/ES2PlusClientDetail";
 import ES2PlusClients from "@/pages/ES2PlusClients";
 import Initialize from "@/pages/Initialize";
 import Login from "@/pages/Login";
@@ -53,6 +54,11 @@ const pages: { path: string; element: ReactElement; permission: Permission }[] =
     {
       path: "/es2plus-clients",
       element: <ES2PlusClients />,
+      permission: "es2plus_client:read",
+    },
+    {
+      path: "/es2plus-clients/:name",
+      element: <ES2PlusClientDetail />,
       permission: "es2plus_client:read",
     },
     {

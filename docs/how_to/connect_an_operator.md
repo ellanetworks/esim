@@ -22,7 +22,7 @@ This guide connects an operator system to the ES2+ interface of Ella eSIM.
     - the PEM certificate that issues its TLS certificates;
     - its `functionRequesterIdentifier`;
     - the `https://` URL that receives download progress notifications, if any.
-5. In the UI, go to **ES2+ Clients** and select **Create**. Enter the name, the function requester identifier, the trust anchor and the notification URL.
+5. In the UI, go to **ES2+ Clients**, select **Create**, and enter the values from step 4.
 6. Give the operator:
     - the address `https://<host>:5041`;
     - the issuer of the Ella eSIM ES2+ TLS certificate.

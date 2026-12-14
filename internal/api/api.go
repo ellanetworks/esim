@@ -28,7 +28,6 @@ type Config struct {
 	ProfileTypes   ProfileTypeStore
 	Profiles       ProfileStore
 	ES2PlusClients ES2PlusClientStore
-	SMDSEvents     SMDSEvents
 	AuditLogs      AuditLogStore
 	SMDPAddress    string
 	Encryption     Encryption
@@ -176,10 +175,10 @@ func routes(cfg Config, a *auth) []route {
 		{"GET /api/v1/profiles/{iccid}/es2plus-notifications", PermReadProfiles, ListES2PlusNotifications(a)},
 
 		{"GET /api/v1/es2plus-clients", PermReadES2PlusClients, ListES2PlusClients(a)},
-		{"POST /api/v1/es2plus-clients", PermWriteES2PlusClients, CreateES2PlusClient(a)},
+		{"POST /api/v1/es2plus-clients", PermWriteES2PlusClients, a.needsLogin(CreateES2PlusClient(a))},
 		{"GET /api/v1/es2plus-clients/{name}", PermReadES2PlusClients, GetES2PlusClient(a)},
-		{"PUT /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, UpdateES2PlusClient(a)},
-		{"DELETE /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, DeleteES2PlusClient(a)},
+		{"PUT /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, a.needsLogin(UpdateES2PlusClient(a))},
+		{"DELETE /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, a.needsLogin(DeleteES2PlusClient(a))},
 
 		{"GET /api/v1/pprof/{$}", PermReadPprof, http.HandlerFunc(pprof.Index)},
 		{"GET /api/v1/pprof/allocs", PermReadPprof, pprof.Handler("allocs")},

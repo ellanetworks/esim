@@ -1,6 +1,7 @@
 package es12_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -8,10 +9,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ import (
 	"github.com/ellanetworks/esim/internal/labpki"
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/signer"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 const (
@@ -38,6 +43,8 @@ type stub struct {
 	headers  []http.Header
 	states   []tls.ConnectionState
 	answer   string
+	status   int
+	location string
 }
 
 func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +66,137 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer = `{"header":{"functionExecutionStatus":{"status":"Executed-Success"}}}`
 	}
 
+	if s.location != "" {
+		w.Header().Set("Location", s.location)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
+
+	if s.status != 0 {
+		w.WriteHeader(s.status)
+	}
+
 	_, _ = io.WriteString(w, answer)
+}
+
+type recording struct {
+	mu    sync.Mutex
+	conns []*recordedConn
+}
+
+type recordedConn struct {
+	net.Conn
+	mu      sync.Mutex
+	in, out bytes.Buffer
+}
+
+func (c *recordedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+
+	c.mu.Lock()
+	c.in.Write(b[:n])
+	c.mu.Unlock()
+
+	return n, err
+}
+
+func (c *recordedConn) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	c.out.Write(b)
+	c.mu.Unlock()
+
+	return c.Conn.Write(b)
+}
+
+func (c *recordedConn) bytes() (in, out []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return bytes.Clone(c.in.Bytes()), bytes.Clone(c.out.Bytes())
+}
+
+type recordingListener struct {
+	net.Listener
+	r *recording
+}
+
+func (l recordingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+
+	rc := &recordedConn{Conn: c}
+
+	l.r.mu.Lock()
+	l.r.conns = append(l.r.conns, rc)
+	l.r.mu.Unlock()
+
+	return rc, nil
+}
+
+const (
+	recordChangeCipherSpec = 20
+	recordHandshake        = 22
+	handshakeClientHello   = 1
+	handshakeServerHello   = 2
+	handshakeClientKeyExch = 16
+)
+
+func handshakeMessages(t *testing.T, raw []byte) map[byte][]byte {
+	t.Helper()
+
+	var hs []byte
+
+	for len(raw) >= 5 && raw[0] != recordChangeCipherSpec {
+		n := int(raw[3])<<8 | int(raw[4])
+		if len(raw) < 5+n {
+			t.Fatal("truncated TLS record")
+		}
+
+		if raw[0] == recordHandshake {
+			hs = append(hs, raw[5:5+n]...)
+		}
+
+		raw = raw[5+n:]
+	}
+
+	out := map[byte][]byte{}
+
+	for len(hs) >= 4 {
+		n := int(hs[1])<<16 | int(hs[2])<<8 | int(hs[3])
+		if len(hs) < 4+n {
+			t.Fatal("truncated TLS handshake message")
+		}
+
+		if _, ok := out[hs[0]]; !ok {
+			out[hs[0]] = hs[4 : 4+n]
+		}
+
+		hs = hs[4+n:]
+	}
+
+	return out
+}
+
+func helloSessionID(t *testing.T, body []byte) []byte {
+	t.Helper()
+
+	if len(body) < 35 || len(body) < 35+int(body[34]) {
+		t.Fatal("truncated hello")
+	}
+
+	return body[35 : 35+int(body[34])]
+}
+
+func clientKey(t *testing.T, body []byte) []byte {
+	t.Helper()
+
+	if len(body) < 1 || len(body) < 1+int(body[0]) {
+		t.Fatal("truncated ClientKeyExchange")
+	}
+
+	return body[1 : 1+int(body[0])]
 }
 
 func read(t *testing.T, path string) []byte {
@@ -142,7 +278,17 @@ func validSMDSCert(t *testing.T) tls.Certificate {
 func startSMDS(t *testing.T, s *stub, cert tls.Certificate, edit func(*tls.Config)) string {
 	t.Helper()
 
+	return startRecordedSMDS(t, s, cert, edit, nil)
+}
+
+func startRecordedSMDS(t *testing.T, s *stub, cert tls.Certificate, edit func(*tls.Config), r *recording) string {
+	t.Helper()
+
 	srv := httptest.NewUnstartedServer(s)
+	if r != nil {
+		srv.Listener = recordingListener{Listener: srv.Listener, r: r}
+	}
+
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12}
 
 	if edit != nil {
@@ -171,7 +317,23 @@ func client(t *testing.T, addr string) *es12.Client {
 // SGP.23 v1.16 section 4.3.20.1
 func TestRegisterEventNominal(t *testing.T) {
 	s := &stub{}
-	c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+
+	var (
+		mu     sync.Mutex
+		hellos []*tls.ClientHelloInfo
+	)
+
+	c := client(t, startSMDS(t, s, validSMDSCert(t), func(cfg *tls.Config) {
+		cfg.MaxVersion = tls.VersionTLS12
+		cfg.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			mu.Lock()
+
+			hellos = append(hellos, h)
+			mu.Unlock()
+
+			return nil, nil
+		}
+	}))
 
 	if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); err != nil {
 		t.Fatal(err)
@@ -202,9 +364,16 @@ func TestRegisterEventNominal(t *testing.T) {
 		t.Fatalf("headers = %v", h)
 	}
 
+	for _, h := range hellos {
+		if !slices.Contains(h.CipherSuites, tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256) ||
+			!slices.Contains(h.SignatureSchemes, tls.ECDSAWithP256AndSHA256) {
+			t.Fatalf("client hello: suites %v, signature schemes %v", h.CipherSuites, h.SignatureSchemes)
+		}
+	}
+
 	for _, st := range s.states {
-		if st.CipherSuite != tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 && st.Version != tls.VersionTLS13 {
-			t.Fatalf("cipher suite = %s", tls.CipherSuiteName(st.CipherSuite))
+		if st.Version != tls.VersionTLS12 || st.CipherSuite != tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 {
+			t.Fatalf("version %x, cipher suite %s", st.Version, tls.CipherSuiteName(st.CipherSuite))
 		}
 
 		if len(st.PeerCertificates) == 0 {
@@ -220,7 +389,8 @@ func TestRegisterEventNominal(t *testing.T) {
 // SGP.23 v1.16 section 4.3.20.1
 func TestNoSessionReuse(t *testing.T) {
 	s := &stub{}
-	c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+	r := &recording{}
+	c := client(t, startRecordedSMDS(t, s, validSMDSCert(t), func(cfg *tls.Config) { cfg.MaxVersion = tls.VersionTLS12 }, r))
 
 	for range 2 {
 		if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); err != nil {
@@ -228,8 +398,26 @@ func TestNoSessionReuse(t *testing.T) {
 		}
 	}
 
+	if len(r.conns) != 2 {
+		t.Fatalf("%d connections", len(r.conns))
+	}
+
 	if s.states[1].DidResume {
 		t.Fatal("the second connection resumed the first TLS session")
+	}
+
+	in1, out1 := r.conns[0].bytes()
+	in2, _ := r.conns[1].bytes()
+	first, second := handshakeMessages(t, in1), handshakeMessages(t, in2)
+
+	if sid := helloSessionID(t, handshakeMessages(t, out1)[handshakeServerHello]); len(sid) > 0 &&
+		bytes.Equal(helloSessionID(t, second[handshakeClientHello]), sid) {
+		t.Fatal("the second client hello reused the session_id of the first session")
+	}
+
+	k1, k2 := clientKey(t, first[handshakeClientKeyExch]), clientKey(t, second[handshakeClientKeyExch])
+	if len(k1) == 0 || bytes.Equal(k1, k2) {
+		t.Fatal("the client reused its ephemeral key")
 	}
 }
 
@@ -257,14 +445,14 @@ func TestInvalidServers(t *testing.T) {
 		"TLS 1.1": {cert: "variant_o/CERT_S_SM_DS_VARO_TLS_NIST.der", edit: func(c *tls.Config) {
 			c.MinVersion, c.MaxVersion = tls.VersionTLS11, tls.VersionTLS11
 		}},
-		"invalid signature":     {cert: "invalid/CERT_S_SM_DS_TLS_INV_SIGN_NIST_VARO.der"},
-		"expired":               {cert: "invalid/CERT_S_SM_DS_TLS_EXPIRED_VARO.der"},
-		"no extended key usage": {cert: "invalid/CERT_S_SM_DS_TLS_INV_CRITICAL_EXT_VARO.der"},
-		"invalid key usage":     {cert: "invalid/CERT_S_SM_DS_TLS_INV_KEY_USAGE_VARO.der"},
-		"invalid ext key usage": {cert: "invalid/CERT_S_SM_DS_TLS_INV_EXT_KEY_USAGE_VARO.der"},
-		"invalid policy":        {cert: "invalid/CERT_S_SM_DS_TLS_INV_CERT_POL_VARO.der"},
-		"invalid curve":         {cert: "invalid/CERT_S_SM_DS_TLS_INV_CURVE_VARO.der", key: pkiData + "invalid/SK_S_SM_DS_TLS_NIST_P384.pem"},
-		"other host":            {cert: "variant_o/CERT_S_SM_DS_VARO_TLS_NIST.der", address: "other.example.com"},
+		"invalid signature":          {cert: "invalid/CERT_S_SM_DS_TLS_INV_SIGN_NIST_VARO.der"},
+		"expired":                    {cert: "invalid/CERT_S_SM_DS_TLS_EXPIRED_VARO.der"},
+		"critical extension not set": {cert: "invalid/CERT_S_SM_DS_TLS_INV_CRITICAL_EXT_VARO.der"},
+		"invalid key usage":          {cert: "invalid/CERT_S_SM_DS_TLS_INV_KEY_USAGE_VARO.der"},
+		"invalid ext key usage":      {cert: "invalid/CERT_S_SM_DS_TLS_INV_EXT_KEY_USAGE_VARO.der"},
+		"invalid policy":             {cert: "invalid/CERT_S_SM_DS_TLS_INV_CERT_POL_VARO.der"},
+		"invalid curve":              {cert: "invalid/CERT_S_SM_DS_TLS_INV_CURVE_VARO.der", key: pkiData + "invalid/SK_S_SM_DS_TLS_NIST_P384.pem"},
+		"other host":                 {cert: "variant_o/CERT_S_SM_DS_VARO_TLS_NIST.der", address: "other.example.com"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			key := tc.key
@@ -320,5 +508,141 @@ func TestUnreachable(t *testing.T) {
 
 	if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); !errors.Is(err, es12.ErrUnreachable) {
 		t.Fatalf("RegisterEvent = %v", err)
+	}
+}
+
+type revokeAll struct{}
+
+func (revokeAll) CheckRevocation(cert, _ *x509.Certificate, _ time.Time) error {
+	if cert.IsCA {
+		return nil
+	}
+
+	return pki.ErrRevoked
+}
+
+// SGP.22 v2.5 section 2.7
+// SGP.22 v2.5 section 4.6.1
+func TestRevokedServer(t *testing.T) {
+	s := &stub{}
+	c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+	c.CIs.SetRevocationChecker(revokeAll{})
+
+	if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); !errors.Is(err, es12.ErrUnreachable) ||
+		!errors.Is(err, pki.ErrRevoked) {
+		t.Fatalf("RegisterEvent = %v", err)
+	}
+
+	if len(s.requests) != 0 {
+		t.Fatal("the request reached the SM-DS")
+	}
+}
+
+// SGP.02 v4.2 section 5.1.6
+// SGP.22 v2.5 section 6.5.1.4
+func TestExecutedWithWarning(t *testing.T) {
+	s := &stub{answer: `{"header":{"functionExecutionStatus":{"status":"Executed-WithWarning","statusCodeData":{"subjectCode":"8.1","reasonCode":"1.1","message":"note"}}}}`}
+	c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+
+	var logs bytes.Buffer
+
+	c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); err != nil {
+		t.Fatalf("RegisterEvent = %v", err)
+	}
+
+	if !strings.Contains(logs.String(), "warning") || !strings.Contains(logs.String(), "subject=8.1") {
+		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+func TestHTTPErrorIsAFailure(t *testing.T) {
+	for name, s := range map[string]*stub{
+		"server error": {status: http.StatusInternalServerError},
+		"redirect":     {status: http.StatusTemporaryRedirect, location: "http://127.0.0.1:1/elsewhere"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+
+			err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1")
+
+			var f *es12.Failure
+			if !errors.As(err, &f) || errors.Is(err, es12.ErrUnreachable) || !strings.HasPrefix(f.Message, "HTTP status 3") &&
+				!strings.HasPrefix(f.Message, "HTTP status 5") {
+				t.Fatalf("RegisterEvent = %v", err)
+			}
+
+			if len(s.requests) != 1 {
+				t.Fatalf("%d requests", len(s.requests))
+			}
+		})
+	}
+}
+
+func TestLongMessageIsTruncated(t *testing.T) {
+	s := &stub{answer: `{"header":{"functionExecutionStatus":{"status":"Failed","statusCodeData":{"subjectCode":"8.1","reasonCode":"1.1","message":"` +
+		strings.Repeat("x", 4096) + `"}}}}`}
+	c := client(t, startSMDS(t, s, validSMDSCert(t), nil))
+
+	var f *es12.Failure
+	if err := c.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1"); !errors.As(err, &f) || len(f.Message) != 256 {
+		t.Fatalf("RegisterEvent = %v", err)
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	ok := client(t, startSMDS(t, &stub{}, validSMDSCert(t), nil))
+	m := ok.Metrics
+
+	failing := client(t, startSMDS(t, &stub{status: http.StatusInternalServerError}, validSMDSCert(t), nil))
+	failing.Metrics = m
+
+	release := make(chan struct{})
+	hang := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	hang.TLS = &tls.Config{Certificates: []tls.Certificate{validSMDSCert(t)}, ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12}
+	hang.StartTLS()
+	t.Cleanup(hang.Close)
+	t.Cleanup(func() { close(release) })
+
+	slow := client(t, hang.Listener.Addr().String())
+	slow.Metrics, slow.Timeout = m, 200*time.Millisecond
+
+	var lc net.ListenConfig
+
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	closed := ln.Addr().String()
+	_ = ln.Close()
+
+	down := client(t, closed)
+	down.Metrics = m
+
+	_ = ok.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1")
+	_ = failing.DeleteEvent(t.Context(), smdsAddress, testEID, "MID-1")
+	_ = slow.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1")
+	_ = down.RegisterEvent(t.Context(), smdsAddress, testEID, "MID-1")
+
+	want := `
+# HELP ellaesim_es12_requests_total ES12 requests to SM-DSs, by function and result: success, failure, unreachable or timeout.
+# TYPE ellaesim_es12_requests_total counter
+ellaesim_es12_requests_total{function="deleteEvent",result="failure"} 1
+ellaesim_es12_requests_total{function="deleteEvent",result="success"} 0
+ellaesim_es12_requests_total{function="deleteEvent",result="timeout"} 0
+ellaesim_es12_requests_total{function="deleteEvent",result="unreachable"} 0
+ellaesim_es12_requests_total{function="registerEvent",result="failure"} 0
+ellaesim_es12_requests_total{function="registerEvent",result="success"} 1
+ellaesim_es12_requests_total{function="registerEvent",result="timeout"} 1
+ellaesim_es12_requests_total{function="registerEvent",result="unreachable"} 1
+`
+	if err := testutil.CollectAndCompare(m.Collectors()[0], strings.NewReader(want)); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := testutil.CollectAndCount(m.Collectors()[1]); n != 2 {
+		t.Fatalf("%d duration series", n)
 	}
 }

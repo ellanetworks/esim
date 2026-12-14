@@ -103,11 +103,11 @@ const (
 
 var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles, PermReadES2PlusClients}
 
-var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, PermReadOrders, PermWriteES2PlusClients}
+var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, PermReadOrders}
 
 var permissions = map[db.Role][]Permission{
 	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
-		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings,
+		PermWriteES2PlusClients, PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings,
 		PermUpdateSessionSettings, PermManageEncryption,
 		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
 	}),

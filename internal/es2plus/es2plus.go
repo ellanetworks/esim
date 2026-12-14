@@ -118,6 +118,7 @@ const (
 	subjectSMDS            = "8.9"
 
 	reasonUnknownRequester = "1.1"
+	reasonNotAllowed       = "1.2"
 	reasonInvalid          = "2.1"
 	reasonMissing          = "2.2"
 	reasonConditional      = "2.3"

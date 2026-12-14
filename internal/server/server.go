@@ -134,8 +134,6 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 	requests := api.NewRequestMetrics()
 	es9Metrics := es9plus.NewMetrics()
-	es2Metrics := es2plus.NewMetrics()
-	es12Metrics := es12.NewMetrics()
 	ready := readiness(database, keys)
 	readyMetrics := newReadinessMetrics()
 
@@ -173,27 +171,30 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 	var (
 		es2srv     *es2plus.Server
-		smdsEvents api.SMDSEvents
+		collectors = slices.Concat(keys.Collectors(), es9Metrics.Collectors())
 	)
 
 	if e := cfg.ES9Plus; e != nil && e.ES2Plus != nil {
+		es2Metrics := es2plus.NewMetrics()
+		es12Metrics := es12.NewMetrics()
+		collectors = slices.Concat(collectors, es2Metrics.Collectors(), es12Metrics.Collectors(),
+			[]prometheus.Collector{es2plus.NewBacklog(database)})
+
 		es2srv = es2plus.New(es2plus.Config{
 			DB: database, SMDPAddress: cfg.SMDPAddress, SMDPOID: e.Credentials.SMDPOID.String(), Certificate: e.ES2Plus.Certificate,
 			SMDS: &es12.Client{
 				Certificate: e.TLS.Certificates[0], CIs: e.Credentials.CIs, RSPServerAddress: cfg.SMDPAddress,
-				RequesterID: e.Credentials.SMDPOID.String(), Metrics: es12Metrics,
+				RequesterID: e.Credentials.SMDPOID.String(), Metrics: es12Metrics, Logger: cfg.Logger,
 			},
 			Logger: cfg.Logger, Metrics: es2Metrics, TracerProvider: tp,
 		})
-		smdsEvents = es2srv
 	}
 
 	srv := &http.Server{
 		Handler: api.NewHandler(api.Config{
-			Frontend: cfg.Frontend,
-			Ready:    ready,
-			Metrics: newRegistry(database, requests, readyMetrics, cfg.ES9Plus, append(keys.Collectors(),
-				slices.Concat(es9Metrics.Collectors(), es2Metrics.Collectors(), es12Metrics.Collectors())...)),
+			Frontend:       cfg.Frontend,
+			Ready:          ready,
+			Metrics:        newRegistry(database, requests, readyMetrics, cfg.ES9Plus, collectors),
 			Requests:       requests,
 			Auth:           database,
 			OIDC:           liveOIDC,
@@ -201,7 +202,6 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			ProfileTypes:   database,
 			Profiles:       database,
 			ES2PlusClients: database,
-			SMDSEvents:     smdsEvents,
 			AuditLogs:      database,
 			SMDPAddress:    cfg.SMDPAddress,
 			Encryption:     encryptionSvc,

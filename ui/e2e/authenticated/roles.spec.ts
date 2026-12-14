@@ -122,31 +122,30 @@ for (const [name, role] of Object.entries(ROLES)) {
       ).toBeDisabled();
     });
 
-    test(`${role.roleId === 2 ? "reads" : "changes"} ES2+ clients`, async ({
-      page,
-    }) => {
-      const writes = role.roleId !== 2;
+    test("reads ES2+ clients", async ({ page }) => {
       const reason = "Your role cannot change ES2+ clients.";
 
       await page.goto("/es2plus-clients");
+      const create = page.getByRole("button", { name: "Create", exact: true });
+      await expect(create).toBeVisible();
+      await expect(create).toBeDisabled();
+      await create.locator("..").hover();
+      await expect(page.getByRole("tooltip")).toContainText(reason);
+
+      await page
+        .getByRole("grid", { name: "ES2+ clients" })
+        .getByRole("link", { name: CLIENT })
+        .click();
       await expect(
-        page
-          .getByRole("grid", { name: "ES2+ clients" })
-          .getByRole("row")
-          .filter({ hasText: CLIENT }),
-      ).toBeVisible();
-      for (const label of ["Create", `Edit ${CLIENT}`, `Delete ${CLIENT}`]) {
+        page.getByRole("region", { name: "ES2+ Client" }),
+      ).toContainText("1.3.6.1.4.1.99999.102");
+      for (const label of ["Edit", "Delete"]) {
         const button = page.getByRole("button", { name: label, exact: true });
         await expect(button).toBeVisible();
-        if (writes) await expect(button).toBeEnabled();
-        else await expect(button).toBeDisabled();
-      }
-      if (!writes) {
-        await page
-          .getByRole("button", { name: "Create", exact: true })
-          .locator("..")
-          .hover();
-        await expect(page.getByRole("tooltip")).toContainText(reason);
+        await expect(button).toBeDisabled();
+        await expect(
+          page.getByLabel(reason).filter({ has: button }),
+        ).toBeAttached();
       }
     });
   });

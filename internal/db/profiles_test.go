@@ -142,7 +142,7 @@ func TestOrderLifecycle(t *testing.T) {
 	iccid := "89000123456789012341"
 	createTestProfile(t, d, iccid, "001010123456789")
 
-	if err := d.CancelOrder(ctx, iccid, StateAvailable, time.Now()); !errors.Is(err, ErrNotFound) {
+	if err := d.CancelOrder(ctx, iccid, StateAvailable, Actor{}, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("CancelOrder without an order = %v", err)
 	}
 
@@ -158,7 +158,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatalf("DeleteProfile of a released profile = %v", err)
 	}
 
-	if err := d.CancelOrder(ctx, iccid, StateInstalled, time.Now()); !errors.Is(err, ErrProfileState) {
+	if err := d.CancelOrder(ctx, iccid, StateInstalled, Actor{}, time.Now()); !errors.Is(err, ErrProfileState) {
 		t.Fatalf("CancelOrder to installed = %v", err)
 	}
 
@@ -171,7 +171,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := d.CancelOrder(ctx, iccid, StateAvailable, time.Now()); !errors.Is(err, ErrProfileState) {
+	if err := d.CancelOrder(ctx, iccid, StateAvailable, Actor{}, time.Now()); !errors.Is(err, ErrProfileState) {
 		t.Fatalf("CancelOrder of a downloaded profile = %v", err)
 	}
 
@@ -179,7 +179,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := d.CancelOrder(ctx, iccid, StateAvailable, time.Now()); err != nil {
+	if err := d.CancelOrder(ctx, iccid, StateAvailable, Actor{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

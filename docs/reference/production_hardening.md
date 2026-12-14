@@ -13,7 +13,7 @@ Where Ella eSIM runs.
 - **Deploy on a production-grade system**: Ensure your system meets the [system requirements](system_reqs.md).
 - **Run one instance per operator**: Ella eSIM holds one SM-DP+ identity and does not separate tenants.
 - **Keep test and live apart**: Run [lab certificates](../how_to/mint_lab_certificates.md) and test profiles on a separate instance, with a separate database and HSM partition.
-- **Isolate the API**: Restrict the API port to the operations network. Expose only the ES9+ port to LPAs. See [Connectivity](connectivity.md).
+- **Isolate the API**: Restrict the API port to the operations network. Expose only the ES9+ port to LPAs and the ES2+ port to operator systems. See [Connectivity](connectivity.md).
 - **Keep the client address**: Deliver the LPA address to the ES9+ port. See [Load balancers](connectivity.md#load-balancers).
 - **Protect against denial of service**: Place the ES9+ port behind a firewall and DDoS protection.
 - **Initialize before exposing**: Create the first user before the API is reachable from other hosts.

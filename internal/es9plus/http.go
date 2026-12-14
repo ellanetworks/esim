@@ -51,8 +51,13 @@ func (s *Server) Handler() http.Handler {
 
 // SGP.22 v2.5 section 6.2
 func ProtocolHeaders(next http.Handler) http.Handler {
+	return ProtocolHeadersWith(next, ResponseProtocol)
+}
+
+// SGP.22 v2.5 section 6.2
+func ProtocolHeadersWith(next http.Handler, protocol func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(&protocolWriter{ResponseWriter: w, protocol: ResponseProtocol(r)}, r)
+		next.ServeHTTP(&protocolWriter{ResponseWriter: w, protocol: protocol(r)}, r)
 	})
 }
 

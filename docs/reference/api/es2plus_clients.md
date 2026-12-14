@@ -135,4 +135,10 @@ None
 
 ### Sample Response
 
-None
+```json
+{
+    "result": {
+        "message": "ES2+ client deleted successfully"
+    }
+}
+```

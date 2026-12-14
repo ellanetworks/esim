@@ -286,6 +286,20 @@ MV9qn/6Z6W+2QqH3hTpzm7WroRj2gnXysA==
 -----END CERTIFICATE-----
 `;
 
+export const ROLES_TRUST_ANCHOR = `-----BEGIN CERTIFICATE-----
+MIIBxTCCAWugAwIBAgIUfOHMdrs7ziliBNKq+MsMueX9qRAwCgYIKoZIzj0EAwIw
+LzERMA8GA1UECgwIRWxsYSBFMkUxGjAYBgNVBAMMEUUyRSBPcGVyYXRvciBDQSAz
+MCAXDTI2MTIxNDIyMDc0OFoYDzIxMjYxMTIwMjIwNzQ4WjAvMREwDwYDVQQKDAhF
+bGxhIEUyRTEaMBgGA1UEAwwRRTJFIE9wZXJhdG9yIENBIDMwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAAS726zaDpVrb7gK2hIoKMzrZYqsR6re8r13NTBoAxsQwPW+
+IaLY1Dq3DMZrCr53lkOmmOlJCJ009ptHrybt4exko2MwYTAdBgNVHQ4EFgQUTKAg
+1zclfsflveoMrCB/6s91ruAwHwYDVR0jBBgwFoAUTKAg1zclfsflveoMrCB/6s91
+ruAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwID
+SAAwRQIgW+SRsKQdD2AgFVaeJKe+OxNTO4suYdGj9c7TS7gOUp8CIQDqAEqpCUVj
+sGnYILf8UOX69WoguY6GN9bqS+5Nee9ruA==
+-----END CERTIFICATE-----
+`;
+
 export const es2plusClientPath = (name: string) =>
   `/api/v1/es2plus-clients/${encodeURIComponent(name)}`;
 
@@ -304,7 +318,7 @@ export async function ensureES2PlusClient(
     data: {
       name,
       function_requester_identifier: functionRequesterIdentifier,
-      trust_anchor: TRUST_ANCHOR,
+      trust_anchor: ROLES_TRUST_ANCHOR,
       notification_url: "",
     },
   });

@@ -58,6 +58,7 @@ test("an admin creates an ES2+ client, edits it, and deletes it", async ({
   await expect(row).toContainText("E2E Operator CA 1");
   await expect(row).toContainText("2126-11-");
   await expect(row.getByRole("gridcell").nth(2)).toHaveText("—");
+  await expect(row.getByRole("button")).toHaveCount(0);
 
   expect(
     await json(request, "get", es2plusClientPath(NAME), { token }),
@@ -67,8 +68,29 @@ test("an admin creates an ES2+ client, edits it, and deletes it", async ({
     notification_url: "",
   });
 
-  await page.getByRole("button", { name: `Edit ${NAME}` }).click();
-  dialog = page.getByRole("dialog", { name: `Edit ${NAME}` });
+  await row.getByRole("link", { name: NAME }).click();
+  await expect(page).toHaveURL(new RegExp(`/es2plus-clients/${NAME}$`));
+  await expect(
+    page.getByRole("heading", { level: 1, name: `ES2+ Clients / ${NAME}` }),
+  ).toBeVisible();
+  const card = page.getByRole("region", { name: "ES2+ Client" });
+  const value = (label: string) =>
+    card.getByText(label, { exact: true }).locator("..");
+  await expect(value("Function requester identifier")).toContainText(FRI);
+  await expect(value("Notification URL")).toHaveText("Notification URL—");
+  await expect(value("Trust anchor subject")).toContainText(
+    "E2E Operator CA 1",
+  );
+  await expect(value("Trust anchor expires")).toContainText("2126-11-");
+  await expect(card.getByLabel("Trust anchor PEM")).toContainText(
+    "-----BEGIN CERTIFICATE-----",
+  );
+  await expect(
+    card.getByRole("button", { name: "Copy trust anchor" }),
+  ).toBeEnabled();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "Edit ES2+ Client" });
   await dialog
     .getByRole("textbox", { name: /^Trust anchor/ })
     .fill(OTHER_TRUST_ANCHOR);
@@ -80,8 +102,12 @@ test("an admin creates an ES2+ client, edits it, and deletes it", async ({
     page.getByText("ES2+ client updated successfully."),
   ).toBeVisible();
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText("E2E Operator CA 2");
-  await expect(row).toContainText("https://bss.e2e.example/es2plus");
+  await expect(value("Trust anchor subject")).toContainText(
+    "E2E Operator CA 2",
+  );
+  await expect(value("Notification URL")).toContainText(
+    "https://bss.e2e.example/es2plus",
+  );
 
   expect(
     await json(request, "get", es2plusClientPath(NAME), { token }),
@@ -91,13 +117,14 @@ test("an admin creates an ES2+ client, edits it, and deletes it", async ({
     notification_url: "https://bss.e2e.example/es2plus",
   });
 
-  await page.getByRole("button", { name: `Delete ${NAME}` }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Delete ES2+ Client" });
   await expect(dialog).toContainText(`Delete ${NAME}?`);
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(
     page.getByText("ES2+ client deleted successfully."),
   ).toBeVisible();
+  await expect(page).toHaveURL(/\/es2plus-clients$/);
   await expect(grid.getByRole("row").filter({ hasText: NAME })).toHaveCount(0);
 
   expect(
@@ -124,7 +151,7 @@ test("the API rejects a trust anchor that is not one PEM certificate", async ({
   ).toBeVisible();
 });
 
-test("a profile shows its ES2+ notifications and the ES2+ rows of its download order", async ({
+test("a profile without an ES2+ order shows — in the ES2+ rows", async ({
   page,
   request,
 }) => {
@@ -137,25 +164,22 @@ test("a profile shows its ES2+ notifications and the ES2+ rows of its download o
   });
 
   await page.goto(`/profiles/${ICCID}`);
-  const card = page
-    .locator(".MuiCard-root")
-    .filter({ has: page.getByRole("heading", { name: "ES2+ Notifications" }) });
-  const table = card.getByRole("table", { name: "ES2+ notifications" });
-  await expect(table.getByRole("columnheader")).toHaveText([
+  const card = page.getByRole("region", { name: "ES2+ Notifications" });
+  const grid = card.getByRole("grid", { name: "ES2+ notifications" });
+  await expect(grid.getByRole("columnheader")).toHaveText([
     "Point",
     "Status",
     "Delivery state",
     "Attempts",
-    "Created at",
-    "Delivered at",
+    "Created",
+    "Delivered",
   ]);
-  await expect(table).toContainText("No ES2+ notifications.");
+  await expect(card).toContainText("No ES2+ notifications.");
+  const order = page.getByRole("region", { name: "Download Order" });
   for (const label of ["ES2+ client", "SM-DS"]) {
     await expect(
-      page
-        .getByText(label, { exact: true })
-        .locator("xpath=following-sibling::*[1]"),
-    ).toHaveText("—");
+      order.getByText(label, { exact: true }).locator(".."),
+    ).toHaveText(`${label}—`);
   }
   await expect(
     page.getByRole("button", { name: "Reveal activation code" }),

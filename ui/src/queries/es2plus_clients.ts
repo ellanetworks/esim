@@ -19,13 +19,7 @@ export interface ES2PlusClient extends ES2PlusClientSettings {
   updated_at: string;
 }
 
-const NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const OID = /^[0-2](\.(0|[1-9][0-9]*))+$/;
-
-export const clientNameError = (name: string): string | undefined =>
-  NAME.test(name)
-    ? undefined
-    : "1 to 64 letters, digits, dots, underscores or hyphens.";
 
 export const functionRequesterError = (oid: string): string | undefined =>
   OID.test(oid) ? undefined : "A dotted OID, such as 1.3.6.1.4.1.99999.1.";
@@ -65,6 +59,9 @@ export const listES2PlusClients = ({
   apiFetch<Page<ES2PlusClient>>(
     withQuery("/api/v1/es2plus-clients", { page, per_page: perPage }),
   );
+
+export const getES2PlusClient = (name: string) =>
+  apiFetch<ES2PlusClient>(clientPath(name));
 
 export const createES2PlusClient = (
   name: string,

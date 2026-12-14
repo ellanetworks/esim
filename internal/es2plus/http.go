@@ -45,7 +45,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST "+pathPrefix+name, s.jsonHandler(name, f))
 	}
 
-	return es9plus.ProtocolHeaders(s.traced(mux))
+	return es9plus.ProtocolHeadersWith(s.traced(mux), func(*http.Request) string { return adminProtocol })
 }
 
 func (s *Server) traced(next http.Handler) http.Handler {
@@ -154,19 +154,25 @@ func (s *Server) caller(ctx context.Context, r *http.Request, body []byte) (call
 		return call{}, unknown, nil
 	}
 
-	c, err := s.cfg.DB.ES2PlusClientByRequester(ctx, h.FunctionRequesterIdentifier)
-	if errors.Is(err, db.ErrNotFound) {
-		return call{}, unknown, nil
-	}
-
+	clients, err := s.cfg.DB.AllES2PlusClients(ctx)
 	if err != nil {
 		return call{}, nil, err
 	}
 
-	if err := verifyChain(r.TLS.PeerCertificates, c.TrustAnchor, s.cfg.Now()); err != nil {
-		s.cfg.Logger.WarnContext(ctx, "ES2+ requester refused", "requester", h.FunctionRequesterIdentifier, "error", err)
+	var trusted []db.ES2PlusClient
+
+	for _, c := range clients {
+		if verifyChain(r.TLS.PeerCertificates, c.TrustAnchor, s.cfg.Now()) == nil {
+			trusted = append(trusted, c)
+		}
+	}
+
+	if len(trusted) != 1 || trusted[0].FunctionRequesterIdentifier != h.FunctionRequesterIdentifier {
+		s.cfg.Logger.WarnContext(ctx, "ES2+ requester refused", "requester", h.FunctionRequesterIdentifier, "trusted_by", len(trusted))
 		return call{}, unknown, nil
 	}
+
+	c := trusted[0]
 
 	return call{client: c, id: h.FunctionCallIdentifier, actor: "es2plus:" + c.Name, ip: remoteIP(r)}, nil, nil
 }
@@ -219,7 +225,7 @@ func (s *Server) jsonHandler(name string, f function) http.HandlerFunc {
 		}
 
 		if err != nil {
-			s.cfg.Logger.ErrorContext(ctx, "ES2+ function failed", "function", name, "error", err)
+			s.cfg.Logger.ErrorContext(ctx, "ES2+ function internal error", "function", name, "error", err)
 			st = internalStatus(err)
 		}
 
@@ -231,7 +237,9 @@ func (s *Server) jsonHandler(name string, f function) http.HandlerFunc {
 			}
 			resp = nil
 
-			s.cfg.Logger.InfoContext(ctx, "ES2+ function failed", "function", name, "status", st.Error())
+			if err == nil {
+				s.cfg.Logger.InfoContext(ctx, "ES2+ function failed", "function", name, "status", st.Error())
+			}
 		}
 
 		out := map[string]any{}
@@ -244,6 +252,8 @@ func (s *Server) jsonHandler(name string, f function) http.HandlerFunc {
 
 			if merr != nil {
 				err = merr
+
+				s.cfg.Logger.ErrorContext(ctx, "ES2+ response not encoded", "function", name, "error", merr)
 
 				http.Error(w, "internal error", http.StatusInternalServerError)
 

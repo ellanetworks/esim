@@ -1,5 +1,5 @@
 ---
-description: Ports that Ella eSIM listens on, and how it sees client addresses.
+description: Ports that Ella eSIM listens on, connections it opens, and how it sees client addresses.
 ---
 
 # Connectivity
@@ -20,6 +20,9 @@ The connections Ella eSIM opens.
 | ----------- | ---- | ------- |
 | The `notification_url` of an [ES2+ client](api/es2plus_clients.md) | From the URL | ES2+ download progress notifications. |
 | The `smdsAddress` of an ES2+ ConfirmOrder | `443` | ES12 event registration and deletion. |
+| The CRL distribution points of each CI | From the URL | CRL downloads, without `smdp.crl_files`. |
+| The `issuer` of the [single sign-on](api/oidc.md) identity provider | From the URL | OpenID Connect discovery, keys and tokens. |
+| `telemetry.otlp_endpoint` | From the endpoint | Traces. |
 
 ## Load balancers
 

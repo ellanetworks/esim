@@ -8,9 +8,11 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/db"
@@ -27,11 +29,7 @@ type ES2PlusClientStore interface {
 	ListES2PlusClients(ctx context.Context, page, perPage int) ([]db.ES2PlusClient, int, error)
 	UpdateES2PlusClient(ctx context.Context, c db.ES2PlusClient, now time.Time) error
 	DeleteES2PlusClient(ctx context.Context, name string) error
-	ProfileNotifications(ctx context.Context, iccid string) ([]db.ES2PlusNotification, error)
-}
-
-type SMDSEvents interface {
-	DeleteEvent(ctx context.Context, o db.Order, ip string)
+	ProfileNotifications(ctx context.Context, iccid string, page, perPage int) ([]db.ES2PlusNotification, int, error)
 }
 
 type ES2PlusClientParams struct {
@@ -73,7 +71,10 @@ type ES2PlusNotification struct {
 }
 
 type ListES2PlusNotificationsResponse struct {
-	Items []ES2PlusNotification `json:"items"`
+	Items      []ES2PlusNotification `json:"items"`
+	Page       int                   `json:"page"`
+	PerPage    int                   `json:"per_page"`
+	TotalCount int                   `json:"total_count"`
 }
 
 func parseTrustAnchor(v string) (*x509.Certificate, error) {
@@ -144,6 +145,66 @@ func validES2PlusClient(w http.ResponseWriter, r *http.Request, p ES2PlusClientP
 	return true
 }
 
+func (p ES2PlusClientParams) client(name string) db.ES2PlusClient {
+	c := db.ES2PlusClient{
+		Name: name, FunctionRequesterIdentifier: p.FunctionRequesterIdentifier, TrustAnchor: p.TrustAnchor,
+		NotificationURL: p.NotificationURL,
+	}
+
+	c.TrustAnchorFingerprint = db.TrustAnchorFingerprint(p.TrustAnchor)
+
+	return c
+}
+
+func describeES2PlusClient(c db.ES2PlusClient) string {
+	return fmt.Sprintf("function requester identifier %s, trust anchor SHA-256 %x, notification URL %s",
+		c.FunctionRequesterIdentifier, c.TrustAnchorFingerprint, orNone(c.NotificationURL))
+}
+
+func es2plusClientChanges(old, c db.ES2PlusClient) string {
+	var changes []string
+
+	if old.FunctionRequesterIdentifier != c.FunctionRequesterIdentifier {
+		changes = append(changes, "function requester identifier "+old.FunctionRequesterIdentifier+" -> "+c.FunctionRequesterIdentifier)
+	}
+
+	if !bytes.Equal(old.TrustAnchorFingerprint, c.TrustAnchorFingerprint) {
+		changes = append(changes, fmt.Sprintf("trust anchor SHA-256 %x -> %x", old.TrustAnchorFingerprint, c.TrustAnchorFingerprint))
+	}
+
+	if old.NotificationURL != c.NotificationURL {
+		changes = append(changes, "notification URL "+orNone(old.NotificationURL)+" -> "+orNone(c.NotificationURL))
+	}
+
+	if len(changes) == 0 {
+		return "no change"
+	}
+
+	return strings.Join(changes, ", ")
+}
+
+func orNone(v string) string {
+	if v == "" {
+		return "none"
+	}
+
+	return v
+}
+
+func writeES2PlusClientConflict(w http.ResponseWriter, r *http.Request, err error, cfg Config) bool {
+	switch {
+	case errors.Is(err, db.ErrTrustAnchorUsed):
+		writeError(r.Context(), w, http.StatusConflict, "Another ES2+ client uses this trust anchor", nil, cfg.Logger)
+	case errors.Is(err, db.ErrDuplicate):
+		writeError(r.Context(), w, http.StatusConflict, "An ES2+ client with this name or function requester identifier already exists",
+			nil, cfg.Logger)
+	default:
+		return false
+	}
+
+	return true
+}
+
 func ListES2PlusClients(a *auth) http.Handler {
 	cfg := a.cfg
 
@@ -192,12 +253,12 @@ func CreateES2PlusClient(a *auth) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var params CreateES2PlusClientParams
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 
 		if !clientNameRE.MatchString(params.Name) {
-			writeError(r.Context(), w, http.StatusBadRequest, "name must be 1 to 64 letters, digits, dots, dashes or underscores", nil,
+			writeError(r.Context(), w, http.StatusBadRequest, "name must be 1 to 64 letters, digits, dots, underscores or hyphens", nil,
 				cfg.Logger)
 
 			return
@@ -207,17 +268,13 @@ func CreateES2PlusClient(a *auth) http.Handler {
 			return
 		}
 
+		c := params.client(params.Name)
 		p, _ := PrincipalFrom(r.Context())
-		actx := a.auditing(r.Context(), r, "create_es2plus_client", p.Email, "ES2+ client "+params.Name+" created")
+		actx := a.auditing(r.Context(), r, "create_es2plus_client", p.Email, "ES2+ client "+params.Name+" created: "+
+			describeES2PlusClient(c))
 
-		_, err := cfg.ES2PlusClients.CreateES2PlusClient(actx, db.ES2PlusClient{
-			Name: params.Name, FunctionRequesterIdentifier: params.FunctionRequesterIdentifier, TrustAnchor: params.TrustAnchor,
-			NotificationURL: params.NotificationURL,
-		}, cfg.Now())
-		if errors.Is(err, db.ErrDuplicate) {
-			writeError(r.Context(), w, http.StatusConflict, "An ES2+ client with this name or function requester identifier already exists",
-				nil, cfg.Logger)
-
+		_, err := cfg.ES2PlusClients.CreateES2PlusClient(actx, c, cfg.Now())
+		if writeES2PlusClientConflict(w, r, err, cfg) {
 			return
 		}
 
@@ -239,7 +296,7 @@ func UpdateES2PlusClient(a *auth) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var params ES2PlusClientParams
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 
@@ -248,22 +305,30 @@ func UpdateES2PlusClient(a *auth) http.Handler {
 		}
 
 		name := r.PathValue("name")
-		p, _ := PrincipalFrom(r.Context())
-		actx := a.auditing(r.Context(), r, "update_es2plus_client", p.Email, "ES2+ client "+name+" updated")
 
-		err := cfg.ES2PlusClients.UpdateES2PlusClient(actx, db.ES2PlusClient{
-			Name: name, FunctionRequesterIdentifier: params.FunctionRequesterIdentifier, TrustAnchor: params.TrustAnchor,
-			NotificationURL: params.NotificationURL,
-		}, cfg.Now())
+		old, err := cfg.ES2PlusClients.GetES2PlusClient(r.Context(), name)
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(r.Context(), w, http.StatusNotFound, "ES2+ client not found", nil, cfg.Logger)
+			return
+		}
+
+		if err != nil {
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to update ES2+ client", err, cfg.Logger)
+			return
+		}
+
+		c := params.client(name)
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "update_es2plus_client", p.Email, "ES2+ client "+name+" updated: "+
+			es2plusClientChanges(old, c))
+
+		err = cfg.ES2PlusClients.UpdateES2PlusClient(actx, c, cfg.Now())
 
 		switch {
 		case errors.Is(err, db.ErrNotFound):
 			writeError(r.Context(), w, http.StatusNotFound, "ES2+ client not found", nil, cfg.Logger)
 			return
-		case errors.Is(err, db.ErrDuplicate):
-			writeError(r.Context(), w, http.StatusConflict, "An ES2+ client with this function requester identifier already exists", nil,
-				cfg.Logger)
-
+		case writeES2PlusClientConflict(w, r, err, cfg):
 			return
 		case err != nil:
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to update ES2+ client", err, cfg.Logger)
@@ -292,6 +357,11 @@ func DeleteES2PlusClient(a *auth) http.Handler {
 			return
 		}
 
+		if errors.Is(err, db.ErrES2PlusClientUsed) {
+			writeError(r.Context(), w, http.StatusConflict, "Orders use this ES2+ client", nil, cfg.Logger)
+			return
+		}
+
 		if err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to delete ES2+ client", err, cfg.Logger)
 			return
@@ -301,7 +371,7 @@ func DeleteES2PlusClient(a *auth) http.Handler {
 			return
 		}
 
-		w.WriteHeader(http.StatusNoContent)
+		writeResponse(r.Context(), w, SuccessResponse{Message: "ES2+ client deleted successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
 
@@ -309,7 +379,12 @@ func ListES2PlusNotifications(a *auth) http.Handler {
 	cfg := a.cfg
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		items, err := cfg.ES2PlusClients.ProfileNotifications(r.Context(), r.PathValue("iccid"))
+		page, perPage, ok := pagination(w, r, cfg)
+		if !ok {
+			return
+		}
+
+		items, total, err := cfg.ES2PlusClients.ProfileNotifications(r.Context(), r.PathValue("iccid"), page, perPage)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile not found", nil, cfg.Logger)
 			return
@@ -320,7 +395,9 @@ func ListES2PlusNotifications(a *auth) http.Handler {
 			return
 		}
 
-		resp := ListES2PlusNotificationsResponse{Items: make([]ES2PlusNotification, 0, len(items))}
+		resp := ListES2PlusNotificationsResponse{
+			Items: make([]ES2PlusNotification, 0, len(items)), Page: page, PerPage: perPage, TotalCount: total,
+		}
 
 		for _, n := range items {
 			out := ES2PlusNotification{

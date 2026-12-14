@@ -8,13 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ellanetworks/esim/internal/pki"
+	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -22,14 +27,18 @@ const (
 	FunctionDeleteEvent   = "deleteEvent"
 
 	ResultSuccess     = "success"
-	ResultFailed      = "failed"
+	ResultFailure     = "failure"
 	ResultUnreachable = "unreachable"
+	ResultTimeout     = "timeout"
 
 	pathPrefix          = "/gsma/rsp2/es12/"
 	headerAdminProtocol = "X-Admin-Protocol"
 	adminProtocol       = "gsma/rsp/v2.7.0"
 	contentTypeJSON     = "application/json"
 	statusSuccess       = "Executed-Success"
+	statusWarning       = "Executed-WithWarning"
+	rpcSystem           = "es12"
+	maxMessageRunes     = 256
 	defaultTimeout      = 10 * time.Second
 	maxResponseBytes    = 64 << 10
 )
@@ -48,16 +57,29 @@ func (f *Failure) Error() string {
 
 type Metrics struct {
 	requests *prometheus.CounterVec
+	duration *prometheus.HistogramVec
 }
 
 func NewMetrics() *Metrics {
-	m := &Metrics{requests: prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "ellaesim_es12_requests_total",
-		Help: "ES12 requests to SM-DSs, by function and result: success, failed or unreachable.",
-	}, []string{"function", "result"})}
+	m := &Metrics{
+		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ellaesim_es12_requests_total",
+			Help: "ES12 requests to SM-DSs, by function and result: success, failure, unreachable or timeout.",
+		}, []string{"function", "result"}),
+		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:                            "ellaesim_es12_request_duration_seconds",
+			Help:                            "Duration of ES12 requests to SM-DSs, by function.",
+			Buckets:                         []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60},
+			NativeHistogramBucketFactor:     1.1,
+			NativeHistogramMaxBucketNumber:  100,
+			NativeHistogramMinResetDuration: time.Hour,
+		}, []string{"function"}),
+	}
 
 	for _, f := range []string{FunctionRegisterEvent, FunctionDeleteEvent} {
-		for _, r := range []string{ResultSuccess, ResultFailed, ResultUnreachable} {
+		m.duration.WithLabelValues(f)
+
+		for _, r := range []string{ResultSuccess, ResultFailure, ResultUnreachable, ResultTimeout} {
 			m.requests.WithLabelValues(f, r)
 		}
 	}
@@ -66,12 +88,13 @@ func NewMetrics() *Metrics {
 }
 
 func (m *Metrics) Collectors() []prometheus.Collector {
-	return []prometheus.Collector{m.requests}
+	return []prometheus.Collector{m.requests, m.duration}
 }
 
-func (m *Metrics) observe(function, result string) {
+func (m *Metrics) observe(function, result string, d time.Duration) {
 	if m != nil {
 		m.requests.WithLabelValues(function, result).Inc()
+		m.duration.WithLabelValues(function).Observe(d.Seconds())
 	}
 }
 
@@ -84,6 +107,15 @@ type Client struct {
 	DialContext      func(ctx context.Context, network, address string) (net.Conn, error)
 	Timeout          time.Duration
 	Metrics          *Metrics
+	Logger           *slog.Logger
+}
+
+func (c *Client) now() time.Time {
+	if c.Now == nil {
+		return time.Now()
+	}
+
+	return c.Now()
 }
 
 // SGP.22 v2.5 section 2.6.6
@@ -92,11 +124,6 @@ type Client struct {
 func (c *Client) tlsConfig(host string) *tls.Config {
 	cert := c.Certificate
 	cert.SupportedSignatureAlgorithms = []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256}
-
-	now := c.Now
-	if now == nil {
-		now = time.Now
-	}
 
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS12,
@@ -114,7 +141,7 @@ func (c *Client) tlsConfig(host string) *tls.Config {
 
 			leaf := cs.PeerCertificates[0]
 
-			if _, err := c.CIs.VerifyServerCertificate(leaf.Raw, pki.RoleDSTLS, now()); err != nil {
+			if _, err := c.CIs.VerifyServerCertificate(leaf.Raw, pki.RoleDSTLS, c.now()); err != nil {
 				return err
 			}
 
@@ -174,28 +201,51 @@ func (c *Client) header() requestHeader {
 // SGP.22 v2.5 section 6.3
 // SGP.22 v2.5 section 6.5
 func (c *Client) call(ctx context.Context, function, smdsAddress string, body any) error {
-	err := c.post(ctx, function, smdsAddress, body)
+	start := time.Now()
+
+	ctx, span := tracing.Start(ctx, "ES12/"+function, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
+		semconv.RPCSystemNameKey.String(rpcSystem),
+		semconv.RPCMethod(function),
+	))
+
+	warning, err := c.post(ctx, function, smdsAddress, body)
+
+	result := ResultSuccess
 
 	switch {
 	case err == nil:
-		c.Metrics.observe(function, ResultSuccess)
+	case errors.Is(err, context.DeadlineExceeded):
+		result = ResultTimeout
 	case errors.Is(err, ErrUnreachable):
-		c.Metrics.observe(function, ResultUnreachable)
+		result = ResultUnreachable
 	default:
-		c.Metrics.observe(function, ResultFailed)
+		result = ResultFailure
 	}
+
+	if warning != nil && c.Logger != nil {
+		c.Logger.WarnContext(ctx, "SM-DS answered with a warning", "function", function, "smds", smdsAddress,
+			"subject", warning.Subject, "reason", warning.Reason, "message", warning.Message)
+	}
+
+	span.SetAttributes(semconv.RPCResponseStatusCode(result))
+	tracing.End(span, err)
+	c.Metrics.observe(function, result, time.Since(start))
 
 	return err
 }
 
-func (c *Client) post(ctx context.Context, function, smdsAddress string, body any) error {
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func (c *Client) post(ctx context.Context, function, smdsAddress string, body any) (*Failure, error) {
 	var buf bytes.Buffer
 
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 
 	if err := enc.Encode(body); err != nil {
-		return err
+		return nil, err
 	}
 
 	timeout := c.Timeout
@@ -210,7 +260,7 @@ func (c *Client) post(ctx context.Context, function, smdsAddress string, body an
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 
 	req.Header.Set(headerAdminProtocol, adminProtocol)
@@ -219,41 +269,54 @@ func (c *Client) post(ctx context.Context, function, smdsAddress string, body an
 	transport := &http.Transport{TLSClientConfig: c.tlsConfig(smdsAddress), DialContext: c.DialContext, ForceAttemptHTTP2: false}
 	defer transport.CloseIdleConnections()
 
-	resp, err := (&http.Client{Transport: transport}).Do(req) // #nosec G704
+	resp, err := (&http.Client{Transport: transport, CheckRedirect: refuseRedirect}).Do(req) // #nosec G704
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: HTTP status %d", ErrUnreachable, resp.StatusCode)
+		return nil, &Failure{Message: fmt.Sprintf("HTTP status %d", resp.StatusCode)}
 	}
 
 	return decodeResponse(raw)
 }
 
+func truncate(s string) string {
+	if utf8.RuneCountInString(s) <= maxMessageRunes {
+		return s
+	}
+
+	return string([]rune(s)[:maxMessageRunes])
+}
+
+// SGP.02 v4.2 section 5.1.6
 // SGP.22 v2.5 section 6.5.1.4
-func decodeResponse(raw []byte) error {
+func decodeResponse(raw []byte) (*Failure, error) {
 	var out response
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return &Failure{Message: "invalid response: " + err.Error()}
+		return nil, &Failure{Message: truncate("invalid response: " + err.Error())}
 	}
 
 	st := out.Header.FunctionExecutionStatus
-	if st.Status == statusSuccess {
-		return nil
-	}
 
-	f := &Failure{Message: st.Status}
+	f := &Failure{Message: truncate(st.Status)}
 	if d := st.StatusCodeData; d != nil {
-		f.Subject, f.Reason, f.Message = d.SubjectCode, d.ReasonCode, d.Message
+		f.Subject, f.Reason, f.Message = truncate(d.SubjectCode), truncate(d.ReasonCode), truncate(d.Message)
 	}
 
-	return f
+	switch st.Status {
+	case statusSuccess:
+		return nil, nil
+	case statusWarning:
+		return f, nil
+	default:
+		return nil, f
+	}
 }

@@ -41,7 +41,7 @@ type ProfileStore interface {
 	ProfileSecrets(ctx context.Context, iccid string) (db.NewProfile, error)
 	CreateOrder(ctx context.Context, o db.NewOrder, now time.Time) error
 	GetOrder(ctx context.Context, iccid string) (db.Order, error)
-	CancelOrder(ctx context.Context, iccid string, final db.ProfileState, now time.Time) error
+	CancelOrder(ctx context.Context, iccid string, final db.ProfileState, by db.Actor, now time.Time) error
 }
 
 type SUCI struct {
@@ -263,7 +263,7 @@ func CreateProfile(a *auth) http.Handler {
 		ctx := r.Context()
 
 		var params CreateProfileParams
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 
@@ -432,7 +432,7 @@ func CreateOrder(a *auth) http.Handler {
 		}
 
 		var params CreateOrderParams
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 
@@ -556,7 +556,7 @@ func GetActivationCode(a *auth) http.Handler {
 		}
 
 		if o.MatchingID == "" {
-			writeError(ctx, w, http.StatusConflict, "The download order has no MatchingID", nil, cfg.Logger)
+			writeError(ctx, w, http.StatusConflict, "The download order has no matching ID", nil, cfg.Logger)
 			return
 		}
 
@@ -636,7 +636,12 @@ func CancelOrder(a *auth) http.Handler {
 		p, _ := PrincipalFrom(ctx)
 		actx := a.auditing(r.Context(), r, "cancel_download_order", p.Email, "Download order for profile "+iccid+" cancelled, profile "+string(final))
 
-		err = cfg.Profiles.CancelOrder(actx, iccid, final, cfg.Now())
+		if order.SMDSRegistered && order.SecretsErr != nil {
+			writeError(ctx, w, http.StatusInternalServerError, "Failed to cancel download order", order.SecretsErr, cfg.Logger)
+			return
+		}
+
+		err = cfg.Profiles.CancelOrder(actx, iccid, final, db.Actor{Name: p.Email, IP: clientIP(r)}, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
 			return
@@ -654,10 +659,6 @@ func CancelOrder(a *auth) http.Handler {
 
 		if !a.audited(actx, w) {
 			return
-		}
-
-		if order.SMDSRegistered && order.SecretsErr == nil && cfg.SMDSEvents != nil {
-			cfg.SMDSEvents.DeleteEvent(ctx, order, clientIP(r))
 		}
 
 		writeResponse(ctx, w, SuccessResponse{Message: "Download order cancelled successfully"}, http.StatusOK, cfg.Logger)

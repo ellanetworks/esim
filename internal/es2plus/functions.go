@@ -98,7 +98,7 @@ func (s *Server) downloadOrder(ctx context.Context, c call, body []byte) (any, *
 
 	selected, err := s.cfg.DB.DownloadOrder(actx, db.ES2PlusOrder{
 		ICCID: iccid, ProfileType: in.ProfileType, EID: in.EID,
-		ClientID: c.client.ID,
+		ClientID: c.client.ID, CallID: c.id,
 	}, s.cfg.Now())
 
 	switch {
@@ -194,7 +194,7 @@ func (in *confirmInput) check() (string, *Status) {
 	}
 
 	if in.SMDSAddress != "" && !config.ValidFQDN(in.SMDSAddress) {
-		return "", status(subjectFunction, reasonInvalid, "smdsAddress is invalid")
+		return "", status(subjectSMDS, reasonInaccessible, "smdsAddress is invalid")
 	}
 
 	return iccid, nil
@@ -239,6 +239,10 @@ func (s *Server) confirmOrder(ctx context.Context, c call, body []byte) (any, *S
 
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if st := owned(o, c); st != nil {
+		return nil, st, nil
 	}
 
 	eid := o.EID
@@ -315,13 +319,13 @@ func (s *Server) confirm(ctx context.Context, c call, o db.Order, in confirmInpu
 	}
 
 	if mid != "" {
-		_, err := s.cfg.DB.OrderByMatchingID(ctx, mid)
-		if err == nil {
-			return nil, status(subjectMatchingID, reasonInUse, "conflicting MatchingID"), nil
+		used, err := s.cfg.DB.MatchingIDUsed(ctx, mid)
+		if err != nil {
+			return nil, nil, err
 		}
 
-		if !errors.Is(err, db.ErrNotFound) {
-			return nil, nil, err
+		if used {
+			return nil, status(subjectMatchingID, reasonInUse, "conflicting MatchingID"), nil
 		}
 	}
 
@@ -350,14 +354,14 @@ func (s *Server) confirm(ctx context.Context, c call, o db.Order, in confirmInpu
 
 	err := s.cfg.DB.ConfirmOrder(actx, db.ES2PlusConfirmation{
 		OrderID: o.ID, ICCID: o.ICCID, From: o.State, To: to, EID: eid, MatchingID: mid, CCHash: ccHash(in.ConfirmationCode),
-		SMDSAddress: in.SMDSAddress, SMDSRegistered: registered, ClientID: c.client.ID,
+		SMDSAddress: in.SMDSAddress, SMDSRegistered: registered,
 	}, s.cfg.Now())
 	if err == nil {
 		err = s.commit(actx)
 	}
 
 	if err != nil && registered {
-		s.dropEvent(ctx, in.SMDSAddress, eid, mid, o.ICCID, c.ip)
+		s.dropEvent(ctx, c, db.EventDeletion{ICCID: o.ICCID, SMDSAddress: in.SMDSAddress, EID: eid, EventID: mid})
 	}
 
 	switch {
@@ -383,8 +387,9 @@ func (s *Server) registerEvent(ctx context.Context, c call, iccid, address, eid,
 		return nil
 	}
 
-	s.auditor.Log(ctx, "smds_register_event_failed", c.actor, c.ip, fmt.Sprintf("Event of profile %s not registered on SM-DS %s: %v",
-		iccid, address, err))
+	s.cfg.Logger.WarnContext(ctx, "SM-DS event not registered", "iccid", iccid, "smds", address, "error", err)
+	s.auditor.Log(ctx, "smds_register_event_failed", c.actor, c.ip, fmt.Sprintf("Event of profile %s not registered on SM-DS %s: %s",
+		iccid, address, smdsOutcome(err)))
 
 	if f, ok := errors.AsType[*es12.Failure](err); ok {
 		return status(subjectSMDS, reasonExecution, "the SM-DS refused the event registration: %s/%s", f.Subject, f.Reason)
@@ -393,11 +398,46 @@ func (s *Server) registerEvent(ctx context.Context, c call, iccid, address, eid,
 	return status(subjectSMDS, reasonInaccessible, "the SM-DS is not reachable")
 }
 
-func (s *Server) dropEvent(ctx context.Context, address, eid, mid, iccid, ip string) {
-	if err := s.cfg.SMDS.DeleteEvent(context.WithoutCancel(ctx), address, eid, mid); err != nil {
-		s.auditor.Log(ctx, "smds_delete_event_failed", "system", ip, fmt.Sprintf("Event of profile %s not deleted from SM-DS %s: %v",
-			iccid, address, err))
+func smdsOutcome(err error) string {
+	if f, ok := errors.AsType[*es12.Failure](err); ok {
+		if f.Subject == "" {
+			return "refused"
+		}
+
+		return "refused with " + f.Subject + "/" + f.Reason
 	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timed out"
+	}
+
+	return "not reachable"
+}
+
+func (s *Server) dropEvent(ctx context.Context, c call, e db.EventDeletion) {
+	current, err := s.cfg.DB.GetOrder(ctx, e.ICCID)
+	if err == nil && current.SMDSRegistered && current.SMDSAddress == e.SMDSAddress && current.EID == e.EID &&
+		current.MatchingID == e.EventID {
+		return
+	}
+
+	e.Actor, e.IP = c.actor, c.ip
+
+	if err := s.cfg.DB.QueueEventDeletion(context.WithoutCancel(ctx), e, s.cfg.Now()); err != nil {
+		s.cfg.Logger.ErrorContext(ctx, "SM-DS event deletion not queued", "iccid", e.ICCID, "error", err)
+	}
+}
+
+// SGP.22 v2.5 section 5.3.1
+// SGP.22 v2.5 section 5.3.2
+// SGP.22 v2.5 section 5.3.3
+// SGP.22 v2.5 section 5.3.4
+func owned(o db.Order, c call) *Status {
+	if o.ClientID != c.client.ID {
+		return status(subjectICCID, reasonNotAllowed, "the function caller is not allowed to act on this profile")
+	}
+
+	return nil
 }
 
 // SGP.22 v2.5 section 5.3.3
@@ -440,10 +480,7 @@ func (s *Server) cancelOrder(ctx context.Context, c call, body []byte) (any, *St
 		return nil, st, err
 	}
 
-	switch p.State {
-	case db.StateDownloaded, db.StateInstalled:
-		return nil, status(subjectICCID, reasonInUse, "the profile is already downloaded"), nil
-	case db.StateAvailable, db.StateUnavailable:
+	if p.State == db.StateAvailable || p.State == db.StateUnavailable {
 		return nil, status(subjectICCID, reasonTransition, "the profile has no download order"), nil
 	}
 
@@ -460,6 +497,14 @@ func (s *Server) cancelOrder(ctx context.Context, c call, body []byte) (any, *St
 		return nil, nil, err
 	}
 
+	if st := owned(o, c); st != nil {
+		return nil, st, nil
+	}
+
+	if o.State == db.StateDownloaded || o.State == db.StateInstalled || o.TransactionID != nil {
+		return nil, status(subjectICCID, reasonInUse, "the profile is already downloaded"), nil
+	}
+
 	switch {
 	case o.EID != "" && in.EID == "":
 		return nil, status(subjectFunction, reasonConditional, "eid is missing"), nil
@@ -472,7 +517,7 @@ func (s *Server) cancelOrder(ctx context.Context, c call, body []byte) (any, *St
 	actx := s.auditor.Begin(ctx, "es2plus_cancel_order", c.actor, c.ip, fmt.Sprintf(
 		"Download order for profile %s cancelled, profile %s (function call %s)", iccid, final, c.id))
 
-	err = s.cfg.DB.CancelOrder(actx, iccid, final, s.cfg.Now())
+	err = s.cfg.DB.CancelOrder(actx, iccid, final, db.Actor{Name: c.actor, IP: c.ip}, s.cfg.Now())
 
 	switch {
 	case errors.Is(err, db.ErrProfileState):
@@ -486,8 +531,6 @@ func (s *Server) cancelOrder(ctx context.Context, c call, body []byte) (any, *St
 	if err := s.commit(actx); err != nil {
 		return nil, nil, err
 	}
-
-	s.DeleteEvent(ctx, o, c.ip)
 
 	return nil, nil, nil
 }
@@ -513,21 +556,29 @@ func (s *Server) releaseProfile(ctx context.Context, c call, body []byte) (any, 
 		return nil, st, err
 	}
 
-	switch p.State {
-	case db.StateReleased, db.StateDownloaded, db.StateInstalled, db.StateError:
-		return nil, nil, nil
-	case db.StateConfirmed:
-	default:
+	o, err := s.cfg.DB.GetOrder(ctx, iccid)
+	if errors.Is(err, db.ErrNotFound) {
 		return nil, status(subjectICCID, reasonTransition, "the profile cannot be released in state %s", p.State), nil
 	}
 
-	o, err := s.cfg.DB.GetOrder(ctx, iccid)
 	if err == nil {
 		err = o.SecretsErr
 	}
 
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if st := owned(o, c); st != nil {
+		return nil, st, nil
+	}
+
+	switch o.State {
+	case db.StateReleased, db.StateDownloaded, db.StateInstalled, db.StateError:
+		return nil, nil, nil
+	case db.StateConfirmed:
+	default:
+		return nil, status(subjectICCID, reasonTransition, "the profile cannot be released in state %s", o.State), nil
 	}
 
 	registered := o.SMDSRegistered
@@ -549,7 +600,7 @@ func (s *Server) releaseProfile(ctx context.Context, c call, body []byte) (any, 
 	}
 
 	if err != nil && registered && !o.SMDSRegistered {
-		s.dropEvent(ctx, o.SMDSAddress, o.EID, o.MatchingID, iccid, c.ip)
+		s.dropEvent(ctx, c, db.EventDeletion{ICCID: iccid, SMDSAddress: o.SMDSAddress, EID: o.EID, EventID: o.MatchingID})
 	}
 
 	switch {

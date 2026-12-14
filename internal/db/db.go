@@ -192,6 +192,7 @@ var migrations = []string{
 		name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 64),
 		function_requester_identifier TEXT NOT NULL UNIQUE CHECK (function_requester_identifier != ''),
 		trust_anchor TEXT NOT NULL CHECK (trust_anchor != ''),
+		trust_anchor_fingerprint BLOB NOT NULL UNIQUE,
 		notification_url TEXT NOT NULL DEFAULT '',
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
@@ -208,6 +209,7 @@ var migrations = []string{
 		bpp BLOB,
 		bpp_euicc_otpk BLOB,
 		es2plus_client_id INTEGER REFERENCES es2plus_clients (id) ON DELETE SET NULL,
+		es2plus_call_id TEXT,
 		smds_address TEXT,
 		smds_registered INTEGER NOT NULL DEFAULT 0 CHECK (smds_registered IN (0, 1)),
 		created_at INTEGER NOT NULL,
@@ -215,7 +217,33 @@ var migrations = []string{
 		CHECK ((matching_id IS NULL) = (matching_id_hash IS NULL))
 	);
 	CREATE INDEX download_orders_eid ON download_orders (eid);
-	CREATE INDEX download_orders_es2plus_client_id ON download_orders (es2plus_client_id);
+	CREATE INDEX download_orders_es2plus_call ON download_orders (es2plus_client_id, es2plus_call_id);
+	CREATE TABLE matching_id_history (
+		hash BLOB PRIMARY KEY
+	) WITHOUT ROWID;
+	CREATE TRIGGER download_orders_matching_id_insert AFTER INSERT ON download_orders WHEN NEW.matching_id_hash IS NOT NULL
+	BEGIN
+		INSERT OR IGNORE INTO matching_id_history (hash) VALUES (NEW.matching_id_hash);
+	END;
+	CREATE TRIGGER download_orders_matching_id_update AFTER UPDATE OF matching_id_hash ON download_orders
+		WHEN NEW.matching_id_hash IS NOT NULL
+	BEGIN
+		INSERT OR IGNORE INTO matching_id_history (hash) VALUES (NEW.matching_id_hash);
+	END;
+	CREATE TABLE smds_event_deletions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_key TEXT NOT NULL UNIQUE,
+		iccid TEXT NOT NULL,
+		smds_address TEXT NOT NULL,
+		eid TEXT NOT NULL,
+		event_id BLOB NOT NULL,
+		actor TEXT NOT NULL,
+		ip TEXT NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_attempt_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX smds_event_deletions_next_attempt_at ON smds_event_deletions (next_attempt_at);
 	CREATE TABLE es2plus_notifications (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,

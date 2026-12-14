@@ -1,22 +1,18 @@
 import { useState } from "react";
-import { Box, Stack } from "@mui/material";
-import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
+import { Box, Link } from "@mui/material";
 import {
   DataGrid,
   type GridColDef,
   type GridPaginationModel,
 } from "@mui/x-data-grid";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { Link as RouterLink } from "react-router-dom";
 import ActionButton from "@/components/ActionButton";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import ES2PlusClientDialog from "@/components/ES2PlusClientDialog";
-import IconAction from "@/components/IconAction";
 import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
 import { useAuth } from "@/contexts/AuthContext";
-import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import {
-  deleteES2PlusClient,
   listES2PlusClients,
   type ES2PlusClient,
 } from "@/queries/es2plus_clients";
@@ -24,22 +20,28 @@ import { formatTimestamp } from "@/utils/dates";
 import { GRID_SX } from "@/utils/layout";
 import { NO_ES2PLUS_CLIENT_WRITE } from "@/utils/reasons";
 
-type Editing =
-  | { kind: "create" }
-  | { kind: "edit"; client: ES2PlusClient }
-  | { kind: "delete"; client: ES2PlusClient };
-
-const columns = (
-  reason: string | undefined,
-  onEdit: (client: ES2PlusClient) => void,
-  onDelete: (client: ES2PlusClient) => void,
-): GridColDef<ES2PlusClient>[] => [
-  { field: "name", headerName: "Name", flex: 1, minWidth: 160 },
+const columns: GridColDef<ES2PlusClient>[] = [
+  {
+    field: "name",
+    headerName: "Name",
+    flex: 1,
+    minWidth: 160,
+    renderCell: ({ row }) => (
+      <Link
+        component={RouterLink}
+        to={`/es2plus-clients/${encodeURIComponent(row.name)}`}
+        variant="body2"
+        sx={{ color: "link", textDecoration: "underline" }}
+      >
+        {row.name}
+      </Link>
+    ),
+  },
   {
     field: "function_requester_identifier",
     headerName: "Function requester identifier",
     flex: 1,
-    minWidth: 220,
+    minWidth: 240,
   },
   {
     field: "notification_url",
@@ -59,53 +61,14 @@ const columns = (
     field: "trust_anchor_expires_at",
     headerName: "Trust anchor expires",
     width: 190,
-    valueGetter: (_value, row) =>
-      row.trust_anchor_expires_at
-        ? formatTimestamp(row.trust_anchor_expires_at)
-        : "—",
-  },
-  {
-    field: "actions",
-    headerName: "Actions",
-    width: 110,
-    align: "right",
-    headerAlign: "right",
-    renderCell: ({ row }) => (
-      <Stack
-        direction="row"
-        spacing={0.5}
-        sx={{ justifyContent: "end", alignItems: "center", height: "100%" }}
-      >
-        <IconAction
-          size="small"
-          label={`Edit ${row.name}`}
-          reason={reason}
-          onClick={() => onEdit(row)}
-        >
-          <EditIcon fontSize="small" color={reason ? "disabled" : "primary"} />
-        </IconAction>
-        <IconAction
-          size="small"
-          label={`Delete ${row.name}`}
-          reason={reason}
-          onClick={() => onDelete(row)}
-        >
-          <DeleteIcon
-            fontSize="small"
-            color={reason ? "disabled" : "primary"}
-          />
-        </IconAction>
-      </Stack>
-    ),
+    valueGetter: (_value, row) => formatTimestamp(row.trust_anchor_expires_at),
   },
 ];
 
 export default function ES2PlusClients() {
   const auth = useAuth();
-  const queryClient = useQueryClient();
-  const { showSnackbar } = useSnackbar();
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const writeReason = auth.can("es2plus_client:write")
+  const [creating, setCreating] = useState(false);
+  const createReason = auth.can("es2plus_client:write")
     ? undefined
     : NO_ES2PLUS_CLIENT_WRITE;
   const [pagination, setPagination] = useState<GridPaginationModel>({
@@ -124,22 +87,6 @@ export default function ES2PlusClients() {
   });
   const { data, isFetching } = clients;
 
-  const remove = useMutation({
-    mutationFn: (name: string) => deleteES2PlusClient(name),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["es2plusClients"] });
-      setEditing(null);
-      showSnackbar("ES2+ client deleted successfully.", "success");
-    },
-    onError: (error) => {
-      setEditing(null);
-      showSnackbar(
-        `Failed to delete ES2+ client: ${errorMessage(error)}`,
-        "error",
-      );
-    },
-  });
-
   return (
     <Box component="section" aria-labelledby="es2plus-clients-title">
       <PageHeader
@@ -152,8 +99,8 @@ export default function ES2PlusClients() {
             size="small"
             variant="contained"
             color="success"
-            reason={writeReason}
-            onClick={() => setEditing({ kind: "create" })}
+            reason={createReason}
+            onClick={() => setCreating(true)}
           >
             Create
           </ActionButton>
@@ -163,11 +110,7 @@ export default function ES2PlusClients() {
       <DataGrid
         aria-label="ES2+ clients"
         rows={data?.items ?? []}
-        columns={columns(
-          writeReason,
-          (client) => setEditing({ kind: "edit", client }),
-          (client) => setEditing({ kind: "delete", client }),
-        )}
+        columns={columns}
         getRowId={(row) => row.name}
         loading={isFetching && !data}
         paginationMode="server"
@@ -182,25 +125,7 @@ export default function ES2PlusClients() {
         autoHeight
         sx={GRID_SX}
       />
-      {editing?.kind === "create" && (
-        <ES2PlusClientDialog onClose={() => setEditing(null)} />
-      )}
-      {editing?.kind === "edit" && (
-        <ES2PlusClientDialog
-          client={editing.client}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {editing?.kind === "delete" && (
-        <ConfirmDialog
-          title="Delete ES2+ Client"
-          description={`Delete ${editing.client.name}?`}
-          confirmLabel="Delete"
-          pending={remove.isPending}
-          onConfirm={() => remove.mutate(editing.client.name)}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {creating && <ES2PlusClientDialog onClose={() => setCreating(false)} />}
     </Box>
   );
 }

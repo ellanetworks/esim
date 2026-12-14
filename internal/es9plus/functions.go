@@ -314,11 +314,14 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 
 	if st := eligible(&signed.EUICCInfo2, profile, md.ProfilePolicyRules); st != nil {
 		if err := s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded},
-			db.StateError, s.cfg.Now(), nil); err != nil {
+			db.StateError, s.cfg.Now(), s.progress(ctx, order, eid, ProgressPoint{
+				Point: pointEligibility, Failed: true, Subject: st.Subject, Reason: st.Reason,
+			})); err != nil {
 			return nil, nil, err
 		}
 
 		s.auditError(ctx, r, actor, order.ICCID, st.Error())
+		s.deleteEvent(ctx, r, order, actor)
 
 		return nil, st, nil
 	}
@@ -451,13 +454,14 @@ func (s *Server) checkOrder(ctx context.Context, r *http.Request, o db.Order, ei
 		return status(subjectProfile, reasonNotAllowed, "the profile is in state %s", o.State), nil
 	}
 
-	exceeded, err := s.cfg.DB.CountDownloadAttempt(ctx, o.ID, s.cfg.MaxDownloadAttempts, s.cfg.Now(), s.progress(o, eid,
+	exceeded, err := s.cfg.DB.CountDownloadAttempt(ctx, o.ID, s.cfg.MaxDownloadAttempts, s.cfg.Now(), s.progress(ctx, o, eid,
 		ProgressPoint{Point: pointEligibility, Failed: true, Subject: subjectDownloadOrder, Reason: reasonRetriesExceeded}))
 	if !exceeded || err != nil {
 		return nil, err
 	}
 
 	s.auditError(ctx, r, "eid:"+eid, o.ICCID, "download retry limit exceeded")
+	s.deleteEvent(ctx, r, o, "eid:"+eid)
 
 	return status(subjectDownloadOrder, reasonRetriesExceeded, "the maximum number of download attempts was exceeded"), nil
 }
@@ -632,7 +636,7 @@ func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.
 	if err := s.cfg.DB.Bind(actx, order, db.Binding{
 		OrderID: order.ID, TransactionID: req.TransactionID, EID: sess.EID, BPP: bound, EUICCOtpk: signed.EUICCOtpk,
 		ProfileMetadata: sess.ProfileMetadata, EUICCCertificate: sess.EUICCCertificate, SessionExpiresAt: now.Add(s.cfg.BoundSessionTTL),
-		Progress: s.progress(order, sess.EID, ProgressPoint{Point: pointDownload}),
+		Progress: s.progress(ctx, order, sess.EID, ProgressPoint{Point: pointDownload}),
 	}, now); err != nil {
 		if errors.Is(err, db.ErrProfileState) || errors.Is(err, db.ErrNotFound) {
 			return nil, status(subjectProfile, reasonNotAllowed, "the profile can no longer be downloaded"), nil
@@ -668,7 +672,7 @@ func (s *Server) checkConfirmationCode(ctx context.Context, r *http.Request, o d
 		return nil, nil
 	}
 
-	exceeded, err := s.cfg.DB.CountConfirmationCodeAttempt(ctx, o.ID, s.cfg.MaxCCAttempts, s.cfg.Now(), s.progress(o, eid,
+	exceeded, err := s.cfg.DB.CountConfirmationCodeAttempt(ctx, o.ID, s.cfg.MaxCCAttempts, s.cfg.Now(), s.progress(ctx, o, eid,
 		ProgressPoint{Point: pointConfirmation, Failed: true, Subject: subjectCC, Reason: reasonRetriesExceeded}))
 	if err != nil {
 		return nil, err
@@ -676,6 +680,7 @@ func (s *Server) checkConfirmationCode(ctx context.Context, r *http.Request, o d
 
 	if exceeded {
 		s.auditError(ctx, r, "eid:"+eid, o.ICCID, "confirmation code retry limit exceeded")
+		s.deleteEvent(ctx, r, o, "eid:"+eid)
 
 		return status(subjectCC, reasonRetriesExceeded, "the maximum number of confirmation code attempts was exceeded"), nil
 	}
@@ -826,7 +831,7 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 				txHex(data.TransactionID)+": "+result),
 			s.stateEntry(r, actor, order.ICCID, to, ""),
 		},
-		Progress: s.progress(order, order.EID, point),
+		Progress: s.progress(ctx, order, order.EID, point),
 	})
 	if err != nil {
 		return err
@@ -854,7 +859,7 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 		return err
 	}
 
-	s.deleteEvent(ctx, r, order)
+	s.deleteEvent(ctx, r, order, actor)
 
 	return nil
 }
@@ -997,7 +1002,7 @@ func (s *Server) cancel(ctx context.Context, r *http.Request, req *rspasn1.Cance
 	subj, reason := cancelProgress(signed.Reason)
 
 	err = s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded}, db.StateError, s.cfg.Now(),
-		s.progress(order, sess.EID, ProgressPoint{Point: point, Failed: true, Subject: subj, Reason: reason}))
+		s.progress(ctx, order, sess.EID, ProgressPoint{Point: point, Failed: true, Subject: subj, Reason: reason}))
 	if errors.Is(err, db.ErrProfileState) {
 		return nil, nil
 	}
@@ -1007,7 +1012,7 @@ func (s *Server) cancel(ctx context.Context, r *http.Request, req *rspasn1.Cance
 	}
 
 	s.auditError(ctx, r, actor, order.ICCID, fmt.Sprintf("session cancelled with reason %d", signed.Reason))
-	s.deleteEvent(ctx, r, order)
+	s.deleteEvent(ctx, r, order, actor)
 
 	return nil, nil
 }

@@ -79,6 +79,16 @@ export const deliveryStateLabels: Record<DeliveryState, string> = {
   failed: "Failed",
 };
 
+export const notificationPointLabels: Record<number, string> = {
+  1: "Eligibility check",
+  2: "Confirmation",
+  3: "Download",
+  4: "Installation",
+};
+
+export const notificationStatusLabel = (status: string): string =>
+  status === "" ? "—" : status === "Executed-Success" ? "Success" : "Failed";
+
 export interface ActivationCode {
   matching_id: string;
   activation_code: string;
@@ -228,7 +238,13 @@ export const cancelOrder = (iccid: string, finalState: FinalState) =>
     method: "DELETE",
   });
 
-export const listES2PlusNotifications = (iccid: string) =>
-  apiFetch<{ items: ES2PlusNotification[] }>(
-    `${profilePath(iccid)}/es2plus-notifications`,
+export const listES2PlusNotifications = (
+  iccid: string,
+  { page = 1, perPage = 10 }: PageParams = {},
+) =>
+  apiFetch<Page<ES2PlusNotification>>(
+    withQuery(`${profilePath(iccid)}/es2plus-notifications`, {
+      page,
+      per_page: perPage,
+    }),
   );

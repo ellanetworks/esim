@@ -6,7 +6,7 @@ description: How Ella eSIM fits in Remote SIM Provisioning, how a profile downlo
 
 ## Remote SIM Provisioning
 
-Ella eSIM is an SM-DP+: the server that prepares eSIM profiles and delivers them to phones. The phone's Local Profile Assistant (LPA) relays messages between Ella eSIM and the eSIM chip (eUICC). Operators order profiles through the UI or API.
+Ella eSIM is an SM-DP+: the server that prepares eSIM profiles and delivers them to phones. The phone's Local Profile Assistant (LPA) relays messages between Ella eSIM and the eSIM chip (eUICC). Operators order profiles through the UI, the API or ES2+.
 
 <figure markdown="span">
   ![Remote SIM Provisioning](../images/esim_arch.svg){ width="700" }
@@ -19,7 +19,7 @@ A profile download moves a subscriber's eSIM profile from Ella eSIM to the eUICC
 
 ### Order
 
-The operator creates a download order for a profile in Ella eSIM. The profile becomes `released`.
+The operator creates a download order for a profile in Ella eSIM. See [Download Orders](download_orders.md).
 
 The operator gives the end user an activation code, often as a QR code. It tells the phone where to download the profile.
 

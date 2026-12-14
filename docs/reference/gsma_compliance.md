@@ -16,7 +16,7 @@ The interfaces, functions, and test options of the SM-DP+ role.
 
 ### Protocol versions (SGP.22 §6.2)
 
-The version in the `X-Admin-Protocol` header of each ES9+ and ES2+ request selects the behaviour of the response.
+The version in the `X-Admin-Protocol` header of each ES9+ request selects the behaviour of the response. ES2+ responses carry `gsma/rsp/v2.7.0`, the highest version supported.
 
 | Request header | Response header | Behaviour |
 | -------------- | --------------- | --------- |
@@ -48,14 +48,14 @@ The functions operators call to manage download orders, over HTTPS with mutual T
 - **ConfirmOrder.** With a MatchingID, a generated MatchingID, or an empty MatchingID; with or without a confirmation code and an SM-DS address.
 - **CancelOrder.** Final status `Available` or `Unavailable`.
 - **ReleaseProfile.**
-- **HandleDownloadProgressInfo.** Notification points 1 to 4, sent to the ES2+ client that confirmed the order.
+- **HandleDownloadProgressInfo.** Notification points 1 to 4, sent to the ES2+ client that created the order.
 
 ### ES12 (SGP.22 §5.9)
 
-The functions the SM-DP+ calls on an SM-DS, over HTTPS with mutual TLS and the JSON binding (§6.5).
+The functions the SM-DP+ calls on an SM-DS, over HTTPS with mutual TLS and the JSON binding (§6.5). Ella eSIM checks the SM-DS certificate against the CRLs.
 
 - **RegisterEvent.** When an order with an SM-DS address is released.
-- **DeleteEvent.** When the order is cancelled, on a CancelSession that ends the order, and on the profile installation result.
+- **DeleteEvent.** When the order is cancelled, on a CancelSession that ends the order, on the profile installation result, and when the order goes to `Error`. Retried for 24 hours.
 
 ### ES8+ (SGP.22 §5.5)
 

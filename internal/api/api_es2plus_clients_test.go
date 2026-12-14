@@ -108,9 +108,8 @@ func TestES2PlusClients(t *testing.T) {
 		t.Fatalf("PUT unknown = %d", code)
 	}
 
-	if rec := serve(a.handler, request(http.MethodDelete, "/api/v1/es2plus-clients/operator", "", a.token)); rec.Code !=
-		http.StatusNoContent || rec.Body.Len() != 0 {
-		t.Fatalf("DELETE = %d %q", rec.Code, rec.Body.String())
+	if code, _, msg := a.do(t, http.MethodDelete, "/api/v1/es2plus-clients/operator", ""); code != http.StatusOK {
+		t.Fatalf("DELETE = %d %q", code, msg)
 	}
 
 	if events := a.auditEvents(t, "delete_es2plus_client"); len(events) != 1 {
@@ -215,7 +214,7 @@ func TestES2PlusOrderInAPI(t *testing.T) {
 	}
 
 	if code, _, msg := a.do(t, http.MethodGet, "/api/v1/profiles/"+iccid+"/order/activation-code?reason=test", ""); code !=
-		http.StatusConflict || msg != "The download order has no MatchingID" {
+		http.StatusConflict || msg != "The download order has no matching ID" {
 		t.Fatalf("GET activation code = %d %q", code, msg)
 	}
 
@@ -233,7 +232,106 @@ func TestES2PlusOrderInAPI(t *testing.T) {
 		t.Fatalf("GET notifications of an unknown profile = %d", code)
 	}
 
+	if code, _, msg := a.do(t, http.MethodDelete, "/api/v1/es2plus-clients/operator", ""); code != http.StatusConflict ||
+		msg != "Orders use this ES2+ client" {
+		t.Fatalf("DELETE a client in use = %d %q", code, msg)
+	}
+
 	if code, _, _ := a.do(t, http.MethodDelete, "/api/v1/profiles/"+iccid+"/order", ""); code != http.StatusOK {
 		t.Fatalf("DELETE order = %d", code)
+	}
+
+	if code, _, msg := a.do(t, http.MethodDelete, "/api/v1/es2plus-clients/operator", ""); code != http.StatusOK {
+		t.Fatalf("DELETE a client no longer in use = %d %q", code, msg)
+	}
+}
+
+func TestES2PlusClientTrustAnchorUsed(t *testing.T) {
+	a := newTestAPI(t)
+	anchor := operatorAnchor(t)
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/es2plus-clients", clientBody(t, map[string]any{
+		"name": "first", "function_requester_identifier": "2.999.20", "trust_anchor": anchor,
+	})); code != http.StatusCreated {
+		t.Fatalf("POST = %d %q", code, msg)
+	}
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/es2plus-clients", clientBody(t, map[string]any{
+		"name": "second", "function_requester_identifier": "2.999.21", "trust_anchor": anchor,
+	})); code != http.StatusConflict || msg != "Another ES2+ client uses this trust anchor" {
+		t.Fatalf("POST with a used trust anchor = %d %q", code, msg)
+	}
+
+	if code, _, msg := a.do(t, http.MethodPut, "/api/v1/es2plus-clients/first", clientBody(t, map[string]any{
+		"function_requester_identifier": "2.999.22", "trust_anchor": anchor, "notification_url": "https://operator.example.com",
+	})); code != http.StatusOK {
+		t.Fatalf("PUT keeping its trust anchor = %d %q", code, msg)
+	}
+
+	events := a.auditEvents(t, "update_es2plus_client")
+	if len(events) != 1 || !strings.Contains(events[0], "function requester identifier 2.999.20 -> 2.999.22") ||
+		!strings.Contains(events[0], "notification URL none -> https://operator.example.com") ||
+		strings.Contains(events[0], "trust anchor") {
+		t.Fatalf("update events = %v", events)
+	}
+}
+
+func TestES2PlusNotificationsPaged(t *testing.T) {
+	a := newTestAPI(t)
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profile-types", defaultProfileType); code != http.StatusCreated {
+		t.Fatalf("POST profile type = %d %q", code, msg)
+	}
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profiles", testProfile); code != http.StatusCreated {
+		t.Fatalf("POST profile = %d %q", code, msg)
+	}
+
+	code, result, _ := a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/es2plus-notifications?page=2&per_page=5", "")
+	if list := decode[api.ListES2PlusNotificationsResponse](t, result); code != http.StatusOK || list.Page != 2 || list.PerPage != 5 ||
+		list.TotalCount != 0 || len(list.Items) != 0 {
+		t.Fatalf("GET notifications = %d %+v", code, list)
+	}
+}
+
+func TestCancelOrderQueuesEventDeletion(t *testing.T) {
+	a := newTestAPI(t)
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profile-types", defaultProfileType); code != http.StatusCreated {
+		t.Fatalf("POST profile type = %d %q", code, msg)
+	}
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profiles", testProfile); code != http.StatusCreated {
+		t.Fatalf("POST profile = %d %q", code, msg)
+	}
+
+	const (
+		iccid = "89000123456789012341"
+		eid   = "89049032123451234512345678901235"
+	)
+
+	if _, err := a.store.DownloadOrder(t.Context(), db.ES2PlusOrder{ICCID: iccid, EID: eid}, testNow); err != nil {
+		t.Fatal(err)
+	}
+
+	o, err := a.store.GetOrder(t.Context(), iccid)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.store.ConfirmOrder(t.Context(), db.ES2PlusConfirmation{
+		OrderID: o.ID, ICCID: iccid, From: db.StateLinked, To: db.StateReleased, EID: eid, MatchingID: "EVENT-1",
+		SMDSAddress: "smds.example.com", SMDSRegistered: true,
+	}, testNow); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, msg := a.do(t, http.MethodDelete, "/api/v1/profiles/"+iccid+"/order", ""); code != http.StatusOK {
+		t.Fatalf("DELETE order = %d %q", code, msg)
+	}
+
+	due, err := a.store.DueEventDeletions(t.Context(), testNow.Add(time.Hour), 10)
+	if err != nil || len(due) != 1 || due[0].EventID != "EVENT-1" || due[0].Actor != testAdmin {
+		t.Fatalf("event deletions = %+v (%v)", due, err)
 	}
 }

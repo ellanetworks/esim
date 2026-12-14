@@ -160,7 +160,7 @@ func TestBackupAndRestore(t *testing.T) {
 		}
 	}
 
-	if err := n.db.CancelOrder(ctx, iccidA, db.StateAvailable, time.Now()); err != nil {
+	if err := n.db.CancelOrder(ctx, iccidA, db.StateAvailable, db.Actor{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

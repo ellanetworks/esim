@@ -66,7 +66,7 @@ func TestProgressOfADownload(t *testing.T) {
 		t.Fatalf("headers = %v", h)
 	}
 
-	list, err := e.db.ProfileNotifications(t.Context(), iccid1)
+	list, _, err := e.db.ProfileNotifications(t.Context(), iccid1, 1, 100)
 	if err != nil || len(list) != 2 || list[0].State != db.NotificationDelivered || list[0].Attempts != 1 ||
 		list[0].Status != "Executed-Success" || list[1].DeliveredAt.IsZero() {
 		t.Fatalf("stored notifications = %+v (%v)", list, err)
@@ -79,7 +79,7 @@ func TestProgressOfARejection(t *testing.T) {
 	e := newEnv(t)
 	e.downloadOrder("", iccid1)
 	e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
-	e.endUserRejection(mid1)
+	e.endUserRejection()
 
 	id, status, subject, reason := point(e.notifications(1)[0])
 	if id != 1 || status != "Failed" || subject != "8.8.5" || reason != "3.8" {
@@ -147,9 +147,9 @@ func TestProgressRetry(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 
-	list, err := e.db.ProfileNotifications(t.Context(), iccid1)
-	if err != nil || len(list) != 2 || list[0].State != db.NotificationPending || list[0].Attempts != 1 ||
-		list[1].State != db.NotificationPending || list[1].Attempts != 0 {
+	list, _, err := e.db.ProfileNotifications(t.Context(), iccid1, 1, 100)
+	if err != nil || len(list) != 2 || list[1].State != db.NotificationPending || list[1].Attempts != 1 ||
+		list[0].State != db.NotificationPending || list[0].Attempts != 0 {
 		t.Fatalf("notifications after a failure = %+v (%v)", list, err)
 	}
 
@@ -175,7 +175,7 @@ func TestNoProgressWithoutURL(t *testing.T) {
 	e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
 	e.download(mid1)
 
-	list, err := e.db.ProfileNotifications(t.Context(), iccid1)
+	list, _, err := e.db.ProfileNotifications(t.Context(), iccid1, 1, 100)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("notifications = %+v (%v)", list, err)
 	}
@@ -187,7 +187,7 @@ func (e *env) waitNotification(check func(db.ES2PlusNotification) bool) db.ES2Pl
 	deadline := time.Now().Add(5 * time.Second)
 
 	for {
-		list, err := e.db.ProfileNotifications(e.t.Context(), iccid1)
+		list, _, err := e.db.ProfileNotifications(e.t.Context(), iccid1, 1, 100)
 		if err != nil {
 			e.t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestProgressGivesUp(t *testing.T) {
 	e.receiver.failures = 1 << 20
 	e.downloadOrder("", iccid1)
 	e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
-	e.endUserRejection(mid1)
+	e.endUserRejection()
 
 	e.waitNotification(func(n db.ES2PlusNotification) bool { return n.Attempts == 1 })
 	e.clock.Advance(25 * time.Hour)

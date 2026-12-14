@@ -156,7 +156,7 @@ func TestConfirmOrder(t *testing.T) {
 		e.wantRegistered(e.eid, mid1)
 		e.download("")
 
-		paths, reqs := e.smds.calls()
+		paths, reqs := e.smds.waitCalls(t, 2)
 		if len(paths) != 2 || paths[1] != "/gsma/rsp2/es12/deleteEvent" || reqs[1]["eventId"] != mid1 {
 			t.Fatalf("SM-DS calls = %v", paths)
 		}
@@ -199,35 +199,40 @@ func TestConfirmOrder(t *testing.T) {
 	})
 }
 
+func sameCall(body map[string]any) map[string]any {
+	body["header"] = map[string]any{"functionRequesterIdentifier": requester, "functionCallIdentifier": "FUNCTION_CALL_ID_1"}
+	return body
+}
+
 // SGP.23 v1.16 section 4.3.2.2.2
 func TestConfirmOrderRetry(t *testing.T) {
 	t.Run("#01 allocated", func(t *testing.T) {
 		e := newEnv(t)
 		e.downloadOrder("", iccid1)
-		e.wantConfirmed(e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true)), mid1, "")
-		e.wantConfirmed(e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true)), mid1, "")
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, "")
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, "")
 	})
 
 	t.Run("#02 linked", func(t *testing.T) {
 		e := newEnv(t)
 		e.downloadOrder(e.eid, iccid1)
-		e.wantConfirmed(e.ok("confirmOrder", confirm(iccid1, e.eid, ptr(mid1), "", true)), mid1, e.eid)
-		e.wantConfirmed(e.ok("confirmOrder", confirm(iccid1, e.eid, ptr(mid1), "", true)), mid1, e.eid)
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, e.eid)
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, e.eid)
 	})
 
 	t.Run("#03 other MatchingID", func(t *testing.T) {
 		e := newEnv(t)
-		e.downloadOrder("", iccid1)
-		e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
-		e.fails("confirmOrder", confirm(iccid1, "", ptr(mid2), "", true), "", "")
+		e.downloadOrder(e.eid, iccid1)
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, e.eid)
+		e.fails("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid2), "", true)), "", "")
 	})
 
 	t.Run("#04 other confirmation code", func(t *testing.T) {
 		e := newEnv(t)
-		e.downloadOrder("", iccid1)
-		e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
+		e.downloadOrder(e.eid, iccid1)
+		e.wantConfirmed(e.ok("confirmOrder", sameCall(confirm(iccid1, "", ptr(mid1), "", true))), mid1, e.eid)
 
-		body := confirm(iccid1, "", ptr(mid1), "", true)
+		body := sameCall(confirm(iccid1, "", ptr(mid1), "", true))
 		body["confirmationCode"] = "9999"
 		e.fails("confirmOrder", body, "", "")
 	})
@@ -248,12 +253,12 @@ func TestConfirmOrderRetry(t *testing.T) {
 func TestConfirmOrderErrors(t *testing.T) {
 	t.Run("#01 unknown ICCID", func(t *testing.T) {
 		e := newEnv(t)
-		e.fails("confirmOrder", confirm("89000123456789012366", e.eid, ptr(mid1), "", true), "8.2.1", "3.9")
+		e.fails("confirmOrder", confirm("89000123456789012366", "", ptr(mid1), "", true), "8.2.1", "3.9")
 	})
 
 	t.Run("#02 available", func(t *testing.T) {
 		e := newEnv(t)
-		e.fails("confirmOrder", confirm(iccid1, e.eid, ptr(mid1), "", true), "", "")
+		e.fails("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true), "", "")
 	})
 
 	t.Run("#03 MatchingID in use", func(t *testing.T) {
@@ -266,11 +271,11 @@ func TestConfirmOrderErrors(t *testing.T) {
 
 	t.Run("#04 unreachable SM-DS", func(t *testing.T) {
 		e := newEnv(t)
-		e.downloadOrder("", iccid1)
-		e.fails("confirmOrder", confirm(iccid1, e.eid, ptr(mid1), "unreachable.example.com", true), "8.9", "5.1")
+		e.downloadOrder(e.eid, iccid1)
+		e.fails("confirmOrder", confirm(iccid1, "", ptr(mid1), "unreachable.example.com", true), "8.9", "5.1")
 
-		if s := e.state(); s != db.StateAllocated {
-			t.Fatalf("state = %s, want allocated", s)
+		if s := e.state(); s != db.StateLinked {
+			t.Fatalf("state = %s, want linked", s)
 		}
 	})
 
@@ -334,7 +339,7 @@ func TestCancelOrder(t *testing.T) {
 		e := newEnv(t)
 		e.downloadOrder("", iccid1)
 		e.ok("confirmOrder", confirm(iccid1, "", ptr(mid1), "", true))
-		e.endUserRejection(mid1)
+		e.endUserRejection()
 
 		if s := e.state(); s != db.StateError {
 			t.Fatalf("state = %s, want error", s)
@@ -354,7 +359,7 @@ func TestCancelOrder(t *testing.T) {
 			t.Fatalf("state = %s, want unavailable", s)
 		}
 
-		if paths, _ := e.smds.calls(); len(paths) != 2 || paths[1] != "/gsma/rsp2/es12/deleteEvent" {
+		if paths, _ := e.smds.waitCalls(t, 2); len(paths) != 2 || paths[1] != "/gsma/rsp2/es12/deleteEvent" {
 			t.Fatalf("SM-DS calls = %v", paths)
 		}
 	})

@@ -200,18 +200,39 @@ func TestMetricsAndAudit(t *testing.T) {
 	e.fails("downloadOrder", map[string]any{"iccid": "89000123456789012366"}, "8.2.1", "3.9")
 	e.ok("confirmOrder", confirm(iccid1, e.eid, ptr(mid1), smdsAddress, true))
 	e.ok("cancelOrder", map[string]any{"iccid": iccid1, "eid": e.eid, "finalProfileStatusIndicator": "Available"})
+	e.smds.waitCalls(t, 2)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for counter(t, e.metrics, "ellaesim_smds_event_deletions_total", "", "deleted") != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
 
 	if err := testutil.GatherAndCompare(e.metrics, strings.NewReader(`
-# HELP ellaesim_es12_requests_total ES12 requests to SM-DSs, by function and result: success, failed or unreachable.
+# HELP ellaesim_es12_requests_total ES12 requests to SM-DSs, by function and result: success, failure, unreachable or timeout.
 # TYPE ellaesim_es12_requests_total counter
-ellaesim_es12_requests_total{function="deleteEvent",result="failed"} 0
+ellaesim_es12_requests_total{function="deleteEvent",result="failure"} 0
 ellaesim_es12_requests_total{function="deleteEvent",result="success"} 1
+ellaesim_es12_requests_total{function="deleteEvent",result="timeout"} 0
 ellaesim_es12_requests_total{function="deleteEvent",result="unreachable"} 0
-ellaesim_es12_requests_total{function="registerEvent",result="failed"} 0
+ellaesim_es12_requests_total{function="registerEvent",result="failure"} 0
 ellaesim_es12_requests_total{function="registerEvent",result="success"} 1
+ellaesim_es12_requests_total{function="registerEvent",result="timeout"} 0
 ellaesim_es12_requests_total{function="registerEvent",result="unreachable"} 0
-`), "ellaesim_es12_requests_total"); err != nil {
+# HELP ellaesim_smds_event_deletions_total SM-DS event deletion attempts, by result: deleted, retried or failed.
+# TYPE ellaesim_smds_event_deletions_total counter
+ellaesim_smds_event_deletions_total{result="deleted"} 1
+ellaesim_smds_event_deletions_total{result="failed"} 0
+ellaesim_smds_event_deletions_total{result="retried"} 0
+`), "ellaesim_es12_requests_total", "ellaesim_smds_event_deletions_total"); err != nil {
 		t.Fatal(err)
+	}
+
+	if got := counter(t, e.metrics, "ellaesim_es2plus_requests_total", "confirmOrder", "8.9/5.1"); got != 0 {
+		t.Fatalf("confirmOrder 8.9/5.1 = %v", got)
+	}
+
+	if !exported(t, e.metrics, "ellaesim_es2plus_requests_total", "confirmOrder", "8.9/5.1") {
+		t.Fatal("confirmOrder 8.9/5.1 is not exported before the first failure")
 	}
 
 	if got := counter(t, e.metrics, "ellaesim_es2plus_requests_total", "downloadOrder", "8.2.1/3.9"); got != 1 {
@@ -235,6 +256,30 @@ ellaesim_es12_requests_total{function="registerEvent",result="unreachable"} 0
 			t.Fatalf("audit %s actor = %q (%v)", a, actions[a], actions)
 		}
 	}
+}
+
+func exported(t *testing.T, g prometheus.Gatherer, name, function, result string) bool {
+	t.Helper()
+
+	families, err := g.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range families {
+		for _, m := range f.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+
+			if f.GetName() == name && labels["function"] == function && labels["result"] == result {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func counter(t *testing.T, g prometheus.Gatherer, name, function, result string) float64 {

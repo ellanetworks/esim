@@ -1048,7 +1048,7 @@ paths:
       tags: [ES2+ Clients]
       operationId: createES2PlusClient
       summary: Create ES2+ client
-      description: Needs the Admin or Network Manager role.
+      description: Needs the Admin role and a login, not an API token.
       requestBody:
         required: true
         content:
@@ -1099,7 +1099,9 @@ paths:
       tags: [ES2+ Clients]
       operationId: updateES2PlusClient
       summary: Update ES2+ client
-      description: Replaces every setting of the ES2+ client. The name does not change. Needs the Admin or Network Manager role.
+      description: >-
+        Replaces every setting of the ES2+ client. The name does not change. Needs the Admin role and a login, not an
+        API token.
       parameters:
         - $ref: "#/components/parameters/ES2PlusClientName"
       requestBody:
@@ -1127,18 +1129,20 @@ paths:
       tags: [ES2+ Clients]
       operationId: deleteES2PlusClient
       summary: Delete ES2+ client
-      description: Needs the Admin or Network Manager role.
+      description: Refused while orders that are not installed use the client. Needs the Admin role and a login, not an API token.
       parameters:
         - $ref: "#/components/parameters/ES2PlusClientName"
       responses:
-        "204":
-          description: Deleted
+        "200":
+          $ref: "#/components/responses/Success"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1323,9 +1327,11 @@ paths:
       tags: [Profiles]
       operationId: listES2PlusNotifications
       summary: List the ES2+ notifications of a profile
-      description: Download progress notifications to the operator, oldest first.
+      description: Download progress notifications to the operator, newest first.
       parameters:
         - $ref: "#/components/parameters/ICCID"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
       responses:
         "200":
           description: OK
@@ -1337,6 +1343,8 @@ paths:
                 properties:
                   result:
                     $ref: "#/components/schemas/ListES2PlusNotificationsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1912,8 +1920,8 @@ components:
       enum: [1, 2, 3, 4]
       description: >-
         1 Admin: everything but the audit log retention. 2 Read Only: reads the settings and the state of the SM-DP+. 3
-        Network Manager: also changes the settings, but does not manage users. 4 Auditor: reads the audit logs and sets
-        their retention, and nothing else.
+        Network Manager: also changes the settings, but does not manage users or ES2+ clients. 4 Auditor: reads the audit
+        logs and sets their retention, and nothing else.
 
     User:
       type: object
@@ -2500,12 +2508,18 @@ components:
 
     ListES2PlusNotificationsResponse:
       type: object
-      required: [items]
+      required: [items, page, per_page, total_count]
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/ES2PlusNotification"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
 
     ListProfileTypesResponse:
       type: object
@@ -2717,7 +2731,7 @@ components:
           description: Absent for an order that does not expire.
         es2plus_client:
           type: string
-          description: The ES2+ client that confirmed the order. Absent for an order created in Ella.
+          description: The ES2+ client that ordered the profile. Absent for an order created in Ella or whose client was deleted.
         smds_address:
           type: string
           description: The SM-DS the event is registered on. Absent without an SM-DS.

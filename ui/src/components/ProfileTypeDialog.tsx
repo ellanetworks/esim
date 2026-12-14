@@ -41,7 +41,6 @@ import {
   MAX_FPLMNS,
   MAX_NOTIFICATIONS,
   MAX_PLMNS,
-  nameError,
   NOTIFICATION_EVENTS,
   notificationAddressError,
   notificationEventLabels,
@@ -65,6 +64,7 @@ import {
   type ProfileTypeSettings,
   type SUCIScheme,
 } from "@/queries/profile_types";
+import { nameError } from "@/queries/utils";
 
 const SCHEMES: SUCIScheme[] = ["none", "null", "profile_a", "profile_b"];
 

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -149,7 +150,9 @@ type receiver struct {
 	mu       sync.Mutex
 	bodies   []map[string]any
 	headers  []http.Header
+	attempts []map[string]any
 	failures int
+	status   int
 }
 
 func (r *receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -157,6 +160,18 @@ func (r *receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	var attempt map[string]any
+
+	_ = json.Unmarshal(body, &attempt)
+	r.attempts = append(r.attempts, attempt)
+
+	if r.status != 0 {
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(r.status)
+
+		return
+	}
 
 	if r.failures > 0 {
 		r.failures--
@@ -219,6 +234,21 @@ func (s *smds) calls() ([]string, []map[string]any) {
 	return append([]string(nil), s.paths...), append([]map[string]any(nil), s.requests...)
 }
 
+func (s *smds) waitCalls(t *testing.T, want int) ([]string, []map[string]any) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		paths, reqs := s.calls()
+		if len(paths) >= want || time.Now().After(deadline) {
+			return paths, reqs
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 type env struct {
 	t           *testing.T
 	db          *db.DB
@@ -233,6 +263,7 @@ type env struct {
 	op          *operator
 	receiver    *receiver
 	smds        *smds
+	calls       int
 	smdsAddr    string
 	receiverURL string
 	rec         *logtest.Recorder
@@ -500,7 +531,11 @@ func (r response) status() (string, string, string) {
 func (e *env) callAs(client *http.Client, req, function string, body map[string]any) response {
 	e.t.Helper()
 
-	body["header"] = map[string]any{"functionRequesterIdentifier": req, "functionCallIdentifier": "call-" + function}
+	if _, ok := body["header"]; !ok {
+		e.calls++
+		body["header"] = map[string]any{"functionRequesterIdentifier": req, "functionCallIdentifier": fmt.Sprintf("call-%s-%d", function,
+			e.calls)}
+	}
 
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -522,7 +557,7 @@ func (e *env) callAs(client *http.Client, req, function string, body map[string]
 
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Admin-Protocol") != "gsma/rsp/v2.5.0" {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Admin-Protocol") != "gsma/rsp/v2.7.0" {
 		e.t.Fatalf("%s: HTTP %d, protocol %q", function, resp.StatusCode, resp.Header.Get("X-Admin-Protocol"))
 	}
 
@@ -626,7 +661,7 @@ func (e *env) notifications(want int) []map[string]any {
 	}
 }
 
-func (e *env) endUserRejection(mid string) {
+func (e *env) endUserRejection() {
 	e.t.Helper()
 
 	l := e.lpa()
@@ -637,7 +672,7 @@ func (e *env) endUserRejection(mid string) {
 		e.t.Fatal(f, err)
 	}
 
-	if f, err := l.AuthenticateClient(ctx, s, mid); f != nil || err != nil {
+	if f, err := l.AuthenticateClient(ctx, s, mid1); f != nil || err != nil {
 		e.t.Fatal(f, err)
 	}
 

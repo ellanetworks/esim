@@ -71,7 +71,6 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:write",
     "profile:order",
     "es2plus_client:read",
-    "es2plus_client:write",
   ],
   [RoleID.Auditor]: [
     "user:self",

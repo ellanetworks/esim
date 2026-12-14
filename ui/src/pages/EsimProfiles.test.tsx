@@ -128,8 +128,22 @@ const serve = (
             ? json(200, { result: activation })
             : json(404, { error: "Download order not found" });
         },
-        [`/api/v1/profiles/${ICCID}/es2plus-notifications`]: () =>
-          json(200, { result: { items: extra.notifications ?? [] } }),
+        [`/api/v1/profiles/${ICCID}/es2plus-notifications`]: (url) => {
+          const items = extra.notifications ?? [];
+          const pageNumber = Number(url.searchParams.get("page"));
+          const perPage = Number(url.searchParams.get("per_page"));
+          return json(200, {
+            result: {
+              items: items.slice(
+                (pageNumber - 1) * perPage,
+                pageNumber * perPage,
+              ),
+              page: pageNumber,
+              per_page: perPage,
+              total_count: items.length,
+            },
+          });
+        },
         [`/api/v1/profiles/${ICCID}/codes`]: (url, init) => {
           record(url, init);
           return json(200, { result: codes });
@@ -489,6 +503,7 @@ describe("EsimProfiles", () => {
       ).toHaveAttribute("aria-label", "The profile has no download order."),
     );
     expect(screen.getByLabelText("QR code not revealed")).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "Download Order" });
     for (const label of [
       "Matching ID",
       "Activation code",
@@ -500,7 +515,9 @@ describe("EsimProfiles", () => {
       "Created",
       "Expires",
     ]) {
-      expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
+      expect(
+        within(card).getByText(label).nextElementSibling,
+      ).toHaveTextContent("—");
     }
     expect(
       screen.getByRole("button", { name: "Copy activation code" }),
@@ -581,7 +598,7 @@ describe("EsimProfiles", () => {
     expect(reveal).toBeDisabled();
     expect(reveal.parentElement).toHaveAttribute(
       "aria-label",
-      "The download order has no MatchingID.",
+      "The download order has no matching ID.",
     );
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
@@ -613,11 +630,11 @@ describe("EsimProfiles", () => {
     expect(reveal).toBeDisabled();
     expect(reveal.parentElement).toHaveAttribute(
       "aria-label",
-      "The download order has no MatchingID.",
+      "The download order has no matching ID.",
     );
   });
 
-  it("shows the error when the download order has no MatchingID", async () => {
+  it("shows the error when the download order has no matching ID", async () => {
     serve(true, "confirmed", { order: { es2plus_client: "operator-bss" } });
     vi.stubGlobal(
       "fetch",
@@ -628,9 +645,11 @@ describe("EsimProfiles", () => {
           [`/api/v1/profiles/${ICCID}/order`]: () =>
             json(200, { result: { ...order, state: "confirmed" } }),
           [`/api/v1/profiles/${ICCID}/order/activation-code`]: () =>
-            json(409, { error: "The download order has no MatchingID" }),
+            json(409, { error: "The download order has no matching ID" }),
           [`/api/v1/profiles/${ICCID}/es2plus-notifications`]: () =>
-            json(200, { result: { items: [] } }),
+            json(200, {
+              result: { items: [], page: 1, per_page: 10, total_count: 0 },
+            }),
         }),
       ),
     );
@@ -647,7 +666,7 @@ describe("EsimProfiles", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Reveal" }));
     expect(
-      await within(dialog).findByText(/The download order has no MatchingID/),
+      await within(dialog).findByText(/The download order has no matching ID/),
     ).toBeInTheDocument();
   });
 
@@ -670,37 +689,37 @@ describe("EsimProfiles", () => {
     }
   });
 
-  it("lists the ES2+ notifications of the profile", async () => {
+  it("lists the ES2+ notifications of the profile, with labels", async () => {
     serve(true, "installed", {
       order: { es2plus_client: "operator-bss" },
       notifications: [
         {
-          notification_point_id: 1,
+          notification_point_id: 4,
+          status: "Failed",
+          state: "pending",
+          attempts: 2,
+          created_at: "2026-12-01T12:01:00.000Z",
+        },
+        {
+          notification_point_id: 3,
           status: "Executed-Success",
           state: "delivered",
           attempts: 1,
           created_at: "2026-12-01T12:00:00.000Z",
           delivered_at: "2026-12-01T12:00:05.000Z",
         },
-        {
-          notification_point_id: 3,
-          status: "Failed",
-          state: "pending",
-          attempts: 2,
-          created_at: "2026-12-01T12:01:00.000Z",
-        },
       ],
     });
     renderAt(`/profiles/${ICCID}`);
 
-    const table = await screen.findByRole("table", {
+    const grid = await screen.findByRole("grid", {
       name: "ES2+ notifications",
     });
     await waitFor(() =>
-      expect(within(table).getAllByRole("row")).toHaveLength(3),
+      expect(within(grid).getAllByRole("row")).toHaveLength(3),
     );
     expect(
-      within(table)
+      within(grid)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
     ).toEqual([
@@ -708,16 +727,55 @@ describe("EsimProfiles", () => {
       "Status",
       "Delivery state",
       "Attempts",
-      "Created at",
-      "Delivered at",
+      "Created",
+      "Delivered",
     ]);
-    const [, delivered, pending] = within(table).getAllByRole("row");
-    expect(delivered).toHaveTextContent("Executed-Success");
-    expect(delivered).toHaveTextContent("Delivered");
-    expect(pending).toHaveTextContent("Pending");
-    expect(within(pending).getAllByRole("cell").at(-1)).toHaveTextContent(
-      /^—$/,
+    const [, pending, delivered] = within(grid).getAllByRole("row");
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole("gridcell")
+        .map((c) => c.textContent);
+    expect(cells(pending).slice(0, 4)).toEqual([
+      "Installation",
+      "Failed",
+      "Pending",
+      "2",
+    ]);
+    expect(cells(pending)[5]).toBe("—");
+    expect(cells(delivered).slice(0, 4)).toEqual([
+      "Download",
+      "Success",
+      "Delivered",
+      "1",
+    ]);
+  });
+
+  it("pages through the ES2+ notifications", async () => {
+    const notifications = Array.from({ length: 12 }, (_, i) => ({
+      notification_point_id: (i % 4) + 1,
+      status: "Executed-Success",
+      state: "delivered" as const,
+      attempts: i + 1,
+      created_at: "2026-12-01T12:00:00.000Z",
+    }));
+    serve(true, "installed", { notifications });
+    renderAt(`/profiles/${ICCID}`);
+
+    const grid = await screen.findByRole("grid", {
+      name: "ES2+ notifications",
+    });
+    await waitFor(() =>
+      expect(within(grid).getAllByRole("row")).toHaveLength(11),
     );
+    const card = screen.getByRole("region", { name: "ES2+ Notifications" });
+    expect(within(card).getByText("1–10 of 12")).toBeInTheDocument();
+    fireEvent.click(
+      within(card).getByRole("button", { name: "Go to next page" }),
+    );
+    await waitFor(() =>
+      expect(within(grid).getAllByRole("row")).toHaveLength(3),
+    );
+    expect(within(card).getByText("11–12 of 12")).toBeInTheDocument();
   });
 
   it("shows an empty ES2+ notifications card", async () => {
@@ -725,10 +783,7 @@ describe("EsimProfiles", () => {
     renderAt(`/profiles/${ICCID}`);
 
     expect(
-      await screen.findByRole("heading", {
-        level: 2,
-        name: "ES2+ Notifications",
-      }),
+      await screen.findByRole("region", { name: "ES2+ Notifications" }),
     ).toBeInTheDocument();
     expect(
       await screen.findByText("No ES2+ notifications."),

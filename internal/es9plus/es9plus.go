@@ -71,8 +71,8 @@ type ProgressPoint struct {
 // SGP.22 v2.5 section 3.1.3
 // SGP.22 v2.5 section 3.6.3
 type ES2Plus interface {
-	Progress(o db.Order, eid string, p ProgressPoint) *db.Progress
-	DeleteEvent(ctx context.Context, o db.Order, ip string)
+	Progress(ctx context.Context, o db.Order, eid string, p ProgressPoint) *db.Progress
+	DeleteEvent(ctx context.Context, o db.Order, actor, ip string)
 }
 
 type Server struct {
@@ -238,20 +238,20 @@ const (
 	pointInstallation = 4
 )
 
-func (s *Server) progress(o db.Order, eid string, p ProgressPoint) *db.Progress {
+func (s *Server) progress(ctx context.Context, o db.Order, eid string, p ProgressPoint) *db.Progress {
 	if s.cfg.ES2Plus == nil || o.ClientID == 0 {
 		return nil
 	}
 
-	return s.cfg.ES2Plus.Progress(o, eid, p)
+	return s.cfg.ES2Plus.Progress(ctx, o, eid, p)
 }
 
-func (s *Server) deleteEvent(ctx context.Context, r *http.Request, o db.Order) {
+func (s *Server) deleteEvent(ctx context.Context, r *http.Request, o db.Order, actor string) {
 	if s.cfg.ES2Plus == nil || !o.SMDSRegistered {
 		return
 	}
 
-	s.cfg.ES2Plus.DeleteEvent(ctx, o, remoteIP(r))
+	s.cfg.ES2Plus.DeleteEvent(ctx, o, actor, remoteIP(r))
 }
 
 // SGP.22 v2.5 section 5.3.5

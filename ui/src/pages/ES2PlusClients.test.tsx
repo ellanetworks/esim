@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import ES2PlusClientDetail from "@/pages/ES2PlusClientDetail";
 import ES2PlusClients from "@/pages/ES2PlusClients";
 import type { ES2PlusClient } from "@/queries/es2plus_clients";
 import { page } from "@/test/fixtures";
@@ -50,31 +51,61 @@ const serve = () => {
         "/api/v1/es2plus-clients": (url, init) => {
           if (init?.method === "POST") {
             record(url, init);
-            return json(201, { result: { message: "created" } });
+            return json(201, {
+              result: { message: "ES2+ client created successfully" },
+            });
           }
           return json(200, { result: page([bss, lab]) });
         },
         "/api/v1/es2plus-clients/operator-bss": (url, init) => {
-          record(url, init);
-          if (init?.method === "DELETE")
-            return new Response(null, { status: 204 });
-          return json(200, { result: { message: "ok" } });
+          if (init?.method === "DELETE") {
+            record(url, init);
+            return json(200, {
+              result: { message: "ES2+ client deleted successfully" },
+            });
+          }
+          if (init?.method === "PUT") {
+            record(url, init);
+            return json(409, {
+              error: "Another ES2+ client uses this trust anchor",
+            });
+          }
+          return json(200, { result: bss });
         },
-        "/api/v1/es2plus-clients/lab": () =>
-          json(409, { error: "The ES2+ client is in use" }),
+        "/api/v1/es2plus-clients/lab": (url, init) => {
+          if (init?.method === "DELETE") {
+            record(url, init);
+            return json(409, { error: "Orders use this ES2+ client" });
+          }
+          if (init?.method === "PUT") {
+            record(url, init);
+            return json(200, {
+              result: { message: "ES2+ client updated successfully" },
+            });
+          }
+          return json(200, { result: lab });
+        },
       }),
     ),
   );
   return calls;
 };
 
-const renderPage = (auth: Auth = adminAuth) =>
+const renderAt = (path: string, auth: Auth = adminAuth) =>
   renderWithClient(
-    <MemoryRouter>
-      <ES2PlusClients />
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/es2plus-clients" element={<ES2PlusClients />} />
+        <Route
+          path="/es2plus-clients/:name"
+          element={<ES2PlusClientDetail />}
+        />
+      </Routes>
     </MemoryRouter>,
     auth,
   );
+
+const row = (label: string) => screen.getByText(label).nextElementSibling;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -83,7 +114,7 @@ afterEach(() => {
 describe("ES2PlusClients", () => {
   it("lists the clients, with — for a missing notification URL", async () => {
     serve();
-    renderPage();
+    renderAt("/es2plus-clients");
 
     expect(
       await screen.findByRole("heading", {
@@ -102,7 +133,6 @@ describe("ES2PlusClients", () => {
       "Notification URL",
       "Trust anchor",
       "Trust anchor expires",
-      "Actions",
     ]);
     const [, first, second] = within(grid).getAllByRole("row");
     expect(first).toHaveTextContent("operator-bss");
@@ -111,12 +141,27 @@ describe("ES2PlusClients", () => {
     expect(first).toHaveTextContent("CN=Operator CA,O=Operator");
     expect(first).toHaveTextContent("2036-12-01");
     expect(within(second).getAllByRole("gridcell")[2]).toHaveTextContent(/^—$/);
+    expect(within(grid).queryAllByRole("button")).toHaveLength(0);
     expect(screen.queryByText("Updated")).toBeNull();
+  });
+
+  it("links each name to its detail page", async () => {
+    serve();
+    renderAt("/es2plus-clients");
+
+    fireEvent.click(await screen.findByRole("link", { name: "operator-bss" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "ES2+ Clients / operator-bss",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("creates a client", async () => {
     const calls = serve();
-    renderPage();
+    renderAt("/es2plus-clients");
 
     fireEvent.click(await screen.findByRole("button", { name: "Create" }));
     const dialog = screen.getByRole("dialog", { name: "Create ES2+ Client" });
@@ -176,18 +221,63 @@ describe("ES2PlusClients", () => {
     ]);
   });
 
+  it("disables Create for a network manager and a read-only user, with the reason", async () => {
+    for (const auth of [networkManagerAuth, readOnlyAuth]) {
+      serve();
+      const { unmount } = renderAt("/es2plus-clients", auth);
+
+      const create = await screen.findByRole("button", { name: "Create" });
+      expect(create).toBeDisabled();
+      expect(
+        screen.getByLabelText("Your role cannot change ES2+ clients."),
+      ).toContainElement(create);
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("ES2PlusClientDetail", () => {
+  it("shows the client, with its trust anchor and — for a missing notification URL", async () => {
+    serve();
+    renderAt("/es2plus-clients/lab");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "ES2+ Clients / lab",
+      }),
+    ).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "ES2+ Client" });
+    expect(within(card).getByText("Name").nextElementSibling).toHaveTextContent(
+      /^lab$/,
+    );
+    expect(row("Function requester identifier")).toHaveTextContent(
+      /^1\.3\.6\.1\.4\.1\.99999\.2$/,
+    );
+    expect(row("Notification URL")).toHaveTextContent(/^—$/);
+    expect(row("Trust anchor subject")).toHaveTextContent(/^CN=Lab CA$/);
+    expect(row("Trust anchor expires")).toHaveTextContent("2036-12-01");
+    expect(screen.getByLabelText("Trust anchor PEM")).toHaveTextContent(
+      "-----BEGIN CERTIFICATE----- MIIB -----END CERTIFICATE-----",
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy trust anchor" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("Updated")).toBeNull();
+  });
+
   it("edits a client without its name", async () => {
     const calls = serve();
-    renderPage();
+    renderAt("/es2plus-clients/lab");
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Edit operator-bss" }),
-    );
-    const dialog = screen.getByRole("dialog", { name: "Edit operator-bss" });
+    await screen.findByRole("region", { name: "ES2+ Client" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit ES2+ Client" });
     expect(within(dialog).queryByRole("textbox", { name: /^Name/ })).toBeNull();
     expect(within(dialog).getByLabelText(/^Trust anchor/)).toHaveValue(PEM);
     fireEvent.change(within(dialog).getByLabelText("Notification URL"), {
-      target: { value: "" },
+      target: { value: "https://lab.example.com/es2plus" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
 
@@ -197,23 +287,38 @@ describe("ES2PlusClients", () => {
     expect(calls).toEqual([
       {
         method: "PUT",
-        path: "/api/v1/es2plus-clients/operator-bss",
+        path: "/api/v1/es2plus-clients/lab",
         body: {
-          function_requester_identifier: "1.3.6.1.4.1.99999.1",
+          function_requester_identifier: "1.3.6.1.4.1.99999.2",
           trust_anchor: PEM,
-          notification_url: "",
+          notification_url: "https://lab.example.com/es2plus",
         },
       },
     ]);
   });
 
-  it("deletes a client after confirmation, with an empty response", async () => {
-    const calls = serve();
-    renderPage();
+  it("shows in the dialog that another client uses the trust anchor", async () => {
+    serve();
+    renderAt("/es2plus-clients/operator-bss");
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Delete operator-bss" }),
-    );
+    await screen.findByRole("region", { name: "ES2+ Client" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit ES2+ Client" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    expect(
+      await within(dialog).findByText(
+        /Another ES2\+ client uses this trust anchor/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes a client after confirmation and goes back to the list", async () => {
+    const calls = serve();
+    renderAt("/es2plus-clients/operator-bss");
+
+    await screen.findByRole("region", { name: "ES2+ Client" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete ES2+ Client" });
     expect(dialog).toHaveTextContent("Delete operator-bss?");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -221,16 +326,23 @@ describe("ES2PlusClients", () => {
     expect(
       await screen.findByText("ES2+ client deleted successfully."),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "ES2+ Clients (2)",
+      }),
+    ).toBeInTheDocument();
     expect(calls).toEqual([
       { method: "DELETE", path: "/api/v1/es2plus-clients/operator-bss" },
     ]);
   });
 
-  it("shows the reason a delete fails", async () => {
+  it("shows that orders use the client when the delete fails", async () => {
     serve();
-    renderPage();
+    renderAt("/es2plus-clients/lab");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Delete lab" }));
+    await screen.findByRole("region", { name: "ES2+ Client" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Delete",
@@ -239,43 +351,33 @@ describe("ES2PlusClients", () => {
 
     expect(
       await screen.findByText(
-        "Failed to delete ES2+ client: The ES2+ client is in use",
+        "Failed to delete ES2+ client: Orders use this ES2+ client",
       ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "ES2+ Clients / lab" }),
     ).toBeInTheDocument();
   });
 
-  it("lets a network manager change the clients", async () => {
-    serve();
-    renderPage(networkManagerAuth);
+  it("disables Edit and Delete for a network manager and a read-only user, with the reason", async () => {
+    for (const auth of [networkManagerAuth, readOnlyAuth]) {
+      serve();
+      const { unmount } = renderAt("/es2plus-clients/lab", auth);
 
-    expect(
-      await screen.findByRole("button", { name: "Edit lab" }),
-    ).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Delete lab" })).toBeEnabled();
-  });
-
-  it("disables the changes for a read-only user, with the reason", async () => {
-    serve();
-    renderPage(readOnlyAuth);
-
-    const create = await screen.findByRole("button", { name: "Create" });
-    expect(create).toBeDisabled();
-    expect(
-      screen.getAllByLabelText("Your role cannot change ES2+ clients.")[0],
-    ).toContainElement(create);
-    for (const name of [
-      "Edit operator-bss",
-      "Delete operator-bss",
-      "Edit lab",
-      "Delete lab",
-    ]) {
-      const button = await screen.findByRole("button", { name });
-      expect(button).toBeDisabled();
-      expect(button.parentElement).toHaveAttribute(
-        "aria-label",
-        `${name}: Your role cannot change ES2+ clients.`,
-      );
+      await screen.findByRole("region", { name: "ES2+ Client" });
+      for (const name of ["Edit", "Delete"]) {
+        const button = screen.getByRole("button", { name });
+        expect(button).toBeDisabled();
+        expect(button.parentElement).toHaveAttribute(
+          "aria-label",
+          "Your role cannot change ES2+ clients.",
+        );
+      }
+      expect(
+        screen.getByRole("button", { name: "Copy trust anchor" }),
+      ).toBeEnabled();
+      unmount();
+      vi.unstubAllGlobals();
     }
   });
 });

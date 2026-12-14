@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import EditDialog from "@/components/EditDialog";
 import { useSnackbar } from "@/contexts/SnackbarContext";
 import {
-  clientNameError,
   createES2PlusClient,
   functionRequesterError,
   notificationURLError,
@@ -13,6 +12,7 @@ import {
   type ES2PlusClient,
   type ES2PlusClientSettings,
 } from "@/queries/es2plus_clients";
+import { nameError } from "@/queries/utils";
 
 const shown = (value: string, error: (v: string) => string | undefined) =>
   value === "" ? undefined : error(value);
@@ -52,7 +52,7 @@ export default function ES2PlusClientDialog({
     },
   });
 
-  const nameProblem = shown(name, clientNameError);
+  const nameProblem = shown(name, nameError);
   const oidProblem = shown(
     settings.function_requester_identifier,
     functionRequesterError,
@@ -62,9 +62,9 @@ export default function ES2PlusClientDialog({
 
   return (
     <EditDialog
-      title={client ? `Edit ${client.name}` : "Create ES2+ Client"}
+      title={client ? "Edit ES2+ Client" : "Create ES2+ Client"}
       valid={
-        (client !== undefined || clientNameError(name) === undefined) &&
+        (client !== undefined || nameError(name) === undefined) &&
         functionRequesterError(settings.function_requester_identifier) ===
           undefined &&
         trustAnchorError(settings.trust_anchor) === undefined &&

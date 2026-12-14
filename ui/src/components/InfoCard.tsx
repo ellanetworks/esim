@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Box, Card, CardContent, Typography } from "@mui/material";
 import ActionButton from "@/components/ActionButton";
 
@@ -69,8 +69,14 @@ export function InfoCard({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const id = useId();
   return (
-    <Card variant="outlined" sx={{ height: "100%" }}>
+    <Card
+      variant="outlined"
+      component="section"
+      aria-labelledby={id}
+      sx={{ height: "100%" }}
+    >
       <CardContent>
         <Box
           sx={{
@@ -81,7 +87,7 @@ export function InfoCard({
             mb: 1.5,
           }}
         >
-          <Typography variant="h6" component="h2" sx={{ mr: "auto" }}>
+          <Typography id={id} variant="h6" component="h2" sx={{ mr: "auto" }}>
             {title}
           </Typography>
           {action && <Box sx={{ ml: "auto" }}>{action}</Box>}

@@ -6,6 +6,7 @@ This section provides detailed reference material for Ella eSIM, from configurat
 - [CLI](cli.md)
 - [Configuration File](config_file.md)
 - [Connectivity](connectivity.md)
+- [ES2+](es2plus.md)
 - [ES9+](es9plus.md)
 - [GSMA Compliance](gsma_compliance.md)
 - [Observability](observability.md)

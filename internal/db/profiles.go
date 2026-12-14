@@ -639,8 +639,13 @@ func (d *DB) EIDHasUnreleasedOrder(ctx context.Context, eid string) (_ bool, err
 	return found, err
 }
 
+type Actor struct {
+	Name string
+	IP   string
+}
+
 // SGP.22 v2.5 section 3.1.6
-func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, now time.Time) (err error) {
+func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, by Actor, now time.Time) (err error) {
 	defer d.observe(ctx, "CancelOrder", poolWrite, &err)()
 
 	if final != StateAvailable && final != StateUnavailable {
@@ -649,11 +654,16 @@ func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, 
 
 	return d.exec(ctx, "cancel download order", func(tx querier) error {
 		var (
-			profileID int64
-			state     string
+			profileID  int64
+			state      string
+			registered bool
+			address    sql.NullString
+			eid        sql.NullString
+			mid        []byte
 		)
 
-		err := tx.QueryRowContext(ctx, `SELECT p.id, p.state`+orderFrom+` WHERE p.iccid = ?`, iccid).Scan(&profileID, &state)
+		err := tx.QueryRowContext(ctx, `SELECT p.id, p.state, o.smds_registered, o.smds_address, o.eid, o.matching_id`+orderFrom+
+			` WHERE p.iccid = ?`, iccid).Scan(&profileID, &state, &registered, &address, &eid, &mid)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -666,6 +676,27 @@ func (d *DB) CancelOrder(ctx context.Context, iccid string, final ProfileState, 
 		case StateAllocated, StateLinked, StateConfirmed, StateReleased, StateError:
 		default:
 			return ErrProfileState
+		}
+
+		if registered {
+			plain, err := d.openSecret(mid, matchingIDSecret.at(iccid))
+			if err != nil {
+				return err
+			}
+
+			e := EventDeletion{
+				ICCID: iccid, SMDSAddress: address.String, EID: eid.String, EventID: string(plain), Actor: by.Name,
+				IP: by.IP,
+			}
+
+			key, sealed, err := d.sealEventDeletion(e)
+			if err != nil {
+				return err
+			}
+
+			if err := insertEventDeletion(ctx, tx, e, key, sealed, now); err != nil {
+				return err
+			}
 		}
 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM download_orders WHERE profile_id = ?`, profileID); err != nil {

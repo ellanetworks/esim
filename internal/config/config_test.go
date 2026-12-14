@@ -209,7 +209,7 @@ func TestLoadES2Plus(t *testing.T) {
 		"no tls":         {content + "es2plus:\n  port: 6000\n", "es2plus.tls is required"},
 		"bad port":       {content + strings.Replace(block, "es2plus:\n", "es2plus:\n  port: 70000\n", 1), "es2plus.port"},
 		"es9plus port":   {content + strings.Replace(block, "es2plus:\n", "es2plus:\n  port: 8443\n", 1), "same port"},
-		"no es9plus":     {"db:\n  path: esim.db\n" + block, "es9plus is required"},
+		"no es9plus":     {"db:\n  path: esim.db\n" + block, "es2plus is set but es9plus is not"},
 		"incomplete tls": {content + "es2plus:\n  tls:\n    cert: a\n", "es2plus.tls.cert"},
 	} {
 		t.Run(name, func(t *testing.T) {

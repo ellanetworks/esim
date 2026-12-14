@@ -249,7 +249,7 @@ func (c Config) validate() error {
 		case c.Signing != nil:
 			return errors.New("signing is set but es9plus is not")
 		case c.ES2Plus != nil:
-			return errors.New("es9plus is required when es2plus is set")
+			return errors.New("es2plus is set but es9plus is not")
 		}
 
 		return nil
