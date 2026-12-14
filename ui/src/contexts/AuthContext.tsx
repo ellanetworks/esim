@@ -31,7 +31,9 @@ export type Permission =
   | "audit_logs:get_retention"
   | "audit_logs:set_retention"
   | "oidc:read"
-  | "oidc:update";
+  | "oidc:update"
+  | "session_settings:read"
+  | "session_settings:update";
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -45,9 +47,10 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:codes",
     "audit_logs:list",
     "audit_logs:get_retention",
-    "audit_logs:set_retention",
     "oidc:read",
     "oidc:update",
+    "session_settings:read",
+    "session_settings:update",
   ],
   [RoleID.ReadOnly]: ["user:self", "profile_type:read", "profile:read"],
   [RoleID.NetworkManager]: [
@@ -57,6 +60,12 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:read",
     "profile:write",
     "profile:order",
+  ],
+  [RoleID.Auditor]: [
+    "user:self",
+    "audit_logs:list",
+    "audit_logs:get_retention",
+    "audit_logs:set_retention",
   ],
 };
 

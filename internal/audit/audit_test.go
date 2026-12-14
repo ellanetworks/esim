@@ -58,3 +58,40 @@ func TestLogWritesTheSystemLog(t *testing.T) {
 
 	audit.New(nil, nil).Log(t.Context(), "backup", "", "", "")
 }
+
+func TestRecordFailsWhenTheStoreFails(t *testing.T) {
+	var out bytes.Buffer
+
+	s := &store{err: errors.New("disk full")}
+
+	err := audit.New(slog.New(slog.NewJSONHandler(&out, nil)), s).Record(t.Context(), "read_profile_codes", "admin@example.com",
+		"192.0.2.1", "Codes of profile 1 read")
+	if !errors.Is(err, db.ErrAuditLog) {
+		t.Fatalf("err = %v", err)
+	}
+
+	if strings.Contains(out.String(), `"msg":"audit event"`) ||
+		!strings.Contains(out.String(), `"msg":"audit log not stored: the action is refused","action":"read_profile_codes"`) {
+		t.Fatalf("log = %q", out.String())
+	}
+}
+
+func TestCommitWritesTheSystemLogOnceStored(t *testing.T) {
+	var out bytes.Buffer
+
+	s := &store{}
+	l := audit.New(slog.New(slog.NewJSONHandler(&out, nil)), s)
+
+	ctx := l.Begin(t.Context(), "create_user", "admin@example.com", "192.0.2.1", "User created")
+	if err := l.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(s.logs) != 1 || s.logs[0].Action != "create_user" {
+		t.Fatalf("stored %+v", s.logs)
+	}
+
+	if !strings.Contains(out.String(), `"msg":"audit event","action":"create_user"`) {
+		t.Fatalf("log = %q", out.String())
+	}
+}

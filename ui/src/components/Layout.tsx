@@ -92,7 +92,7 @@ const navSections: { title?: string; items: NavItem[] }[] = [
         to: "/dashboard",
         label: "Dashboard",
         icon: <DashboardIcon color="primary" />,
-        permission: "user:self",
+        permission: "profile:read",
       },
       {
         to: "/profiles",

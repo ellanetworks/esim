@@ -25,7 +25,6 @@ import (
 
 const (
 	AccessTokenDuration     = 15 * time.Minute
-	SessionTokenDuration    = 30 * 24 * time.Hour
 	SessionCookieName       = "esim_session"
 	SecureSessionCookieName = "__Host-esim_session"
 	sessionTokenLength      = 32
@@ -38,7 +37,7 @@ const (
 	MaxNumAPITokens         = 12
 	APITokenPrefix          = "ellaesim_"
 	apiTokenIDLength        = 12
-	MinPasswordLength       = 8
+	MinPasswordLength       = 12
 	MaxPasswordLength       = 72
 	touchInterval           = time.Minute
 )
@@ -60,6 +59,9 @@ type AuthStore interface {
 	CreateSession(ctx context.Context, s db.NewSession, maxPerUser int) (int64, error)
 	GetSession(ctx context.Context, id int64) (db.Session, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (db.Session, error)
+	TouchSession(ctx context.Context, id int64, at time.Time) error
+	GetSessionSettings(ctx context.Context) (db.SessionSettings, error)
+	UpdateSessionSettings(ctx context.Context, s db.SessionSettings) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
 
@@ -76,23 +78,25 @@ type Permission string
 const public Permission = ""
 
 const (
-	PermSelf              Permission = "user:self"
-	PermManageUsers       Permission = "user:admin"
-	PermReadProfileTypes  Permission = "profile_type:read"
-	PermWriteProfileTypes Permission = "profile_type:write"
-	PermReadProfiles      Permission = "profile:read"
-	PermWriteProfiles     Permission = "profile:write"
-	PermReadOrders        Permission = "profile:order"
-	PermReadProfileCodes  Permission = "profile:codes"
-	PermReadPprof         Permission = "pprof:read"
-	PermReadOIDC          Permission = "oidc:read"
-	PermUpdateOIDC        Permission = "oidc:update"
-	PermManageEncryption  Permission = "encryption:manage"
-	PermBackup            Permission = "backup:create"
-	PermRestore           Permission = "backup:restore"
-	PermListAuditLogs     Permission = "audit_logs:list"
-	PermGetAuditRetention Permission = "audit_logs:get_retention"
-	PermSetAuditRetention Permission = "audit_logs:set_retention"
+	PermSelf                  Permission = "user:self"
+	PermManageUsers           Permission = "user:admin"
+	PermReadProfileTypes      Permission = "profile_type:read"
+	PermWriteProfileTypes     Permission = "profile_type:write"
+	PermReadProfiles          Permission = "profile:read"
+	PermWriteProfiles         Permission = "profile:write"
+	PermReadOrders            Permission = "profile:order"
+	PermReadProfileCodes      Permission = "profile:codes"
+	PermReadPprof             Permission = "pprof:read"
+	PermReadOIDC              Permission = "oidc:read"
+	PermUpdateOIDC            Permission = "oidc:update"
+	PermReadSessionSettings   Permission = "session_settings:read"
+	PermUpdateSessionSettings Permission = "session_settings:update"
+	PermManageEncryption      Permission = "encryption:manage"
+	PermBackup                Permission = "backup:create"
+	PermRestore               Permission = "backup:restore"
+	PermListAuditLogs         Permission = "audit_logs:list"
+	PermGetAuditRetention     Permission = "audit_logs:get_retention"
+	PermSetAuditRetention     Permission = "audit_logs:set_retention"
 )
 
 var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles}
@@ -101,11 +105,13 @@ var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, Pe
 
 var permissions = map[db.Role][]Permission{
 	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
-		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermManageEncryption,
-		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
+		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings,
+		PermUpdateSessionSettings, PermManageEncryption,
+		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention,
 	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
+	db.RoleAuditor:        {PermSelf, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention},
 }
 
 func allowed(role db.Role, perm Permission) bool {
@@ -142,8 +148,9 @@ type auth struct {
 	bcrypt     chan struct{}
 	initialize sync.Mutex
 
-	mu      sync.Mutex
-	touched map[int64]time.Time
+	mu       sync.Mutex
+	touched  map[int64]time.Time
+	sessions map[int64]time.Time
 }
 
 func newAuth(cfg Config) *auth {
@@ -175,6 +182,7 @@ func newAuth(cfg Config) *auth {
 		failures:  newRateLimiter(AccountFailureLimit, AccountFailureWindow, cfg.Now),
 		bcrypt:    make(chan struct{}, runtime.GOMAXPROCS(0)),
 		touched:   map[int64]time.Time{},
+		sessions:  map[int64]time.Time{},
 	}
 }
 
@@ -381,11 +389,56 @@ func (a *auth) checkAccessToken(ctx context.Context, token string) (int64, error
 		return 0, storeError("get session", err)
 	}
 
-	if s.UserID != c.ID || !a.cfg.Now().Before(s.ExpiresAt) {
+	if s.UserID != c.ID {
 		return 0, errors.New("session ended")
 	}
 
+	if err := a.sessionLive(ctx, s); err != nil {
+		return 0, err
+	}
+
+	a.touchSession(ctx, s.ID, a.cfg.Now())
+
 	return c.ID, nil
+}
+
+var (
+	errSessionExpired = errors.New("the session expired")
+	errSessionIdle    = errors.New("the session was idle for too long")
+)
+
+func (a *auth) sessionLive(ctx context.Context, s db.Session) error {
+	now := a.cfg.Now()
+	if !now.Before(s.ExpiresAt) {
+		return errSessionExpired
+	}
+
+	settings, err := a.cfg.Auth.GetSessionSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnavailable, err)
+	}
+
+	if now.Sub(s.LastActiveAt) >= settings.IdleTimeout {
+		return errSessionIdle
+	}
+
+	return nil
+}
+
+func (a *auth) touchSession(ctx context.Context, id int64, now time.Time) {
+	a.mu.Lock()
+
+	if last, ok := a.sessions[id]; ok && now.Sub(last) < touchInterval {
+		a.mu.Unlock()
+		return
+	}
+
+	a.sessions[id] = now
+	a.mu.Unlock()
+
+	if err := a.cfg.Auth.TouchSession(context.WithoutCancel(ctx), id, now); err != nil {
+		a.cfg.Logger.WarnContext(ctx, "failed to store the last activity of a session", slog.Any("error", err))
+	}
 }
 
 func (a *auth) authorize(perm Permission, next http.Handler) http.Handler {
@@ -411,7 +464,12 @@ func (a *auth) needsLogin(next http.Handler) http.Handler {
 }
 
 func (a *auth) startSession(w http.ResponseWriter, r *http.Request, u db.User) (int64, error) {
-	raw, s := a.newSession(db.SessionPassword, SessionTokenDuration)
+	settings, err := a.cfg.Auth.GetSessionSettings(r.Context())
+	if err != nil {
+		return 0, err
+	}
+
+	raw, s := a.newSession(db.SessionPassword, settings.PasswordSessionLifetime)
 	s.UserID = u.ID
 
 	id, err := a.cfg.Auth.CreateSession(r.Context(), s, MaxSessionsPerUser)
@@ -502,8 +560,8 @@ func (a *auth) cookieSession(r *http.Request) (db.Session, error) {
 		return db.Session{}, err
 	}
 
-	if !a.cfg.Now().Before(s.ExpiresAt) {
-		return db.Session{}, errors.New("the session expired")
+	if err := a.sessionLive(r.Context(), s); err != nil {
+		return db.Session{}, err
 	}
 
 	return s, nil
@@ -538,6 +596,33 @@ func randIntN(n int) int {
 const maxActorLength = 254
 
 func (a *auth) audit(r *http.Request, action, actor, details string) {
+	actor, details = auditActor(r, actor, details)
+	a.auditor.Log(r.Context(), action, actor, clientIP(r), details)
+}
+
+func (a *auth) auditing(ctx context.Context, r *http.Request, action, actor, details string) context.Context {
+	return db.WithAuditLogs(ctx, a.entry(r, action, actor, details))
+}
+
+func (a *auth) entry(r *http.Request, action, actor, details string) db.AuditLog {
+	actor, details = auditActor(r, actor, details)
+	return a.auditor.Entry(action, actor, clientIP(r), details)
+}
+
+func (a *auth) audited(ctx context.Context, w http.ResponseWriter) bool {
+	if err := a.auditor.Commit(ctx); err != nil {
+		writeError(ctx, w, http.StatusInternalServerError, "Failed to store the audit log", err, a.cfg.Logger)
+		return false
+	}
+
+	return true
+}
+
+func (a *auth) record(ctx context.Context, w http.ResponseWriter, r *http.Request, action, actor, details string) bool {
+	return a.audited(a.auditing(ctx, r, action, actor, details), w)
+}
+
+func auditActor(r *http.Request, actor, details string) (string, string) {
 	if len(actor) > maxActorLength {
 		actor = actor[:maxActorLength]
 	}
@@ -546,7 +631,7 @@ func (a *auth) audit(r *http.Request, action, actor, details string) {
 		details += fmt.Sprintf(" (API token %s, %s)", p.TokenID, p.TokenName)
 	}
 
-	a.auditor.Log(r.Context(), action, actor, clientIP(r), details)
+	return actor, details
 }
 
 func (a *auth) forbid(w http.ResponseWriter, r *http.Request, msg, reason string) {

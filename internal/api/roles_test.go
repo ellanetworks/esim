@@ -17,7 +17,8 @@ func TestRoles(t *testing.T) {
 		admin = 1 << iota
 		readOnly
 		networkManager
-		all = admin | readOnly | networkManager
+		auditor
+		all = admin | readOnly | networkManager | auditor
 	)
 
 	want := map[string]int{
@@ -29,9 +30,9 @@ func TestRoles(t *testing.T) {
 		"POST /api/v1/encryption/rotate":                     admin,
 		"POST /api/v1/backup":                                admin,
 		"POST /api/v1/restore":                               admin,
-		"GET /api/v1/logs/audit":                             admin,
-		"GET /api/v1/logs/audit/retention":                   admin,
-		"PUT /api/v1/logs/audit/retention":                   admin,
+		"GET /api/v1/logs/audit":                             admin | auditor,
+		"GET /api/v1/logs/audit/retention":                   admin | auditor,
+		"PUT /api/v1/logs/audit/retention":                   auditor,
 		"GET /api/v1/users":                                  admin,
 		"POST /api/v1/users":                                 admin,
 		"GET /api/v1/users/{email}":                          admin,
@@ -40,22 +41,24 @@ func TestRoles(t *testing.T) {
 		"PUT /api/v1/users/{email}/password":                 admin,
 		"DELETE /api/v1/users/{email}/password":              admin,
 		"DELETE /api/v1/users/{email}/oidc":                  admin,
+		"GET /api/v1/session-settings":                       admin,
+		"PUT /api/v1/session-settings":                       admin,
 		"GET /api/v1/oidc":                                   admin,
 		"PUT /api/v1/oidc":                                   admin,
 		"GET /api/v1/users/{email}/api-tokens":               admin,
 		"POST /api/v1/users/{email}/api-tokens":              admin,
 		"DELETE /api/v1/users/{email}/api-tokens/{id}":       admin,
-		"GET /api/v1/profile-types":                          all,
+		"GET /api/v1/profile-types":                          all &^ auditor,
 		"POST /api/v1/profile-types":                         admin | networkManager,
-		"GET /api/v1/profile-types/{name}":                   all,
+		"GET /api/v1/profile-types/{name}":                   all &^ auditor,
 		"PUT /api/v1/profile-types/{name}":                   admin | networkManager,
 		"DELETE /api/v1/profile-types/{name}":                admin | networkManager,
-		"GET /api/v1/profiles":                               all,
+		"GET /api/v1/profiles":                               all &^ auditor,
 		"POST /api/v1/profiles":                              admin | networkManager,
-		"GET /api/v1/profiles/{iccid}":                       all,
+		"GET /api/v1/profiles/{iccid}":                       all &^ auditor,
 		"DELETE /api/v1/profiles/{iccid}":                    admin | networkManager,
 		"GET /api/v1/profiles/{iccid}/codes":                 admin,
-		"GET /api/v1/profiles/{iccid}/order":                 all,
+		"GET /api/v1/profiles/{iccid}/order":                 all &^ auditor,
 		"GET /api/v1/profiles/{iccid}/order/activation-code": admin | networkManager,
 		"POST /api/v1/profiles/{iccid}/order":                admin | networkManager,
 		"DELETE /api/v1/profiles/{iccid}/order":              admin | networkManager,
@@ -99,7 +102,9 @@ func TestRoles(t *testing.T) {
 		t.Fatalf("the test covers %d routes, but %d need a token", len(want), protected)
 	}
 
-	bits := map[db.Role]int{db.RoleAdmin: admin, db.RoleReadOnly: readOnly, db.RoleNetworkManager: networkManager}
+	bits := map[db.Role]int{
+		db.RoleAdmin: admin, db.RoleReadOnly: readOnly, db.RoleNetworkManager: networkManager, db.RoleAuditor: auditor,
+	}
 	tokens := map[db.Role]string{}
 
 	for role := range bits {

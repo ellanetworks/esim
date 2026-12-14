@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
 import {
   Box,
   FormControlLabel,
@@ -21,6 +20,7 @@ import {
 } from "@/components/OIDCDialog";
 import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
+import SectionHeader from "@/components/SectionHeader";
 import SettingsTable from "@/components/SettingsTable";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
@@ -49,33 +49,6 @@ const missingToEnable = (settings: OIDCSettings) =>
   )
     .filter(([value]) => !value)
     .map(([, label]) => label);
-
-function SectionHeader({
-  id,
-  title,
-  action,
-}: {
-  id: string;
-  title: string;
-  action: ReactNode;
-}) {
-  return (
-    <Stack
-      direction="row"
-      sx={{
-        mb: 2,
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 2,
-      }}
-    >
-      <Typography id={id} variant="h6" component="h2">
-        {title}
-      </Typography>
-      {action}
-    </Stack>
-  );
-}
 
 export default function SingleSignOn() {
   const auth = useAuth();

@@ -16,13 +16,14 @@ const (
 )
 
 type Session struct {
-	ID         int64
-	UserID     int64
-	TokenHash  []byte
-	Method     SessionMethod
-	IdentityID int64
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
+	ID           int64
+	UserID       int64
+	TokenHash    []byte
+	Method       SessionMethod
+	IdentityID   int64
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	LastActiveAt time.Time
 }
 
 type NewSession struct {
@@ -43,9 +44,10 @@ func (d *DB) CreateSession(ctx context.Context, s NewSession, maxPerUser int) (_
 }
 
 func createSession(ctx context.Context, tx querier, s NewSession, maxPerUser int) (int64, error) {
-	res, err := tx.ExecContext(ctx, `INSERT INTO sessions (user_id, token_hash, method, identity_id, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, s.UserID, s.TokenHash, s.Method, sql.NullInt64{Int64: s.IdentityID, Valid: s.IdentityID != 0},
-		s.CreatedAt.UnixNano(), s.ExpiresAt.UnixNano())
+	res, err := tx.ExecContext(ctx, `INSERT INTO sessions (user_id, token_hash, method, identity_id, created_at, expires_at,
+		last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, s.UserID, s.TokenHash, s.Method,
+		sql.NullInt64{Int64: s.IdentityID, Valid: s.IdentityID != 0}, s.CreatedAt.UnixNano(), s.ExpiresAt.UnixNano(),
+		s.CreatedAt.UnixNano())
 	if err != nil {
 		return 0, err
 	}
@@ -75,16 +77,16 @@ func (d *DB) GetSession(ctx context.Context, id int64) (_ Session, err error) {
 	return getSession(d.reader().QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = ?`, id))
 }
 
-const sessionColumns = `id, user_id, token_hash, method, identity_id, created_at, expires_at`
+const sessionColumns = `id, user_id, token_hash, method, identity_id, created_at, expires_at, last_active_at`
 
 func getSession(row scanner) (Session, error) {
 	var (
-		s                    Session
-		identityID           sql.NullInt64
-		createdAt, expiresAt int64
+		s                                  Session
+		identityID                         sql.NullInt64
+		createdAt, expiresAt, lastActiveAt int64
 	)
 
-	err := row.Scan(&s.ID, &s.UserID, &s.TokenHash, &s.Method, &identityID, &createdAt, &expiresAt)
+	err := row.Scan(&s.ID, &s.UserID, &s.TokenHash, &s.Method, &identityID, &createdAt, &expiresAt, &lastActiveAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -96,6 +98,7 @@ func getSession(row scanner) (Session, error) {
 	s.IdentityID = identityID.Int64
 	s.CreatedAt = time.Unix(0, createdAt).UTC()
 	s.ExpiresAt = time.Unix(0, expiresAt).UTC()
+	s.LastActiveAt = time.Unix(0, lastActiveAt).UTC()
 
 	return s, nil
 }

@@ -164,16 +164,21 @@ func UpdateAuditLogRetentionPolicy(a *auth) http.Handler {
 			return
 		}
 
-		if err := cfg.AuditLogs.SetRetentionPolicy(r.Context(), db.CategoryAuditLogs, params.Days); err != nil {
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "update_audit_log_retention_policy", p.Email,
+			fmt.Sprintf("User updated audit log retention policy to %d days", params.Days))
+
+		if err := cfg.AuditLogs.SetRetentionPolicy(actx, db.CategoryAuditLogs, params.Days); err != nil {
 			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to update audit log retention policy", err,
 				cfg.Logger)
 
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "update_audit_log_retention_policy", p.Email,
-			fmt.Sprintf("User updated audit log retention policy to %d days", params.Days))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Audit log retention policy updated successfully"},
 			http.StatusOK, cfg.Logger)
 	})

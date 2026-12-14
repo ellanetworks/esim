@@ -84,11 +84,11 @@ This path replaces the OIDC settings.
 | `trust_unverified_email`   | boolean | No                 | Default `false`. |
 | `ca_certificate`           | string  | No                 | PEM certificates. |
 | `groups_claim`             | string  | With `group_roles` | Claim name. |
-| `group_roles`              | array   | No                 | At most 100 `{group, role_id}` objects. Each group at most once. `role_id` is `1` to `3`. |
+| `group_roles`              | array   | No                 | At most 100 `{group, role_id}` objects. Each group at most once. `role_id` is `1` to `4`. |
 
 ### Group Roles
 
 | `group_roles` | Role at login through the identity provider |
 | ------------- | ------------------------------------------- |
 | Empty         | Set by an Admin. A user must exist. |
-| Not empty     | The highest role among the user's mapped groups: Admin, then Network Manager, then Read Only. A user in no mapped group is refused. A user is created if none exists. The last Admin with a password stays an Admin. |
+| Not empty     | The highest role among the user's mapped groups: Admin, then Network Manager, then Read Only, then Auditor. A user in no mapped group is refused. A user is created if none exists. The last Admin with a password stays an Admin. |

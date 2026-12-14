@@ -25,14 +25,15 @@ type fakeEncryption struct {
 
 func (f *fakeEncryption) Locked() bool { return f.locked }
 
-func (f *fakeEncryption) RotateKeys(context.Context) (uint32, error) {
+func (f *fakeEncryption) RotateKeys(ctx context.Context) error {
 	if f.rotateErr != nil {
-		return 0, f.rotateErr
+		return f.rotateErr
 	}
 
 	f.term++
+	db.AppendAuditDetails(ctx, fmt.Sprintf(" to term %d", f.term))
 
-	return f.term, nil
+	return nil
 }
 
 func (f *fakeEncryption) Backup(_ context.Context, w io.Writer) error {

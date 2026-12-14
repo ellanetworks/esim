@@ -41,7 +41,7 @@ This path logs a user in, returns an access token and sets the session cookie.
 
 ## Refresh the Access Token
 
-This path returns a new access token for the session of the cookie.
+This path returns a new access token for the session of the cookie. It does not count as activity for the [idle timeout](sessions.md).
 
 | Method | Path                   |
 | ------ | ---------------------- |

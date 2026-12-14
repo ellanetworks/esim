@@ -72,6 +72,8 @@ This path creates a new profile.
 - `pin1` (string, optional): PIN1. Defaults to `0000`.
 - `puk1`, `pin2`, `puk2`, `adm1` (string, optional): Generated when absent.
 
+A profile whose ICCID, IMSI or Ki is already used by another profile is refused with `409`.
+
 ### Sample Response
 
 ```json
@@ -145,7 +147,9 @@ This path returns the PIN, PUK and ADM codes of a profile.
 
 ### Parameters
 
-None
+| Name     | In    | Type   | Allowed        | Description                                                 |
+| -------- | ----- | ------ | -------------- | ----------------------------------------------------------- |
+| `reason` | query | string | 1 to 256 bytes | Required. Why the value is read, recorded in the audit log. |
 
 ### Sample Response
 
@@ -231,7 +235,9 @@ This path returns the activation code of the download order of a profile.
 
 ### Parameters
 
-None
+| Name     | In    | Type   | Allowed        | Description                                                 |
+| -------- | ----- | ------ | -------------- | ----------------------------------------------------------- |
+| `reason` | query | string | 1 to 256 bytes | Required. Why the value is read, recorded in the audit log. |
 
 ### Sample Response
 

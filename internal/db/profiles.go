@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -34,7 +35,24 @@ const (
 var (
 	ErrProfileState    = errors.New("the profile state does not allow this operation")
 	ErrProfileTypeUsed = errors.New("the profile type is used by profiles")
+	ErrDuplicateKi     = errors.New("duplicate Ki")
 )
+
+func KiHash(key, ki []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(ki)
+
+	return mac.Sum(nil)
+}
+
+func (d *DB) kiHashKey(ctx context.Context) ([]byte, error) {
+	var raw []byte
+	if err := d.reader().QueryRowContext(ctx, `SELECT key FROM ki_hash_key WHERE id = 1`).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("read the Ki hash key: %w", err)
+	}
+
+	return d.openSecret(raw, kiHashKeyAt)
+}
 
 type Profile struct {
 	ID               int64
@@ -85,6 +103,14 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 
 	defer clear(codes)
 
+	hashKey, err := d.kiHashKey(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	kiHash := KiHash(hashKey, p.Ki)
+	clear(hashKey)
+
 	sealed := map[string][]byte{}
 
 	for _, v := range []struct {
@@ -121,12 +147,26 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 			return 0, err
 		}
 
+		var used bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM profiles WHERE iccid = ? OR imsi = ?)`, p.ICCID,
+			p.IMSI).Scan(&used); err != nil {
+			return 0, err
+		}
+
+		if used {
+			return 0, ErrDuplicate
+		}
+
 		res, err := tx.ExecContext(ctx, `INSERT INTO profiles (profile_type_id, iccid, imsi, mnc_length, msisdn, ims_domain,
-			suci_key_id, suci_public_key, suci_routing_indicator, last_used_sqn, isim, spn, profile_name, ki, opc, codes, upp,
-			upp_size, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			suci_key_id, suci_public_key, suci_routing_indicator, last_used_sqn, isim, spn, profile_name, ki, ki_hash, opc, codes,
+			upp, upp_size, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			typeID, p.ICCID, p.IMSI, p.MNCLength, nullableString(p.MSISDN), nullableString(p.IMSDomain), keyID, publicKey, ri,
-			int64(p.LastUsedSQN), p.ISIM, p.SPN, p.ProfileName, sealed["ki"], sealed["opc"], sealed["codes"], sealed["upp"], // #nosec G115
+			int64(p.LastUsedSQN), p.ISIM, p.SPN, p.ProfileName, sealed["ki"], kiHash, sealed["opc"], sealed["codes"], sealed["upp"], // #nosec G115
 			len(p.UPP), string(StateAvailable), now.UnixNano(), now.UnixNano())
+		if isConstraint(err, sqlite3.ErrConstraintUnique) && strings.Contains(err.Error(), "profiles.ki_hash") {
+			return 0, ErrDuplicateKi
+		}
+
 		if isConstraint(err, sqlite3.ErrConstraintUnique) {
 			return 0, ErrDuplicate
 		}

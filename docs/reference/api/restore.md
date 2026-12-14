@@ -10,6 +10,8 @@ Requires admin privileges and a [login](auth.md#log-in) session: API tokens are 
 
 This path restores the database from a backup file, uploaded as the request body.
 
+The node keeps its audit logs. The backup's audit logs are not restored.
+
 | Method | Path              |
 | ------ | ----------------- |
 | POST   | `/api/v1/restore` |

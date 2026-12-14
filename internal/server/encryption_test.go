@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/upp"
@@ -173,6 +174,13 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := n.db.CreateProfile(ctx, db.NewProfile{
+		Profile: db.Profile{ProfileType: "default", ICCID: iccidC, IMSI: "001010000000003", MNCLength: 2},
+		Ki:      []byte("ki-of-profile-b!"), OPc: []byte("OPCOPCOPCOPCOPC!"), UPP: []byte("UPP"),
+	}, time.Now()); !errors.Is(err, db.ErrDuplicateKi) {
+		t.Fatalf("a Ki is reused after the rotation: %v", err)
+	}
+
 	if o, err := n.db.GetOIDC(ctx); err != nil || o.ClientSecret != "client-secret-of-the-idp" {
 		t.Fatalf("OIDC settings after the rotation = %+v, %v", o, err)
 	}
@@ -274,6 +282,13 @@ func TestRestoreOnAnotherNode(t *testing.T) {
 
 	if got := c.kis(t); got[iccidA] != "ki-of-profile-a!" {
 		t.Fatalf("profiles after the restore = %v", got)
+	}
+
+	if _, err := c.db.CreateProfile(ctx, db.NewProfile{
+		Profile: db.Profile{ProfileType: "default", ICCID: iccidB, IMSI: "001010000000002", MNCLength: 2},
+		Ki:      []byte("ki-of-profile-a!"), OPc: []byte("OPCOPCOPCOPCOPC!"), UPP: []byte("UPP"),
+	}, time.Now()); !errors.Is(err, db.ErrDuplicateKi) {
+		t.Fatalf("a restored Ki is reused: %v", err)
 	}
 }
 
@@ -383,4 +398,34 @@ func rewrite(t *testing.T, archive []byte, fn func(name string, body []byte) []b
 	}
 
 	return out.Bytes()
+}
+
+func TestRestoreKeepsTheAuditLogs(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	n := newTestNode(t, nil)
+	n.createProfile(t, iccidA, "001010000000001", "ki-of-profile-a!")
+	archive := n.backup(t)
+	auditor := audit.New(nil, n.db)
+
+	if err := auditor.Record(ctx, "create_profile", "admin@example.com", "", "Made after the backup"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := n.svc.Restore(auditor.Begin(ctx, "restore", "admin@example.com", "", "Database restored from a backup"),
+		bytes.NewReader(archive)); err != nil {
+		t.Fatal(err)
+	}
+
+	action := "restore"
+	if _, total, err := n.db.ListAuditLogs(ctx, db.AuditLogFilters{Action: &action}, 1, 25); err != nil || total != 1 {
+		t.Fatalf("restore audit logs = %d, %v", total, err)
+	}
+
+	action = "create_profile"
+	if logs, total, err := n.db.ListAuditLogs(ctx, db.AuditLogFilters{Action: &action}, 1, 25); err != nil || total != 1 ||
+		logs[0].Details != "Made after the backup" {
+		t.Fatalf("audit logs made after the backup = %+v, %v", logs, err)
+	}
 }

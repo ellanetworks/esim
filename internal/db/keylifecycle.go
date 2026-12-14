@@ -15,7 +15,7 @@ import (
 
 var staleScanRows int64 = 1000
 
-var resealable = []encryption.Location{jwtSecretAt, cookieKeyAt, clientSecretAt}
+var resealable = []encryption.Location{jwtSecretAt, cookieKeyAt, kiHashKeyAt, clientSecretAt}
 
 type ResealedValue struct {
 	Table  string `json:"table"`
@@ -460,7 +460,7 @@ func applyPruneTerms(a *applyCtx, p pruneTerms) error {
 	return err
 }
 
-func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring, to *encryption.Keys) error {
+func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring, to *encryption.Keys, kiHashKey []byte) error {
 	conn, err := sql.Open("sqlite3", dsn(path)+"?_secure_delete=on")
 	if err != nil {
 		return err
@@ -497,6 +497,10 @@ func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring,
 			` IS NOT NULL`, `UPDATE `+s.table+` SET `+s.column+` = ? WHERE `+s.byICCID(), s.at, move); err != nil {
 			return fmt.Errorf("re-encrypt the %s.%s: %w", s.table, s.column, err)
 		}
+	}
+
+	if err := rehashKis(ctx, tx, to, kiHashKey); err != nil {
+		return fmt.Errorf("hash the Kis: %w", err)
 	}
 
 	return tx.Commit()
@@ -536,6 +540,46 @@ func reencryptRows(ctx context.Context, tx *sql.Tx, query, update string, at fun
 
 	for _, m := range all {
 		if _, err := tx.ExecContext(ctx, update, m.value, m.iccid); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func rehashKis(ctx context.Context, tx *sql.Tx, keys *encryption.Keys, hashKey []byte) error {
+	type hashed struct {
+		iccid string
+		hash  []byte
+	}
+
+	var all []hashed
+
+	if err := each(ctx, tx, `SELECT iccid, ki FROM profiles`, func(s scanner) error {
+		var (
+			iccid string
+			ki    []byte
+		)
+
+		if err := s.Scan(&iccid, &ki); err != nil {
+			return err
+		}
+
+		plain, err := keys.Decrypt(ki, kiSecret.at(iccid))
+		if err != nil {
+			return err
+		}
+
+		all = append(all, hashed{iccid, KiHash(hashKey, plain)})
+		clear(plain)
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	for _, h := range all {
+		if _, err := tx.ExecContext(ctx, `UPDATE profiles SET ki_hash = ? WHERE iccid = ?`, h.hash, h.iccid); err != nil {
 			return err
 		}
 	}

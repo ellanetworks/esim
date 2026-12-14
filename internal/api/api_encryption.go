@@ -20,7 +20,7 @@ var (
 
 type Encryption interface {
 	Locked() bool
-	RotateKeys(ctx context.Context) (term uint32, err error)
+	RotateKeys(ctx context.Context) error
 	Backup(ctx context.Context, w io.Writer) error
 	Restore(ctx context.Context, r io.Reader) error
 }
@@ -43,7 +43,10 @@ func RotateEncryptionKeys(a *auth) http.Handler {
 			return
 		}
 
-		term, err := cfg.Encryption.RotateKeys(r.Context())
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "rotate_encryption_keys", p.Email, "Encryption keys rotated")
+
+		err := cfg.Encryption.RotateKeys(actx)
 
 		switch {
 		case errors.Is(err, db.ErrKeyChange):
@@ -59,8 +62,10 @@ func RotateEncryptionKeys(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "rotate_encryption_keys", p.Email, fmt.Sprintf("Encryption keys rotated to term %d", term))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Encryption keys rotated"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -76,6 +81,10 @@ func Backup(a *auth) http.Handler {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
 		p, _ := PrincipalFrom(r.Context())
+		if !a.record(r.Context(), w, r, "backup", p.Email, "Database backed up") {
+			return
+		}
+
 		name := fmt.Sprintf("esim-backup-%s.tar.gz", cfg.Now().UTC().Format("20060102T150405Z"))
 
 		w.Header().Set("Content-Type", "application/gzip")
@@ -85,8 +94,6 @@ func Backup(a *auth) http.Handler {
 			cfg.Logger.ErrorContext(r.Context(), "failed to back up the database", slog.Any("error", err))
 			panic(http.ErrAbortHandler)
 		}
-
-		a.audit(r, "backup", p.Email, "Database backed up")
 	})
 }
 
@@ -104,9 +111,10 @@ func Restore(a *auth) http.Handler {
 		_ = rc.SetReadDeadline(time.Time{})
 		_ = rc.SetWriteDeadline(time.Time{})
 
-		err := cfg.Encryption.Restore(r.Context(), http.MaxBytesReader(w, r.Body, maxBackupSize))
 		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "restore", p.Email, "Database restored from a backup")
 
+		err := cfg.Encryption.Restore(actx, http.MaxBytesReader(w, r.Body, maxBackupSize))
 		if err != nil {
 			a.audit(r, "restore", p.Email, "Failed to restore the database from a backup: "+restoreFailure(err))
 		}
@@ -123,7 +131,10 @@ func Restore(a *auth) http.Handler {
 			return
 		}
 
-		a.audit(r, "restore", p.Email, "Database restored from a backup")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Backup restored successfully"}, http.StatusOK, cfg.Logger)
 	})
 }

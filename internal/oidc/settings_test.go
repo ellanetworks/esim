@@ -72,6 +72,7 @@ func TestValidate(t *testing.T) {
 		"a groups claim alone":     func(o *db.OIDC) { o.GroupRoles = nil },
 		"a scope with punctuation": func(o *db.OIDC) { o.Scopes = append(o.Scopes, "api://esim/.default") },
 		"disabled with an issuer":  func(o *db.OIDC) { o.Enabled, o.ClientID, o.ClientSecret = false, "", "" },
+		"an auditor group":         func(o *db.OIDC) { o.GroupRoles[0].Role = db.RoleAuditor },
 	}
 
 	for name, change := range accepted {
@@ -109,6 +110,7 @@ func TestValidate(t *testing.T) {
 		"a private key as CA":           func(o *db.OIDC) { o.CACertificate = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" },
 		"a group with a control char":   func(o *db.OIDC) { o.GroupRoles[0].Group = "a\x00b" },
 		"a group with no role":          func(o *db.OIDC) { o.GroupRoles[0].Role = 0 },
+		"a group with an unknown role":  func(o *db.OIDC) { o.GroupRoles[0].Role = 5 },
 	}
 
 	for name, change := range refused {

@@ -16,8 +16,8 @@ const encryptionSchema = 1
 var (
 	ErrUnexpectedSchema = errors.New("unexpected schema")
 
-	secretTables = []string{"jwt_secret", "oidc_cookie_key"}
-	localTables  = append([]string{"encryption_root_wraps", "encryption_keyring", "encryption_terms"}, secretTables...)
+	secretTables = []string{"jwt_secret", "oidc_cookie_key", "ki_hash_key"}
+	localTables  = append([]string{"encryption_root_wraps", "encryption_keyring", "encryption_terms", "audit_logs"}, secretTables...)
 )
 
 func SchemaVersion() int {
@@ -192,7 +192,20 @@ func (d *DB) KeepLocalState(ctx context.Context, path string) (err error) {
 		}
 	}
 
-	return tx.Commit()
+	audit, err := storePendingAudit(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	if audit != nil {
+		audit.stored = true
+	}
+
+	return nil
 }
 
 func Sequences(ctx context.Context, path string) (map[string]int64, error) {

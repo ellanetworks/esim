@@ -6,16 +6,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/upp"
 )
+
+const MaxReasonLength = 256
 
 const (
 	defaultPIN1             = "0000"
@@ -288,7 +293,10 @@ func CreateProfile(a *auth) http.Handler {
 		pkg := res.Package.Encode()
 		defer clear(pkg)
 
-		_, err = cfg.Profiles.CreateProfile(ctx, db.NewProfile{
+		p, _ := PrincipalFrom(ctx)
+		actx := a.auditing(r.Context(), r, "create_profile", p.Email, "Profile "+s.ICCID+" created")
+
+		_, err = cfg.Profiles.CreateProfile(actx, db.NewProfile{
 			Profile: db.Profile{
 				ProfileType: pt.Name, ICCID: s.ICCID, IMSI: s.IMSI, MNCLength: s.MNCLength, MSISDN: s.MSISDN,
 				IMSDomain: s.IMSDomain, SUCI: s.SUCI, LastUsedSQN: s.LastUsedSQN, ISIM: pt.ISIM, SPN: pt.SPN,
@@ -302,13 +310,20 @@ func CreateProfile(a *auth) http.Handler {
 			return
 		}
 
+		if errors.Is(err, db.ErrDuplicateKi) {
+			writeError(ctx, w, http.StatusConflict, "A profile with this Ki already exists", nil, cfg.Logger)
+			return
+		}
+
 		if err != nil {
 			writeError(ctx, w, http.StatusInternalServerError, "Failed to create profile", err, cfg.Logger)
 			return
 		}
 
-		p, _ := PrincipalFrom(ctx)
-		a.audit(r, "create_profile", p.Email, "Profile "+s.ICCID+" created")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(ctx, w, SuccessResponse{Message: "Profile created successfully"}, http.StatusCreated, cfg.Logger)
 	})
 }
@@ -318,8 +333,10 @@ func DeleteProfile(a *auth) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		iccid := r.PathValue("iccid")
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "delete_profile", p.Email, "Profile "+iccid+" deleted")
 
-		err := cfg.Profiles.DeleteProfile(r.Context(), iccid)
+		err := cfg.Profiles.DeleteProfile(actx, iccid)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile not found", nil, cfg.Logger)
 			return
@@ -335,8 +352,10 @@ func DeleteProfile(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "delete_profile", p.Email, "Profile "+iccid+" deleted")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Profile deleted successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -453,7 +472,10 @@ func CreateOrder(a *auth) http.Handler {
 			o.CCHash = sum[:]
 		}
 
-		err = cfg.Profiles.CreateOrder(ctx, o, cfg.Now())
+		p, _ := PrincipalFrom(ctx)
+		actx := a.auditing(r.Context(), r, "create_download_order", p.Email, "Download order created for profile "+iccid)
+
+		err = cfg.Profiles.CreateOrder(actx, o, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Profile not found", nil, cfg.Logger)
 			return
@@ -475,8 +497,10 @@ func CreateOrder(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(ctx)
-		a.audit(r, "create_download_order", p.Email, "Download order created for profile "+iccid)
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(ctx, w, CreatedOrder{Order: orderResponse(created), ActivationCode: activationCodeResponse(created, cfg.SMDPAddress)},
 			http.StatusCreated, cfg.Logger)
 	})
@@ -508,6 +532,11 @@ func GetActivationCode(a *auth) http.Handler {
 		ctx := r.Context()
 		iccid := r.PathValue("iccid")
 
+		reason, ok := readReason(w, r, cfg)
+		if !ok {
+			return
+		}
+
 		o, err := cfg.Profiles.GetOrder(ctx, iccid)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
@@ -524,7 +553,10 @@ func GetActivationCode(a *auth) http.Handler {
 		}
 
 		p, _ := PrincipalFrom(ctx)
-		a.audit(r, "read_activation_code", p.Email, "Activation code of profile "+iccid+" read")
+		if !a.record(r.Context(), w, r, "read_activation_code", p.Email, "Activation code of profile "+iccid+" read, reason: "+reason) {
+			return
+		}
+
 		writeResponse(ctx, w, activationCodeResponse(o, cfg.SMDPAddress), http.StatusOK, cfg.Logger)
 	})
 }
@@ -535,6 +567,11 @@ func GetProfileCodes(a *auth) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		iccid := r.PathValue("iccid")
+
+		reason, ok := readReason(w, r, cfg)
+		if !ok {
+			return
+		}
 
 		secrets, err := cfg.Profiles.ProfileSecrets(ctx, iccid)
 		if errors.Is(err, db.ErrNotFound) {
@@ -552,7 +589,10 @@ func GetProfileCodes(a *auth) http.Handler {
 		clear(secrets.UPP)
 
 		p, _ := PrincipalFrom(ctx)
-		a.audit(r, "read_profile_codes", p.Email, "Codes of profile "+iccid+" read")
+		if !a.record(r.Context(), w, r, "read_profile_codes", p.Email, "Codes of profile "+iccid+" read, reason: "+reason) {
+			return
+		}
+
 		writeResponse(ctx, w, ProfileCodes(secrets.Codes), http.StatusOK, cfg.Logger)
 	})
 }
@@ -574,7 +614,10 @@ func CancelOrder(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.Profiles.CancelOrder(ctx, iccid, final, cfg.Now())
+		p, _ := PrincipalFrom(ctx)
+		actx := a.auditing(r.Context(), r, "cancel_download_order", p.Email, "Download order for profile "+iccid+" cancelled, profile "+string(final))
+
+		err := cfg.Profiles.CancelOrder(actx, iccid, final, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
 			return
@@ -590,8 +633,27 @@ func CancelOrder(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(ctx)
-		a.audit(r, "cancel_download_order", p.Email, "Download order for profile "+iccid+" cancelled, profile "+string(final))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(ctx, w, SuccessResponse{Message: "Download order cancelled successfully"}, http.StatusOK, cfg.Logger)
 	})
+}
+
+func readReason(w http.ResponseWriter, r *http.Request, cfg Config) (string, bool) {
+	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
+
+	switch {
+	case reason == "":
+		writeError(r.Context(), w, http.StatusBadRequest, "reason is required", nil, cfg.Logger)
+		return "", false
+	case len(reason) > MaxReasonLength || !utf8.ValidString(reason) || strings.ContainsFunc(reason, unicode.IsControl):
+		writeError(r.Context(), w, http.StatusBadRequest,
+			fmt.Sprintf("reason must be printable text of at most %d bytes", MaxReasonLength), nil, cfg.Logger)
+
+		return "", false
+	}
+
+	return reason, true
 }

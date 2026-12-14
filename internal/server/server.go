@@ -94,7 +94,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	auditor := audit.New(cfg.Logger, database)
 
 	for _, load := range cfg.KeyLoads {
-		auditor.Log(ctx, "load_key", "system", "", load)
+		if err := auditor.Record(ctx, "load_key", "system", "", load); err != nil {
+			closeListeners()
+			return fmt.Errorf("record the key loads: %w", err)
+		}
 	}
 
 	keys := keymanager.New(database, keyManagerConfig(cfg.Encryption, cfg.DBPath, cfg.Logger))

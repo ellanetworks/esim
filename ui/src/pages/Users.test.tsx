@@ -47,6 +47,18 @@ const serve = () => {
           }
           return json(200, { result: users[1] });
         },
+        "/api/v1/session-settings": (url, init) => {
+          if (init?.method === "PUT") {
+            record(url, init);
+            return json(200, { result: JSON.parse(String(init.body)) });
+          }
+          return json(200, {
+            result: {
+              password_session_lifetime_seconds: 2592000,
+              idle_timeout_seconds: 1800,
+            },
+          });
+        },
         "/api/v1/users/admin%40example.com/api-tokens": () =>
           json(200, { result: page([]) }),
         "/api/v1/users/noc%40example.com/api-tokens": () =>
@@ -83,6 +95,47 @@ describe("Users", () => {
       screen.getByRole("link", { name: "noc@example.com" }),
     ).toHaveAttribute("href", "/users/noc%40example.com");
     expect(screen.getByText("Read Only")).toBeInTheDocument();
+  });
+
+  it("shows and edits the session settings", async () => {
+    const calls = serve();
+    renderAt("/users");
+
+    const table = await screen.findByRole("table", { name: "Sessions" });
+    expect(await within(table).findByText("30 days")).toBeInTheDocument();
+    expect(within(table).getByText("30 minutes")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit session settings" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit Session Settings",
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Idle timeout/), {
+      target: { value: "4" },
+    });
+    expect(
+      within(dialog).getByText("From 5 minutes to 30 days."),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Update" }),
+    ).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/^Idle timeout/), {
+      target: { value: "15" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    expect(await within(table).findByText("15 minutes")).toBeInTheDocument();
+    expect(calls).toEqual([
+      {
+        method: "PUT",
+        path: "/api/v1/session-settings",
+        body: {
+          password_session_lifetime_seconds: 2592000,
+          idle_timeout_seconds: 900,
+        },
+      },
+    ]);
   });
 
   it("creates a user with a role", async () => {

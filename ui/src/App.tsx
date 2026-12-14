@@ -37,7 +37,7 @@ export default function App() {
 
 const pages: { path: string; element: ReactElement; permission: Permission }[] =
   [
-    { path: "/dashboard", element: <Dashboard />, permission: "user:self" },
+    { path: "/dashboard", element: <Dashboard />, permission: "profile:read" },
     { path: "/users", element: <Users />, permission: "user:admin" },
     {
       path: "/single-sign-on",
@@ -93,8 +93,11 @@ function Pages() {
 }
 
 function Home() {
+  const auth = useAuth();
   const { pathname } = useLocation();
-  const target = (pathname === "/" && returnPath()) || "/dashboard";
+  const home =
+    pages.find(({ permission }) => auth.can(permission))?.path ?? "/profile";
+  const target = (pathname === "/" && returnPath()) || home;
 
   useEffect(() => forgetReturnPath(), []);
 

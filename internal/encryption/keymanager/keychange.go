@@ -113,6 +113,8 @@ func (m *Manager) Rotate(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 
+	db.AppendAuditDetails(ctx, fmt.Sprintf(" to term %d", change.Term))
+
 	if err := m.db.ChangeKeys(ctx, change); err != nil {
 		return Status{}, err
 	}
@@ -191,18 +193,27 @@ func (m *Manager) changeKey(ctx context.Context) error {
 
 		switch {
 		case c.add != nil:
-			if err := m.db.AddRootWrap(ctx, c.st, *c.add); err != nil {
+			actx := m.auditing(ctx, "add_encryption_key", "Encryption key "+c.target+" added")
+
+			if err := m.db.AddRootWrap(actx, c.st, *c.add); err != nil {
 				return fmt.Errorf("add the encryption key %s: %w", c.target, err)
 			}
 
-			m.audit(ctx, "add_encryption_key", "Encryption key "+c.target+" added")
+			if err := m.auditor.Commit(actx); err != nil {
+				return err
+			}
 		case c.retire != nil:
-			if err := m.db.ChangeKeys(ctx, *c.retire); err != nil {
+			actx := m.auditing(ctx, "retire_encryption_key", "This node uses the encryption key "+c.target+
+				": the previous key is no longer used, and new data keys replace the old ones")
+
+			if err := m.db.ChangeKeys(actx, *c.retire); err != nil {
 				return fmt.Errorf("retire the previous encryption key: %w", err)
 			}
 
-			m.audit(ctx, "retire_encryption_key", "This node uses the encryption key "+c.target+
-				": the previous key is no longer used, and new data keys replace the old ones")
+			if err := m.auditor.Commit(actx); err != nil {
+				return err
+			}
+
 			m.tidy()
 		}
 

@@ -101,3 +101,85 @@ func TestSecureDelete(t *testing.T) {
 		}
 	}
 }
+
+func failAuditLogs(t *testing.T, d *DB) {
+	t.Helper()
+
+	if _, err := d.writer.ExecContext(t.Context(), `CREATE TRIGGER fail_audit_logs BEFORE INSERT ON audit_logs
+		BEGIN SELECT RAISE(ABORT, 'audit store unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPendingAuditLogsCommitWithTheChange(t *testing.T) {
+	d := openTestDB(t)
+	ctx := WithAuditLogs(t.Context(), AuditLog{Timestamp: time.Now(), Level: "INFO", Action: "update_retention", Details: "30 days"})
+
+	if err := d.SetRetentionPolicy(ctx, CategoryAuditLogs, 30); err != nil {
+		t.Fatal(err)
+	}
+
+	if logs, stored := PendingAuditLogs(ctx); !stored || len(logs) != 1 {
+		t.Fatalf("pending = %+v, stored %t", logs, stored)
+	}
+
+	if err := d.SetRetentionPolicy(ctx, CategoryAuditLogs, 31); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, total, err := d.ListAuditLogs(t.Context(), AuditLogFilters{}, 1, 25)
+	if err != nil || total != 1 || logs[0].Action != "update_retention" || logs[0].Details != "30 days" {
+		t.Fatalf("logs = %+v, total %d, err %v", logs, total, err)
+	}
+}
+
+func TestPendingAuditLogsFailureUndoesTheChange(t *testing.T) {
+	d := openTestDB(t)
+	failAuditLogs(t, d)
+
+	ctx := WithAuditLogs(t.Context(), AuditLog{Timestamp: time.Now(), Level: "INFO", Action: "update_retention"})
+
+	if err := d.SetRetentionPolicy(ctx, CategoryAuditLogs, 30); !errors.Is(err, ErrAuditLog) {
+		t.Fatalf("err = %v", err)
+	}
+
+	if _, stored := PendingAuditLogs(ctx); stored {
+		t.Fatal("stored")
+	}
+
+	if days, err := d.GetRetentionPolicy(t.Context(), CategoryAuditLogs); err != nil || days != 7 {
+		t.Fatalf("days = %d, err %v", days, err)
+	}
+
+	if err := d.SetRetentionPolicy(t.Context(), CategoryAuditLogs, 30); err != nil {
+		t.Fatalf("without an audit log: %v", err)
+	}
+}
+
+func TestDeleteOldAuditLogsRecordsTheCount(t *testing.T) {
+	d := openTestDB(t)
+	base := time.Date(2026, 9, 29, 10, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return base.AddDate(0, 0, 2) }
+	record := AuditLog{Timestamp: base.AddDate(0, 0, 2), Level: "INFO", Action: "delete_audit_logs", Details: "deleted"}
+
+	if n, err := d.DeleteOldAuditLogs(WithAuditLogs(t.Context(), record), 1); err != nil || n != 0 {
+		t.Fatalf("deleted %d, %v", n, err)
+	}
+
+	if _, total, _ := d.ListAuditLogs(t.Context(), AuditLogFilters{}, 1, 25); total != 0 {
+		t.Fatalf("total = %d", total)
+	}
+
+	if err := d.InsertAuditLog(t.Context(), AuditLog{Timestamp: base, Level: "INFO", Action: "old"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := d.DeleteOldAuditLogs(WithAuditLogs(t.Context(), record), 1); err != nil || n != 1 {
+		t.Fatalf("deleted %d, %v", n, err)
+	}
+
+	logs, total, err := d.ListAuditLogs(t.Context(), AuditLogFilters{}, 1, 25)
+	if err != nil || total != 1 || logs[0].Details != "deleted: 1" {
+		t.Fatalf("logs = %+v, total %d, err %v", logs, total, err)
+	}
+}

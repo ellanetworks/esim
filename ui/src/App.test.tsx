@@ -33,6 +33,9 @@ const serve = (role: RoleID | null = RoleID.Admin) => {
           json(200, { result: { email: "user@example.com", role_id: role } }),
         "/api/v1/users/me/api-tokens": () => json(200, { result: page([]) }),
         "/api/v1/metrics": () => new Response("", { status: 200 }),
+        "/api/v1/logs/audit": () => json(200, { result: page([]) }),
+        "/api/v1/logs/audit/retention": () =>
+          json(200, { result: { days: 7 } }),
       }),
     ),
   );
@@ -120,6 +123,20 @@ describe("App", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["Dashboard", "Profiles", "Profile Types"]);
+  });
+
+  it("shows an Auditor only the Audit Logs", async () => {
+    serve(RoleID.Auditor);
+    renderAt("/");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Audit Logs" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Main" }))
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Audit Logs"]);
   });
 
   it("opens the profile from the account menu", async () => {

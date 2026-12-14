@@ -7,12 +7,19 @@ import {
 } from "@mui/x-data-grid";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router-dom";
+import ActionButton from "@/components/ActionButton";
 import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
+import SectionHeader from "@/components/SectionHeader";
+import SessionSettingsDialog from "@/components/SessionSettingsDialog";
+import SettingsTable from "@/components/SettingsTable";
 import { signInMethods } from "@/components/UserCards";
 import { CreateUserDialog } from "@/components/UserDialogs";
+import { useAuth } from "@/contexts/AuthContext";
 import { getOIDC, roleFromGroups, type OIDCSettings } from "@/queries/oidc";
+import { getSessionSettings } from "@/queries/sessions";
 import { listUsers, roleLabels, type User } from "@/queries/users";
+import { describeDuration } from "@/utils/durations";
 import { GRID_SX } from "@/utils/layout";
 
 const roleSource = (user: User, oidc?: OIDCSettings) => {
@@ -55,7 +62,9 @@ const columns = (oidc?: OIDCSettings): GridColDef<User>[] => [
 ];
 
 export default function Users() {
+  const auth = useAuth();
   const [creating, setCreating] = useState(false);
+  const [editingSessions, setEditingSessions] = useState(false);
   const [pagination, setPagination] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 25,
@@ -68,6 +77,11 @@ export default function Users() {
     placeholderData: (prev) => prev,
   });
   const oidc = useQuery({ queryKey: ["oidc"], queryFn: getOIDC });
+  const sessions = useQuery({
+    queryKey: ["sessionSettings"],
+    queryFn: getSessionSettings,
+    enabled: auth.can("session_settings:read"),
+  });
   const { data, isFetching } = users;
 
   return (
@@ -106,7 +120,64 @@ export default function Users() {
         autoHeight
         sx={GRID_SX}
       />
+      {auth.can("session_settings:read") && (
+        <Box
+          component="section"
+          aria-labelledby="sessions-title"
+          sx={{ mt: 4 }}
+        >
+          <SectionHeader
+            id="sessions-title"
+            title="Sessions"
+            action={
+              <ActionButton
+                variant="contained"
+                color="success"
+                disabled={!sessions.data}
+                reason={
+                  auth.can("session_settings:update")
+                    ? undefined
+                    : "Your role cannot change the session settings."
+                }
+                aria-label="Edit session settings"
+                onClick={() => setEditingSessions(true)}
+              >
+                Edit
+              </ActionButton>
+            }
+          />
+          <QueryAlert query={sessions} subject="the session settings" />
+          <SettingsTable
+            label="Sessions"
+            loading={sessions.isPending}
+            rows={[
+              {
+                label: "Password session lifetime",
+                help: "After this, users who logged in with a password log in again.",
+                value:
+                  sessions.data &&
+                  describeDuration(
+                    sessions.data.password_session_lifetime_seconds,
+                  ),
+              },
+              {
+                label: "Idle timeout",
+                help: "After this long without activity, users log in again, whatever their sign-in method.",
+                value:
+                  sessions.data &&
+                  describeDuration(sessions.data.idle_timeout_seconds),
+              },
+            ]}
+          />
+        </Box>
+      )}
       {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
+      {editingSessions && sessions.data && (
+        <SessionSettingsDialog
+          settings={sessions.data}
+          onClose={() => setEditingSessions(false)}
+        />
+      )}
     </Box>
   );
 }

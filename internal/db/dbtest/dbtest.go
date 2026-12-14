@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/ellanetworks/esim/internal/db"
@@ -48,4 +49,20 @@ func Unlock(t testing.TB, d *db.DB) *encryption.Keys {
 	}
 
 	return keys
+}
+
+func FailAuditLogs(t testing.TB, path string) {
+	t.Helper()
+
+	conn, err := sql.Open("sqlite3", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER fail_audit_logs BEFORE INSERT ON audit_logs
+		BEGIN SELECT RAISE(ABORT, 'audit store unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
 }

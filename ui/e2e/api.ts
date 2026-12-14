@@ -10,6 +10,7 @@ export const RoleID = {
   Admin: 1,
   ReadOnly: 2,
   NetworkManager: 3,
+  Auditor: 4,
 } as const;
 
 type Method = "get" | "post" | "put" | "delete";
@@ -200,9 +201,10 @@ export const iccidWithCheckDigit = (body: string) => {
 export const profilePath = (iccid: string) =>
   `/api/v1/profiles/${encodeURIComponent(iccid)}`;
 
-export const PROFILE_KI = "000102030405060708090a0b0c0d0e0f";
+const PROFILE_KI = "000102030405060708090a0b0c0d0e0f";
 export const PROFILE_OPC = "0102030405060708090a0b0c0d0e0f00";
 export const SUCI_PUBLIC_KEY = "5a".repeat(32);
+export const profileKi = (imsi: string) => PROFILE_KI.slice(0, 17) + imsi;
 
 export async function ensureProfile(
   request: APIRequestContext,
@@ -223,7 +225,7 @@ export async function ensureProfile(
       imsi,
       mnc_length: 2,
       profile_type: profileType,
-      ki: PROFILE_KI,
+      ki: profileKi(imsi),
       opc: PROFILE_OPC,
       msisdn: `1555${imsi.slice(-7)}`,
       suci: { key_id: 1, public_key: SUCI_PUBLIC_KEY },

@@ -24,6 +24,7 @@ var (
 var (
 	jwtSecretAt    = encryption.Location{Table: "jwt_secret", Column: "secret"}
 	cookieKeyAt    = encryption.Location{Table: "oidc_cookie_key", Column: "key"}
+	kiHashKeyAt    = encryption.Location{Table: "ki_hash_key", Column: "key"}
 	clientSecretAt = encryption.Location{Table: "oidc", Column: "client_secret"}
 )
 
@@ -289,6 +290,7 @@ func (d *DB) createSecrets(a *applyCtx) error {
 	}{
 		{jwtSecretAt, `INSERT INTO jwt_secret (id, secret) VALUES (1, ?)`},
 		{cookieKeyAt, `INSERT INTO oidc_cookie_key (id, key) VALUES (1, ?)`},
+		{kiHashKeyAt, `INSERT INTO ki_hash_key (id, key) VALUES (1, ?)`},
 	} {
 		value := randomSecret(secretLength)
 

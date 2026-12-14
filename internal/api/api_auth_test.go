@@ -168,7 +168,7 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("cookie = %+v, want HttpOnly, SameSite=Lax, not Secure without TLS, Path=/", c)
 	}
 
-	if want := testNow.Add(api.SessionTokenDuration); !c.Expires.Equal(want) {
+	if want := testNow.Add(db.DefaultPasswordSessionLifetime); !c.Expires.Equal(want) {
 		t.Fatalf("cookie expires %v, want %v", c.Expires, want)
 	}
 
@@ -398,7 +398,7 @@ func TestRefresh(t *testing.T) {
 		}
 	}
 
-	a.now = a.now.Add(api.SessionTokenDuration)
+	a.now = a.now.Add(db.DefaultPasswordSessionLifetime)
 
 	if code := a.refresh(t, cookie); code != http.StatusUnauthorized {
 		t.Fatalf("refresh of an expired session = %d, want %d", code, http.StatusUnauthorized)

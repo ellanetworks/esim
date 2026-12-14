@@ -25,11 +25,12 @@ A role sets what a user can do.
 
 | Role            | `role_id` | Allows |
 | --------------- | --------- | ------ |
-| Admin           | `1`       | Everything. |
+| Admin           | `1`       | Everything, except setting the audit log retention. |
 | Read Only       | `2`       | Viewing. |
 | Network Manager | `3`       | Operating profiles. |
+| Auditor         | `4`       | Reading the audit logs and setting their retention. Nothing else. |
 
-An API token has the role of its user, but cannot create API tokens, change a password, manage users, or update the [single sign-on](oidc.md#update-the-oidc-settings) settings.
+An API token has the role of its user, but cannot create API tokens, change a password, manage users, or update the [single sign-on](oidc.md#update-the-oidc-settings) or [session](sessions.md#update-the-session-settings) settings.
 
 ## Responses
 

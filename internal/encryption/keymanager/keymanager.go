@@ -249,13 +249,15 @@ func (m *Manager) unlockLocked(ctx context.Context) error {
 }
 
 func (m *Manager) bootstrap(ctx context.Context) error {
+	actx := ctx
+
 	ck, err := m.cfg.Key.load()
 	if errors.Is(err, fs.ErrNotExist) && m.cfg.Key.Type != TypePKCS11 {
 		ck, err = encryption.GenerateFileKey(m.cfg.Key.Path)
 		if err == nil {
 			m.cfg.Logger.InfoContext(ctx, "encryption key file created", slog.String("path", m.cfg.Key.Path),
 				slog.String("key", ck.Fingerprint()))
-			m.audit(ctx, "create_encryption_key", "Encryption key "+ck.Fingerprint()+" created in "+m.cfg.Key.Path)
+			actx = m.auditing(ctx, "create_encryption_key", "Encryption key "+ck.Fingerprint()+" created in "+m.cfg.Key.Path)
 		}
 	}
 
@@ -277,7 +279,14 @@ func (m *Manager) bootstrap(ctx context.Context) error {
 
 	m.keys.Install(keyring)
 
-	if err := m.db.InitializeEncryption(ctx, sealed); err != nil {
+	actx = m.auditing(actx, "initialize_encryption", "Encryption initialized with key "+ck.Fingerprint())
+
+	err = m.db.InitializeEncryption(actx, sealed)
+	if err == nil {
+		err = m.auditor.Commit(actx)
+	}
+
+	if err != nil {
 		m.keys.Lock()
 		m.lock(ctx, db.EncryptionKeys{}, ck.Fingerprint(), err)
 
@@ -287,13 +296,7 @@ func (m *Manager) bootstrap(ctx context.Context) error {
 	m.installed = [sha256.Size]byte{}
 	m.keys.Lock()
 
-	if err := m.unlockLocked(ctx); err != nil {
-		return err
-	}
-
-	m.audit(ctx, "initialize_encryption", "Encryption initialized with key "+ck.Fingerprint())
-
-	return nil
+	return m.unlockLocked(ctx)
 }
 
 func (m *Manager) advance(st db.EncryptionKeys) bool {
@@ -566,4 +569,8 @@ func fingerprints(st db.EncryptionKeys) []string {
 
 func (m *Manager) audit(ctx context.Context, action, details string) {
 	m.auditor.Log(ctx, action, "system", "", details)
+}
+
+func (m *Manager) auditing(ctx context.Context, action, details string) context.Context {
+	return m.auditor.Begin(ctx, action, "system", "", details)
 }

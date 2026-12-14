@@ -151,6 +151,7 @@ func TestRoleFor(t *testing.T) {
 		{Group: "viewers", Role: db.RoleReadOnly},
 		{Group: "noc", Role: db.RoleNetworkManager},
 		{Group: "admins", Role: db.RoleAdmin},
+		{Group: "auditors", Role: db.RoleAuditor},
 	}}}
 
 	for _, tc := range []struct {
@@ -163,6 +164,8 @@ func TestRoleFor(t *testing.T) {
 		{[]string{"viewers", "noc"}, db.RoleNetworkManager},
 		{[]string{"noc", "viewers", "other"}, db.RoleNetworkManager},
 		{[]string{"admins", "noc", "viewers"}, db.RoleAdmin},
+		{[]string{"auditors"}, db.RoleAuditor},
+		{[]string{"auditors", "viewers"}, db.RoleReadOnly},
 	} {
 		if role, ok := c.RoleFor(tc.groups); role != tc.role || ok != (tc.role != 0) {
 			t.Errorf("RoleFor(%v) = %d, %v, want %d", tc.groups, role, ok, tc.role)

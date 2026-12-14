@@ -16,7 +16,7 @@ func TestSessions(t *testing.T) {
 
 	want := Session{
 		UserID: id, TokenHash: []byte("token"), Method: SessionPassword, CreatedAt: now,
-		ExpiresAt: now.Add(24 * time.Hour),
+		ExpiresAt: now.Add(24 * time.Hour), LastActiveAt: now,
 	}
 	if _, err := d.CreateSession(ctx, NewSession{
 		UserID: want.UserID, TokenHash: want.TokenHash, Method: want.Method,
@@ -124,5 +124,55 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		if _, err := d.GetSessionByTokenHash(ctx, []byte(name)); (err == nil) != want {
 			t.Errorf("%s session kept = %t (%v), want %t", name, err == nil, err, want)
 		}
+	}
+}
+
+func TestSessionSettings(t *testing.T) {
+	ctx := t.Context()
+	d := openTestDB(t)
+
+	s, err := d.GetSessionSettings(ctx)
+	if err != nil || s != (SessionSettings{
+		PasswordSessionLifetime: DefaultPasswordSessionLifetime,
+		IdleTimeout:             DefaultIdleTimeout,
+	}) {
+		t.Fatalf("GetSessionSettings = %+v, %v", s, err)
+	}
+
+	want := SessionSettings{PasswordSessionLifetime: 8 * time.Hour, IdleTimeout: 10 * time.Minute}
+	if err := d.UpdateSessionSettings(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	if s, err := d.GetSessionSettings(ctx); err != nil || s != want {
+		t.Fatalf("GetSessionSettings = %+v, %v, want %+v", s, err, want)
+	}
+
+	if err := d.UpdateSessionSettings(ctx, SessionSettings{PasswordSessionLifetime: time.Hour}); err == nil {
+		t.Fatal("UpdateSessionSettings stored an idle timeout of 0")
+	}
+}
+
+func TestTouchSession(t *testing.T) {
+	ctx := t.Context()
+	d := openTestDB(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+
+	id, err := d.CreateSession(ctx, NewSession{
+		UserID: createTestUser(t, d, "a@example.com", RoleAdmin), TokenHash: []byte("token"), Method: SessionPassword,
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, at := range []time.Time{now.Add(5 * time.Minute), now.Add(time.Minute)} {
+		if err := d.TouchSession(ctx, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if s, err := d.GetSession(ctx, id); err != nil || !s.LastActiveAt.Equal(now.Add(5*time.Minute)) {
+		t.Fatalf("GetSession = %+v, %v", s, err)
 	}
 }

@@ -238,7 +238,10 @@ func CreateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		_, err := cfg.ProfileTypes.CreateProfileType(r.Context(), t, cfg.Now())
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "create_profile_type", p.Email, "Profile type "+t.Name+" created")
+
+		_, err := cfg.ProfileTypes.CreateProfileType(actx, t, cfg.Now())
 		if errors.Is(err, db.ErrDuplicate) {
 			writeError(r.Context(), w, http.StatusConflict, "A profile type with this name already exists", nil, cfg.Logger)
 			return
@@ -249,8 +252,10 @@ func CreateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "create_profile_type", p.Email, "Profile type "+t.Name+" created")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Profile type created successfully"}, http.StatusCreated,
 			cfg.Logger)
 	})
@@ -270,7 +275,10 @@ func UpdateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.ProfileTypes.UpdateProfileType(r.Context(), t, cfg.Now())
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "update_profile_type", p.Email, "Profile type "+t.Name+" updated")
+
+		err := cfg.ProfileTypes.UpdateProfileType(actx, t, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile type not found", nil, cfg.Logger)
 			return
@@ -281,8 +289,10 @@ func UpdateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "update_profile_type", p.Email, "Profile type "+t.Name+" updated")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Profile type updated successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -293,7 +303,10 @@ func DeleteProfileType(a *auth) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 
-		err := cfg.ProfileTypes.DeleteProfileType(r.Context(), name)
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "delete_profile_type", p.Email, "Profile type "+name+" deleted")
+
+		err := cfg.ProfileTypes.DeleteProfileType(actx, name)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile type not found", nil, cfg.Logger)
 			return
@@ -309,8 +322,10 @@ func DeleteProfileType(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "delete_profile_type", p.Email, "Profile type "+name+" deleted")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Profile type deleted successfully"}, http.StatusOK, cfg.Logger)
 	})
 }

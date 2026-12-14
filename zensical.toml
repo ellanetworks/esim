@@ -35,6 +35,7 @@ nav = [
       { "Authentication" = "reference/api/auth.md" },
       { "Users" = "reference/api/users.md" },
       { "Single Sign-On" = "reference/api/oidc.md" },
+      { "Sessions" = "reference/api/sessions.md" },
       { "Profile Types" = "reference/api/profile_types.md" },
       { "Profiles" = "reference/api/profiles.md" },
       { "Encryption" = "reference/api/encryption.md" },

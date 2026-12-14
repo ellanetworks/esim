@@ -6,6 +6,8 @@ description: RESTful API reference for audit logs.
 
 In addition to system logs output, Ella eSIM exposes audit logs through its API.
 
+Admin and Auditor can list audit logs and get the retention policy. Only Auditor can update the retention policy.
+
 ## List Audit Logs
 
 This path returns the list of audit logs, newest first.

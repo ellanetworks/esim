@@ -56,8 +56,9 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 	}{
 		{`SELECT secret FROM jwt_secret`, secrets.JWT},
 		{`SELECT key FROM oidc_cookie_key`, secrets.OIDCCookieKey},
+		{`SELECT key FROM ki_hash_key`, secrets.KiHashKey},
 		{`SELECT client_secret FROM oidc`, []byte(oidc.ClientSecret)},
-		{`SELECT ki FROM profiles`, testKi},
+		{`SELECT ki FROM profiles`, kiFor(iccid)},
 		{`SELECT opc FROM profiles`, testOPc},
 		{`SELECT codes FROM profiles`, []byte("87654321")},
 		{`SELECT upp FROM profiles`, testUPP},

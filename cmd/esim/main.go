@@ -66,6 +66,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	lockMemory(ctx, logger)
+
 	if err := start(ctx, cfg, logger); err != nil {
 		logger.ErrorContext(ctx, "esim stopped", "error", err)
 		os.Exit(1)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/db/dbtest"
 )
 
 func TestEnforceAuditRetention(t *testing.T) {
@@ -43,6 +44,31 @@ func TestEnforceAuditRetention(t *testing.T) {
 	enforceAuditRetention(t.Context(), database, auditor, slog.New(slog.DiscardHandler))
 
 	if _, total, err := database.ListAuditLogs(t.Context(), db.AuditLogFilters{}, 1, 25); err != nil || total != 2 {
+		t.Fatalf("total = %d, %v", total, err)
+	}
+}
+
+func TestEnforceAuditRetentionKeepsTheLogsWithoutItsRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "esim.db")
+
+	database, err := db.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = database.Close() })
+
+	if err := database.InsertAuditLog(t.Context(), db.AuditLog{
+		Timestamp: time.Now().AddDate(0, 0, -8), Level: "INFO", Action: "backup",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dbtest.FailAuditLogs(t, path)
+
+	enforceAuditRetention(t.Context(), database, audit.New(nil, database), slog.New(slog.DiscardHandler))
+
+	if _, total, err := database.ListAuditLogs(t.Context(), db.AuditLogFilters{}, 1, 25); err != nil || total != 1 {
 		t.Fatalf("total = %d, %v", total, err)
 	}
 }
