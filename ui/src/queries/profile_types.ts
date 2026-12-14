@@ -24,6 +24,24 @@ export interface PINPolicy {
   puk_attempts: number;
 }
 
+export type PPR = "ppr1" | "ppr2";
+
+export type NotificationEvent = "install" | "enable" | "disable" | "delete";
+
+export interface NotificationConfig {
+  address: string;
+  events: NotificationEvent[];
+}
+
+export interface ProfileMetadata {
+  service_provider_name: string;
+  profile_name: string;
+  icon: string;
+  profile_owner: boolean;
+  profile_policy_rules: PPR[];
+  notifications: NotificationConfig[];
+}
+
 export interface ProfileTypeSettings {
   isim: boolean;
   suci_protection_scheme: SUCIScheme;
@@ -35,10 +53,12 @@ export interface ProfileTypeSettings {
   usim_services: number[];
   isim_services: number[];
   pin: PINPolicy;
-  refuse_field_test_euiccs: boolean;
+  allow_field_test_euiccs: boolean;
+  metadata?: ProfileMetadata;
 }
 
 export interface ProfileType extends ProfileTypeSettings {
+  metadata: ProfileMetadata;
   name: string;
   profile_count: number;
   created_at: string;
@@ -56,7 +76,8 @@ export const profileTypeSettings = ({
   usim_services,
   isim_services,
   pin,
-  refuse_field_test_euiccs,
+  allow_field_test_euiccs,
+  metadata,
 }: ProfileTypeSettings): ProfileTypeSettings => ({
   isim,
   suci_protection_scheme,
@@ -68,7 +89,8 @@ export const profileTypeSettings = ({
   usim_services,
   isim_services,
   pin,
-  refuse_field_test_euiccs,
+  allow_field_test_euiccs,
+  metadata,
 });
 
 export const suciSchemeLabels: Record<SUCIScheme, string> = {
@@ -125,6 +147,23 @@ export const ISIM_SERVICES: Record<number, string> = {
 
 export const ISIM_EXCLUSIVE_USIM_SERVICES = [99];
 
+export const NOTIFICATION_EVENTS: NotificationEvent[] = [
+  "install",
+  "enable",
+  "disable",
+  "delete",
+];
+
+export const notificationEventLabels: Record<NotificationEvent, string> = {
+  install: "Install",
+  enable: "Enable",
+  disable: "Disable",
+  delete: "Delete",
+};
+
+export const MAX_NOTIFICATIONS = 8;
+export const MAX_ICON_SIZE = 1024;
+
 export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
   isim: false,
   suci_protection_scheme: "none",
@@ -136,7 +175,7 @@ export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
   usim_services: [],
   isim_services: [],
   pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
-  refuse_field_test_euiccs: false,
+  allow_field_test_euiccs: true,
 });
 
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;
@@ -154,6 +193,48 @@ export const spnError = (spn: string): string | undefined =>
   SPN.test(spn)
     ? undefined
     : "At most 16 letters, digits, spaces or !\"#%&'()*+,-./:;<=>?";
+
+const ADDRESS =
+  /^(?=.{1,253}(:|$))([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?$/;
+
+const hasControl = (s: string) =>
+  Array.from(s).some((c) => {
+    const code = c.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code < 0xa0);
+  });
+
+export const deviceSPNError = (name: string): string | undefined =>
+  Array.from(name).length <= 32 && !hasControl(name)
+    ? undefined
+    : "At most 32 characters.";
+
+export const profileNameError = (name: string): string | undefined =>
+  Array.from(name).length >= 1 &&
+  Array.from(name).length <= 64 &&
+  !hasControl(name)
+    ? undefined
+    : "1 to 64 characters.";
+
+export const notificationAddressError = (
+  address: string,
+): string | undefined => {
+  const port = Number(address.split(":")[1] ?? "1");
+  return ADDRESS.test(address) && port <= 65535 && port !== 443
+    ? undefined
+    : "A domain name with an optional port.";
+};
+
+export const iconMediaType = (icon: string) =>
+  icon.startsWith("/9j/") ? "image/jpeg" : "image/png";
+
+export const iconError = (bytes: Uint8Array): string | undefined => {
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const jpeg = [0xff, 0xd8, 0xff];
+  const starts = (sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (!starts(png) && !starts(jpeg)) return "Choose a PNG or JPEG image.";
+  if (bytes.length > MAX_ICON_SIZE) return "The icon is larger than 1 KB.";
+  return undefined;
+};
 
 export const smscAddressError = (address: string): string | undefined =>
   SMSC_ADDRESS.test(address)

@@ -7,19 +7,26 @@ import { EditButton, InfoCard, InfoRow } from "@/components/InfoCard";
 import PageHeader from "@/components/PageHeader";
 import {
   EditApplicationsDialog,
-  EditBrandingDialog,
+  EditDeviceDisplayDialog,
   EditDownloadPolicyDialog,
+  EditNotificationsDialog,
   EditPINPolicyDialog,
   EditPLMNListDialog,
+  EditProfilePolicyDialog,
   EditServicesDialog,
+  EditSMSDialog,
+  EditSPNDialog,
+  IconPreview,
 } from "@/components/ProfileTypeDialog";
 import {
+  NotificationsTable,
   PLMN_LISTS,
   PLMNTable,
   ServicesTable,
   type PLMNListKey,
 } from "@/components/ProfileTypeTables";
 import QueryAlert from "@/components/QueryAlert";
+import SectionHeader from "@/components/SectionHeader";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import {
@@ -39,12 +46,16 @@ import {
 
 type Editing =
   | "applications"
-  | "branding"
+  | "spn"
+  | "sms"
   | PLMNListKey
   | "usim"
   | "isim"
   | "pin"
   | "download"
+  | "device"
+  | "policy"
+  | "notifications"
   | "delete";
 
 const PLMN_KEYS: PLMNListKey[] = ["hplmnwact", "oplmnwact", "fplmn"];
@@ -65,90 +76,168 @@ function Cards({
       disabledReason={reason}
     />
   );
+  const grid = {
+    display: "grid",
+    gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+    gap: 3,
+  };
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
-        gap: 3,
-      }}
-    >
-      <InfoCard
-        title="Applications"
-        action={edit("applications", "Edit applications")}
+    <>
+      <Box
+        component="section"
+        aria-labelledby="profile-content-title"
+        sx={{ mb: 4 }}
       >
-        <InfoRow label="Profiles">
-          <Link
-            component={RouterLink}
-            to={`/profiles?profile_type=${encodeURIComponent(t.name)}`}
-            sx={{ color: "link", textDecoration: "underline" }}
+        <SectionHeader
+          id="profile-content-title"
+          title="Profile Content"
+          description="What the SIM holds."
+        />
+        <Box sx={grid}>
+          <InfoCard
+            title="Applications"
+            action={edit("applications", "Edit applications")}
           >
-            {t.profile_count}
-          </Link>
-        </InfoRow>
-        <InfoRow label="Applications">{applications(t)}</InfoRow>
-        <InfoRow label="SUCI protection">
-          {suciSchemeLabels[t.suci_protection_scheme]}
-        </InfoRow>
-      </InfoCard>
-      <InfoCard
-        title="Branding & SMS"
-        action={edit("branding", "Edit branding and SMS")}
+            <InfoRow label="Profiles">
+              <Link
+                component={RouterLink}
+                to={`/profiles?profile_type=${encodeURIComponent(t.name)}`}
+                sx={{ color: "link", textDecoration: "underline" }}
+              >
+                {t.profile_count}
+              </Link>
+            </InfoRow>
+            <InfoRow label="Applications">{applications(t)}</InfoRow>
+            <InfoRow label="SUCI protection">
+              {suciSchemeLabels[t.suci_protection_scheme]}
+            </InfoRow>
+          </InfoCard>
+          <InfoCard
+            title="Service Provider Name"
+            action={edit("spn", "Edit service provider name")}
+          >
+            <InfoRow label="EF.SPN">{t.spn || "—"}</InfoRow>
+          </InfoCard>
+          <InfoCard title="SMS" action={edit("sms", "Edit SMS")}>
+            <InfoRow label="SMSC address">
+              {t.smsc_address ? `+${t.smsc_address}` : "—"}
+            </InfoRow>
+          </InfoCard>
+          {PLMN_KEYS.map((key) => (
+            <InfoCard
+              key={key}
+              title={PLMN_LISTS[key].title}
+              action={edit(key, `Edit ${PLMN_LISTS[key].label.toLowerCase()}`)}
+            >
+              <PLMNTable list={key} entries={t[key]} />
+            </InfoCard>
+          ))}
+          <InfoCard title="PIN Policy" action={edit("pin", "Edit PIN policy")}>
+            <InfoRow label="PIN1">
+              {t.pin.pin1_enabled ? "Enabled" : "Disabled"}
+            </InfoRow>
+            <InfoRow label="PIN attempts">{t.pin.pin_attempts}</InfoRow>
+            <InfoRow label="PUK attempts">{t.pin.puk_attempts}</InfoRow>
+          </InfoCard>
+          <InfoCard
+            title="USIM Services"
+            action={edit("usim", "Edit USIM services")}
+          >
+            <ServicesTable
+              label="USIM services"
+              names={USIM_SERVICES}
+              services={t.usim_services}
+            />
+          </InfoCard>
+          <InfoCard
+            title="ISIM Services"
+            action={edit(
+              "isim",
+              "Edit ISIM services",
+              editReason ?? (t.isim ? undefined : NO_ISIM),
+            )}
+          >
+            <ServicesTable
+              label="ISIM services"
+              names={ISIM_SERVICES}
+              services={t.isim_services}
+            />
+          </InfoCard>
+        </Box>
+      </Box>
+      <Box
+        component="section"
+        aria-labelledby="profile-metadata-title"
+        sx={{ mb: 4 }}
       >
-        <InfoRow label="Service provider name">{t.spn || "—"}</InfoRow>
-        <InfoRow label="SMSC address">
-          {t.smsc_address ? `+${t.smsc_address}` : "—"}
-        </InfoRow>
-      </InfoCard>
-      {PLMN_KEYS.map((key) => (
-        <InfoCard
-          key={key}
-          title={PLMN_LISTS[key].title}
-          action={edit(key, `Edit ${PLMN_LISTS[key].label.toLowerCase()}`)}
-        >
-          <PLMNTable list={key} entries={t[key]} />
-        </InfoCard>
-      ))}
-      <InfoCard title="PIN Policy" action={edit("pin", "Edit PIN policy")}>
-        <InfoRow label="PIN1">
-          {t.pin.pin1_enabled ? "Enabled" : "Disabled"}
-        </InfoRow>
-        <InfoRow label="PIN attempts">{t.pin.pin_attempts}</InfoRow>
-        <InfoRow label="PUK attempts">{t.pin.puk_attempts}</InfoRow>
-      </InfoCard>
-      <InfoCard
-        title="Download Policy"
-        action={edit("download", "Edit download policy")}
-      >
-        <InfoRow label="Field-Test eUICCs">
-          {t.refuse_field_test_euiccs ? "Refused" : "Allowed"}
-        </InfoRow>
-      </InfoCard>
-      <InfoCard
-        title="USIM Services"
-        action={edit("usim", "Edit USIM services")}
-      >
-        <ServicesTable
-          label="USIM services"
-          names={USIM_SERVICES}
-          services={t.usim_services}
+        <SectionHeader
+          id="profile-metadata-title"
+          title="Profile Metadata"
+          description="What the device shows and enforces."
         />
-      </InfoCard>
-      <InfoCard
-        title="ISIM Services"
-        action={edit(
-          "isim",
-          "Edit ISIM services",
-          editReason ?? (t.isim ? undefined : NO_ISIM),
-        )}
+        <Box sx={grid}>
+          <InfoCard
+            title="Device Display"
+            action={edit("device", "Edit device display")}
+          >
+            <InfoRow label="Service provider name">
+              {t.metadata.service_provider_name || "—"}
+            </InfoRow>
+            <InfoRow label="Profile name">{t.metadata.profile_name}</InfoRow>
+            <InfoRow label="Icon">
+              {t.metadata.icon ? <IconPreview icon={t.metadata.icon} /> : "—"}
+            </InfoRow>
+          </InfoCard>
+          <InfoCard
+            title="Profile Policy"
+            action={edit("policy", "Edit profile policy")}
+          >
+            <InfoRow label="Profile owner">
+              {t.metadata.profile_owner
+                ? "Included, from the IMSI"
+                : "Not included"}
+            </InfoRow>
+            <InfoRow label="Disabling (PPR1)">
+              {t.metadata.profile_policy_rules.includes("ppr1")
+                ? "Not allowed"
+                : "Allowed"}
+            </InfoRow>
+            <InfoRow label="Deletion (PPR2)">
+              {t.metadata.profile_policy_rules.includes("ppr2")
+                ? "Not allowed"
+                : "Allowed"}
+            </InfoRow>
+          </InfoCard>
+          <InfoCard
+            title="Notifications"
+            action={edit("notifications", "Edit notifications")}
+          >
+            <NotificationsTable entries={t.metadata.notifications} />
+          </InfoCard>
+        </Box>
+      </Box>
+      <Box
+        component="section"
+        aria-labelledby="download-policy-title"
+        sx={{ mb: 4 }}
       >
-        <ServicesTable
-          label="ISIM services"
-          names={ISIM_SERVICES}
-          services={t.isim_services}
+        <SectionHeader
+          id="download-policy-title"
+          title="Download Policy"
+          description="What Ella eSIM checks at download."
         />
-      </InfoCard>
-    </Box>
+        <Box sx={grid}>
+          <InfoCard
+            title="Field-Test eUICCs"
+            action={edit("download", "Edit download policy")}
+          >
+            <InfoRow label="Downloads">
+              {t.allow_field_test_euiccs ? "Allowed" : "Not allowed"}
+            </InfoRow>
+          </InfoCard>
+        </Box>
+      </Box>
+    </>
   );
 }
 
@@ -204,6 +293,7 @@ export default function ProfileTypeDetail() {
           <Tooltip title={deleteReason ?? ""}>
             <span>
               <Button
+                size="small"
                 variant="outlined"
                 color="error"
                 onClick={() => setEditing("delete")}
@@ -224,8 +314,11 @@ export default function ProfileTypeDetail() {
       {t && editing === "applications" && (
         <EditApplicationsDialog profileType={t} onClose={close} />
       )}
-      {t && editing === "branding" && (
-        <EditBrandingDialog profileType={t} onClose={close} />
+      {t && editing === "spn" && (
+        <EditSPNDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "sms" && (
+        <EditSMSDialog profileType={t} onClose={close} />
       )}
       {t &&
         PLMN_KEYS.map(
@@ -251,6 +344,15 @@ export default function ProfileTypeDetail() {
       )}
       {t && editing === "download" && (
         <EditDownloadPolicyDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "device" && (
+        <EditDeviceDisplayDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "policy" && (
+        <EditProfilePolicyDialog profileType={t} onClose={close} />
+      )}
+      {t && editing === "notifications" && (
+        <EditNotificationsDialog profileType={t} onClose={close} />
       )}
       {editing === "delete" && (
         <ConfirmDialog

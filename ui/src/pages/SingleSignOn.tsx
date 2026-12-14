@@ -132,6 +132,7 @@ export default function SingleSignOn() {
     label: string,
   ) => (
     <ActionButton
+      size="small"
       variant="contained"
       color="success"
       disabled={!data}

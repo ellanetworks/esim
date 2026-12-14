@@ -47,6 +47,7 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:codes",
     "audit_logs:list",
     "audit_logs:get_retention",
+    "audit_logs:set_retention",
     "oidc:read",
     "oidc:update",
     "session_settings:read",
@@ -65,7 +66,6 @@ const permissions: Record<RoleID, Permission[]> = {
     "user:self",
     "audit_logs:list",
     "audit_logs:get_retention",
-    "audit_logs:set_retention",
   ],
 };
 

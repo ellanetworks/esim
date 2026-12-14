@@ -214,7 +214,9 @@ func newEnv(t *testing.T, opts options) *env {
 func testType() upp.Type {
 	return upp.Type{
 		Name: "lab", ISIM: true, SUCIScheme: upp.SUCINull, SPN: "Ella", SMSCAddress: "15550100",
-		PIN: upp.PINPolicy{PIN1Enabled: false, PINAttempts: 3, PUKAttempts: 10},
+		PIN:                  upp.PINPolicy{PIN1Enabled: false, PINAttempts: 3, PUKAttempts: 10},
+		AllowFieldTestEUICCs: true,
+		Metadata:             upp.Metadata{ServiceProviderName: "Ella", ProfileName: "lab", Notifications: upp.DefaultNotifications(smdpAddress)},
 	}
 }
 
@@ -239,7 +241,6 @@ func (e *env) createProfile(iccid, imsi string) {
 	if _, err := e.db.CreateProfile(ctx, db.NewProfile{
 		Profile: db.Profile{
 			ProfileType: "lab", ICCID: s.ICCID, IMSI: s.IMSI, MNCLength: 2, MSISDN: s.MSISDN, ISIM: testType().ISIM,
-			SPN: testType().SPN, ProfileName: testType().Name,
 		},
 		Ki: ki, OPc: opc, UPP: res.Package.Encode(),
 		Codes: db.ProfileCodes{PIN1: s.PIN1, PUK1: s.PUK1, PIN2: res.PIN2, PUK2: res.PUK2, ADM1: res.ADM1},
@@ -303,17 +304,12 @@ func (e *env) state() db.ProfileState {
 func (e *env) storedUPP() []byte {
 	e.t.Helper()
 
-	p, err := e.db.GetProfile(e.t.Context(), testICCID)
+	p, err := e.db.ProfileSecrets(e.t.Context(), testICCID)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 
-	b, err := e.db.ProfileUPP(e.t.Context(), p.ID)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-
-	return b
+	return p.UPP
 }
 
 func matchingID(t *testing.T, code string) string {

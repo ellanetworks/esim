@@ -826,7 +826,7 @@ paths:
       tags: [Audit Logs]
       operationId: updateAuditLogRetentionPolicy
       summary: Update the audit log retention policy
-      description: Needs the Auditor role.
+      description: Needs the Admin role.
       requestBody:
         required: true
         content:
@@ -1983,6 +1983,60 @@ components:
           maximum: 15
           description: Attempts for PUK1 and PUK2.
 
+    NotificationConfig:
+      type: object
+      required: [address, events]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          description: Fully qualified domain name, with an optional port, that receives the notifications.
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [install, enable, disable, delete]
+
+    ProfileMetadata:
+      type: object
+      additionalProperties: false
+      description: >-
+        Profile metadata the device shows and enforces. Missing fields take their defaults.
+      properties:
+        service_provider_name:
+          type: string
+          maxLength: 32
+          description: Service provider name the device shows, in UTF-8. Missing means the value of spn.
+        profile_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Profile name the device shows, in UTF-8. Missing means the profile type name.
+        icon:
+          type: string
+          format: byte
+          description: PNG or JPEG icon of at most 1024 bytes, in base64. Empty means no icon.
+        profile_owner:
+          type: boolean
+          description: Include the profile owner, the MCC and MNC of the profile's IMSI.
+        profile_policy_rules:
+          type: array
+          uniqueItems: true
+          description: PPR1 forbids disabling the profile, PPR2 forbids deleting it. Needs profile_owner.
+          items:
+            type: string
+            enum: [ppr1, ppr2]
+        notifications:
+          type: array
+          maxItems: 8
+          description: >-
+            Addresses that receive the device's notifications. Missing means this SM-DP+ for enable, disable and
+            delete. Empty means none.
+          items:
+            $ref: "#/components/schemas/NotificationConfig"
+
     ProfileTypeSettings:
       type: object
       required: [suci_protection_scheme, smsc_address, pin]
@@ -1998,8 +2052,8 @@ components:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
-            provider name service off.
+            SIM service provider name in EF.SPN, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves
+            the service provider name service off.
         smsc_address:
           type: string
           pattern: "^[0-9]{1,15}$"
@@ -2038,9 +2092,12 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
-        refuse_field_test_euiccs:
+        allow_field_test_euiccs:
           type: boolean
-          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          description: Allow downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          default: true
+        metadata:
+          $ref: "#/components/schemas/ProfileMetadata"
 
     CreateProfileTypeParams:
       type: object
@@ -2059,8 +2116,8 @@ components:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
-            provider name service off.
+            SIM service provider name in EF.SPN, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves
+            the service provider name service off.
         smsc_address:
           type: string
           pattern: "^[0-9]{1,15}$"
@@ -2099,14 +2156,17 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
-        refuse_field_test_euiccs:
+        allow_field_test_euiccs:
           type: boolean
-          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          description: Allow downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          default: true
+        metadata:
+          $ref: "#/components/schemas/ProfileMetadata"
 
     ProfileType:
       type: object
       required: [name, isim, suci_protection_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn,
-        usim_services, isim_services, pin, profile_count, created_at, updated_at]
+        usim_services, isim_services, pin, metadata, profile_count, created_at, updated_at]
       properties:
         name:
           $ref: "#/components/schemas/ProfileTypeName"
@@ -2119,8 +2179,8 @@ components:
           type: string
           maxLength: 16
           description: >-
-            Service provider name, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves the service
-            provider name service off.
+            SIM service provider name in EF.SPN, in letters, digits, space and !"#%&'()*+,-./:;<=>?. Empty leaves
+            the service provider name service off.
         smsc_address:
           type: string
           pattern: "^[0-9]{1,15}$"
@@ -2159,9 +2219,12 @@ components:
             enum: [9, 11, 12, 13, 14, 16]
         pin:
           $ref: "#/components/schemas/PINPolicy"
-        refuse_field_test_euiccs:
+        allow_field_test_euiccs:
           type: boolean
-          description: Refuse downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          description: Allow downloads to Field-Test eUICCs, those with ppVersion 255.255.255.
+          default: true
+        metadata:
+          $ref: "#/components/schemas/ProfileMetadata"
         profile_count:
           type: integer
           minimum: 0

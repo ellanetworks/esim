@@ -32,7 +32,7 @@ func TestRoles(t *testing.T) {
 		"POST /api/v1/restore":                               admin,
 		"GET /api/v1/logs/audit":                             admin | auditor,
 		"GET /api/v1/logs/audit/retention":                   admin | auditor,
-		"PUT /api/v1/logs/audit/retention":                   auditor,
+		"PUT /api/v1/logs/audit/retention":                   admin,
 		"GET /api/v1/users":                                  admin,
 		"POST /api/v1/users":                                 admin,
 		"GET /api/v1/users/{email}":                          admin,

@@ -429,7 +429,7 @@ func createTestProfile(t *testing.T, d *db.DB) {
 	if _, err := d.CreateProfileType(ctx, upp.Type{
 		Name: "default", SUCIScheme: upp.SUCINone, HPLMNwAcT: []upp.PLMNAccess{}, OPLMNwAcT: []upp.PLMNAccess{},
 		FPLMN: []upp.PLMN{}, USIMServices: []int{}, ISIMServices: []int{},
-		PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10},
+		PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10}, Metadata: upp.Metadata{ProfileName: "default"},
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

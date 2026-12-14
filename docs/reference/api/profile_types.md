@@ -39,7 +39,15 @@ This path returns the list of profile types.
                 "usim_services": [],
                 "isim_services": [],
                 "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
-                "refuse_field_test_euiccs": false,
+                "allow_field_test_euiccs": true,
+                "metadata": {
+                    "service_provider_name": "Ella",
+                    "profile_name": "ella-lte",
+                    "icon": "",
+                    "profile_owner": false,
+                    "profile_policy_rules": [],
+                    "notifications": [{ "address": "smdp.example.com", "events": ["enable", "disable", "delete"] }]
+                },
                 "profile_count": 4,
                 "created_at": "2026-12-12T15:53:00.192Z",
                 "updated_at": "2026-12-12T15:53:00.192Z"
@@ -65,7 +73,7 @@ This path creates a new profile type.
 - `name` (string): The name of the profile type.
 - `isim` (boolean, optional): Whether the profile has an ISIM application.
 - `suci_protection_scheme` (string): `none`, `null`, `profile_a` or `profile_b`.
-- `spn` (string, optional): The service provider name.
+- `spn` (string, optional): The SIM service provider name, in EF.SPN.
 - `smsc_address` (string): The SMS service centre address, an E.164 number without `+`.
 - `hplmnwact` (array, optional): The home PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
 - `oplmnwact` (array, optional): The operator controlled PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
@@ -73,7 +81,14 @@ This path creates a new profile type.
 - `usim_services` (array, optional): Additional USIM service numbers.
 - `isim_services` (array, optional): ISIM service numbers.
 - `pin` (object): The PIN policy: `pin1_enabled` (boolean), `pin_attempts` (int) and `puk_attempts` (int).
-- `refuse_field_test_euiccs` (boolean, optional): Whether downloads to Field-Test eUICCs, those with ppVersion `255.255.255`, are refused with `8.2.5` `4.3`. Default `false`.
+- `allow_field_test_euiccs` (boolean, optional): Whether downloads to Field-Test eUICCs, those with ppVersion `255.255.255`, are allowed. Default `true`.
+- `metadata` (object, optional): The profile metadata of the device:
+    - `service_provider_name` (string, optional): The service provider name. Default: `spn`.
+    - `profile_name` (string, optional): The profile name. Default: `name`.
+    - `icon` (string, optional): The PNG or JPEG icon, in base64. Default: none.
+    - `profile_owner` (boolean, optional): Whether the profile owner, the MCC and MNC of the IMSI, is included. Default `false`.
+    - `profile_policy_rules` (array, optional): `ppr1` and `ppr2`. Default `[]`.
+    - `notifications` (array, optional): The notification addresses, each with `address` and `events` (`install`, `enable`, `disable`, `delete`). Default: `smdp.address` with `enable`, `disable` and `delete`.
 
 ### Sample Response
 
@@ -113,7 +128,15 @@ None
         "usim_services": [],
         "isim_services": [],
         "pin": { "pin1_enabled": true, "pin_attempts": 3, "puk_attempts": 10 },
-        "refuse_field_test_euiccs": false,
+        "allow_field_test_euiccs": true,
+        "metadata": {
+            "service_provider_name": "Ella",
+            "profile_name": "ella-lte",
+            "icon": "",
+            "profile_owner": false,
+            "profile_policy_rules": [],
+            "notifications": [{ "address": "smdp.example.com", "events": ["enable", "disable", "delete"] }]
+        },
         "profile_count": 4,
         "created_at": "2026-12-12T15:53:00.192Z",
         "updated_at": "2026-12-12T15:53:00.192Z"

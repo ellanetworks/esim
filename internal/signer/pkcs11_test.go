@@ -262,9 +262,20 @@ func TestPKCS11Bind(t *testing.T) {
 
 			eid := bytes.Repeat([]byte{0x89}, 16)
 			upp := bytes.Repeat([]byte{0xA5}, 3000)
+
+			ppk, err := bpp.NewPPK(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ppp, err := bpp.Protect(upp, ppk)
+			if err != nil {
+				t.Fatal(err)
+			}
+
 			in := bpp.BindInput{
 				TransactionID: bytes.Repeat([]byte{1}, 16), EUICCOtpk: euicc.PublicKey().Bytes(), EID: eid,
-				ConfigureISDP: []byte{0xBF, 0x24, 0x00}, StoreMetadata: []byte{0xBF, 0x25, 0x00}, UPP: upp, Signer: s,
+				ConfigureISDP: []byte{0xBF, 0x24, 0x00}, StoreMetadata: []byte{0xBF, 0x25, 0x00}, PPP: ppp, PPK: ppk, Signer: s,
 				KeyAgreement: ka,
 			}
 
@@ -279,7 +290,7 @@ func TestPKCS11Bind(t *testing.T) {
 			}
 
 			if !bytes.Equal(opened.UPP, upp) || !bytes.Equal(opened.ConfigureISDP, in.ConfigureISDP) ||
-				!bytes.Equal(opened.StoreMetadata, in.StoreMetadata) {
+				!bytes.Equal(opened.StoreMetadata, in.StoreMetadata) || opened.PPK == nil || *opened.PPK != *ppk {
 				t.Fatal("the opened package differs")
 			}
 		})

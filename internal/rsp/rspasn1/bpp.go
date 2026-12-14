@@ -15,7 +15,9 @@ const (
 	tagSegment86               Tag = 0x86
 	tagSegment87               Tag = 0x87
 	tagSegment88               Tag = 0x88
+	tagReplaceSessionKeys      Tag = 0xBF26
 	maxHostIDLen                   = 16
+	sessionKeyLen                  = 16
 )
 
 // SGP.22 v2.5 section 5.5.1
@@ -45,6 +47,13 @@ type BoundProfilePackage struct {
 // SGP.22 v2.5 section 5.5.2
 type ConfigureISDPRequest struct {
 	DPOID asn1.ObjectIdentifier
+}
+
+// SGP.22 v2.5 section 5.5.4
+type ReplaceSessionKeysRequest struct {
+	InitialMACChainingValue []byte
+	PPKENC                  []byte
+	PPKCMAC                 []byte
 }
 
 // SGP.22 v2.5 section 5.7.14
@@ -259,6 +268,39 @@ func DecodeConfigureISDPRequest(b []byte) (*ConfigureISDPRequest, error) {
 				{name: "dpOid", tag: tagOID, decode: func(el element) (err error) { v.DPOID, err = objectIdentifier(el); return }},
 			})
 		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return v, nil
+}
+
+func (v *ReplaceSessionKeysRequest) Encode() ([]byte, error) {
+	return encode(func(b *cryptobyte.Builder) {
+		addTLV(b, tagReplaceSessionKeys, func(b *cryptobyte.Builder) {
+			addFixedOctets(b, ctx(0), "initialMacChainingValue", v.InitialMACChainingValue, sessionKeyLen, sessionKeyLen)
+			addFixedOctets(b, ctx(1), "ppkEnc", v.PPKENC, sessionKeyLen, sessionKeyLen)
+			addFixedOctets(b, ctx(2), "ppkCmac", v.PPKCMAC, sessionKeyLen, sessionKeyLen)
+		})
+	})
+}
+
+func DecodeReplaceSessionKeysRequest(b []byte) (*ReplaceSessionKeysRequest, error) {
+	el, err := readSingle(b, tagReplaceSessionKeys, "ReplaceSessionKeysRequest")
+	if err != nil {
+		return nil, err
+	}
+
+	v := &ReplaceSessionKeysRequest{}
+
+	err = decodeFields("ReplaceSessionKeysRequest", el.content, []field{
+		{name: "initialMacChainingValue", tag: ctx(0), decode: func(el element) (err error) {
+			v.InitialMACChainingValue, err = octets(el, sessionKeyLen, sessionKeyLen)
+			return
+		}},
+		{name: "ppkEnc", tag: ctx(1), decode: func(el element) (err error) { v.PPKENC, err = octets(el, sessionKeyLen, sessionKeyLen); return }},
+		{name: "ppkCmac", tag: ctx(2), decode: func(el element) (err error) { v.PPKCMAC, err = octets(el, sessionKeyLen, sessionKeyLen); return }},
 	})
 	if err != nil {
 		return nil, err

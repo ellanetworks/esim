@@ -40,7 +40,7 @@ func TestDownloadSpans(t *testing.T) {
 			want := map[string][]string{
 				"ES9+/initiateAuthentication": {"sign", "CreateRSPSession"},
 				"ES9+/authenticateClient":     {"verify eUICC chain", "sign", "Authenticate"},
-				"ES9+/getBoundProfilePackage": {"bind BPP", "Bind", "ProfileUPP"},
+				"ES9+/getBoundProfilePackage": {"bind BPP", "Bind", "ProfilePackage"},
 				"ES9+/handleNotification":     {"RecordInstallationResult"},
 			}
 			seen := map[string]bool{}

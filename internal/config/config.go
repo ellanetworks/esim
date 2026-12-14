@@ -258,21 +258,38 @@ func (c Config) validateES9Plus() error {
 	return c.Signing.DPPb.validate("signing.dppb", true)
 }
 
-func (s SMDP) validate() error {
-	host, port := s.Address, ""
+var errAddressPort = errors.New("invalid port")
 
-	if h, p, err := net.SplitHostPort(s.Address); err == nil {
+func checkAddress(address string) error {
+	host, port := address, ""
+
+	if h, p, err := net.SplitHostPort(address); err == nil {
 		host, port = h, p
 	}
 
 	if !ValidFQDN(host) {
-		return fmt.Errorf("smdp.address %q must be a fully qualified domain name with an optional port", s.Address)
+		return errors.New("not a fully qualified domain name")
 	}
 
 	if port != "" {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || port == defaultHTTPSPortStr || strings.HasPrefix(port, "0") {
-			return fmt.Errorf("smdp.address %q has an invalid port", s.Address)
+			return errAddressPort
 		}
+	}
+
+	return nil
+}
+
+func ValidAddress(address string) bool {
+	return checkAddress(address) == nil
+}
+
+func (s SMDP) validate() error {
+	switch err := checkAddress(s.Address); {
+	case errors.Is(err, errAddressPort):
+		return fmt.Errorf("smdp.address %q has an invalid port", s.Address)
+	case err != nil:
+		return fmt.Errorf("smdp.address %q must be a fully qualified domain name with an optional port", s.Address)
 	}
 
 	if len(s.CICertificates) == 0 {

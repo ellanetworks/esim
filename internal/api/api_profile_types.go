@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -39,18 +41,33 @@ type PLMNAccess struct {
 	AccessTechnologies []string `json:"access_technologies"`
 }
 
+type NotificationConfig struct {
+	Address string   `json:"address"`
+	Events  []string `json:"events"`
+}
+
+type ProfileMetadata struct {
+	ServiceProviderName *string              `json:"service_provider_name,omitempty"`
+	ProfileName         *string              `json:"profile_name,omitempty"`
+	Icon                string               `json:"icon"`
+	ProfileOwner        bool                 `json:"profile_owner"`
+	ProfilePolicyRules  []string             `json:"profile_policy_rules"`
+	Notifications       []NotificationConfig `json:"notifications"`
+}
+
 type ProfileTypeSettings struct {
-	ISIM                  bool         `json:"isim"`
-	SUCIProtectionScheme  string       `json:"suci_protection_scheme"`
-	SPN                   string       `json:"spn"`
-	SMSCAddress           string       `json:"smsc_address"`
-	HPLMNwAcT             []PLMNAccess `json:"hplmnwact"`
-	OPLMNwAcT             []PLMNAccess `json:"oplmnwact"`
-	FPLMN                 []PLMN       `json:"fplmn"`
-	USIMServices          []int        `json:"usim_services"`
-	ISIMServices          []int        `json:"isim_services"`
-	PIN                   PINPolicy    `json:"pin"`
-	RefuseFieldTestEUICCs bool         `json:"refuse_field_test_euiccs"`
+	ISIM                 bool             `json:"isim"`
+	SUCIProtectionScheme string           `json:"suci_protection_scheme"`
+	SPN                  string           `json:"spn"`
+	SMSCAddress          string           `json:"smsc_address"`
+	HPLMNwAcT            []PLMNAccess     `json:"hplmnwact"`
+	OPLMNwAcT            []PLMNAccess     `json:"oplmnwact"`
+	FPLMN                []PLMN           `json:"fplmn"`
+	USIMServices         []int            `json:"usim_services"`
+	ISIMServices         []int            `json:"isim_services"`
+	PIN                  PINPolicy        `json:"pin"`
+	AllowFieldTestEUICCs *bool            `json:"allow_field_test_euiccs,omitempty"`
+	Metadata             *ProfileMetadata `json:"metadata,omitempty"`
 }
 
 type CreateProfileTypeParams struct {
@@ -85,27 +102,102 @@ func decodeProfileTypeBody(w http.ResponseWriter, r *http.Request, v any, cfg Co
 	return true
 }
 
-func (s ProfileTypeSettings) toType(name string) upp.Type {
+func (s ProfileTypeSettings) toType(name, smdpAddress string) (upp.Type, error) {
 	t := upp.Type{
-		Name:                  name,
-		ISIM:                  s.ISIM,
-		SUCIScheme:            upp.SUCIScheme(s.SUCIProtectionScheme),
-		SPN:                   s.SPN,
-		SMSCAddress:           s.SMSCAddress,
-		HPLMNwAcT:             plmnAccessList(s.HPLMNwAcT),
-		OPLMNwAcT:             plmnAccessList(s.OPLMNwAcT),
-		FPLMN:                 make([]upp.PLMN, 0, len(s.FPLMN)),
-		USIMServices:          nonNilSlice(s.USIMServices),
-		ISIMServices:          nonNilSlice(s.ISIMServices),
-		PIN:                   upp.PINPolicy(s.PIN),
-		RefuseFieldTestEUICCs: s.RefuseFieldTestEUICCs,
+		Name:                 name,
+		ISIM:                 s.ISIM,
+		SUCIScheme:           upp.SUCIScheme(s.SUCIProtectionScheme),
+		SPN:                  s.SPN,
+		SMSCAddress:          s.SMSCAddress,
+		HPLMNwAcT:            plmnAccessList(s.HPLMNwAcT),
+		OPLMNwAcT:            plmnAccessList(s.OPLMNwAcT),
+		FPLMN:                make([]upp.PLMN, 0, len(s.FPLMN)),
+		USIMServices:         nonNilSlice(s.USIMServices),
+		ISIMServices:         nonNilSlice(s.ISIMServices),
+		PIN:                  upp.PINPolicy(s.PIN),
+		AllowFieldTestEUICCs: s.AllowFieldTestEUICCs == nil || *s.AllowFieldTestEUICCs,
 	}
 
 	for _, p := range s.FPLMN {
 		t.FPLMN = append(t.FPLMN, upp.PLMN(p))
 	}
 
-	return t
+	m, err := s.Metadata.toMetadata(t, smdpAddress)
+	t.Metadata = m
+
+	return t, err
+}
+
+func (m *ProfileMetadata) toMetadata(t upp.Type, smdpAddress string) (upp.Metadata, error) {
+	md := upp.Metadata{
+		ServiceProviderName: t.SPN, ProfileName: t.Name, PPRs: []upp.PPR{}, Notifications: upp.DefaultNotifications(smdpAddress),
+	}
+
+	if m == nil {
+		return md, nil
+	}
+
+	if m.ServiceProviderName != nil {
+		md.ServiceProviderName = *m.ServiceProviderName
+	}
+
+	if m.ProfileName != nil {
+		md.ProfileName = *m.ProfileName
+	}
+
+	icon, err := base64.StdEncoding.Strict().DecodeString(m.Icon)
+	if err != nil {
+		return md, &upp.FieldError{Field: "metadata.icon", Err: upp.ErrIcon}
+	}
+
+	if len(icon) > 0 {
+		md.Icon = icon
+	}
+
+	md.ProfileOwner = m.ProfileOwner
+
+	for _, p := range m.ProfilePolicyRules {
+		md.PPRs = append(md.PPRs, upp.PPR(p))
+	}
+
+	if m.Notifications != nil {
+		md.Notifications = make([]upp.NotificationConfig, 0, len(m.Notifications))
+
+		for _, n := range m.Notifications {
+			c := upp.NotificationConfig{Address: n.Address, Events: make([]upp.NotificationEvent, 0, len(n.Events))}
+			for _, e := range n.Events {
+				c.Events = append(c.Events, upp.NotificationEvent(e))
+			}
+
+			md.Notifications = append(md.Notifications, c)
+		}
+	}
+
+	return md, nil
+}
+
+func metadataResponse(md upp.Metadata) *ProfileMetadata {
+	spn, name := md.ServiceProviderName, md.ProfileName
+	m := &ProfileMetadata{
+		ServiceProviderName: &spn, ProfileName: &name, Icon: base64.StdEncoding.EncodeToString(md.Icon),
+		ProfileOwner: md.ProfileOwner, ProfilePolicyRules: make([]string, 0, len(md.PPRs)),
+		Notifications: make([]NotificationConfig, 0, len(md.Notifications)),
+	}
+
+	for _, p := range md.PPRs {
+		m.ProfilePolicyRules = append(m.ProfilePolicyRules, string(p))
+	}
+
+	for _, n := range md.Notifications {
+		c := NotificationConfig{Address: n.Address, Events: make([]string, 0, len(n.Events))}
+		for _, e := range n.Events {
+			c.Events = append(c.Events, string(e))
+		}
+
+		m.Notifications = append(m.Notifications, c)
+	}
+
+	return m
 }
 
 func plmnAccessList(in []PLMNAccess) []upp.PLMNAccess {
@@ -134,17 +226,18 @@ func nonNilSlice[T any](s []T) []T {
 func profileTypeResponse(p db.ProfileType) ProfileType {
 	t := p.Type
 	s := ProfileTypeSettings{
-		ISIM:                  t.ISIM,
-		SUCIProtectionScheme:  string(t.SUCIScheme),
-		SPN:                   t.SPN,
-		SMSCAddress:           t.SMSCAddress,
-		HPLMNwAcT:             plmnAccessResponse(t.HPLMNwAcT),
-		OPLMNwAcT:             plmnAccessResponse(t.OPLMNwAcT),
-		FPLMN:                 make([]PLMN, 0, len(t.FPLMN)),
-		USIMServices:          nonNilSlice(t.USIMServices),
-		ISIMServices:          nonNilSlice(t.ISIMServices),
-		PIN:                   PINPolicy(t.PIN),
-		RefuseFieldTestEUICCs: t.RefuseFieldTestEUICCs,
+		ISIM:                 t.ISIM,
+		SUCIProtectionScheme: string(t.SUCIScheme),
+		SPN:                  t.SPN,
+		SMSCAddress:          t.SMSCAddress,
+		HPLMNwAcT:            plmnAccessResponse(t.HPLMNwAcT),
+		OPLMNwAcT:            plmnAccessResponse(t.OPLMNwAcT),
+		FPLMN:                make([]PLMN, 0, len(t.FPLMN)),
+		USIMServices:         nonNilSlice(t.USIMServices),
+		ISIMServices:         nonNilSlice(t.ISIMServices),
+		PIN:                  PINPolicy(t.PIN),
+		AllowFieldTestEUICCs: &t.AllowFieldTestEUICCs,
+		Metadata:             metadataResponse(t.Metadata),
 	}
 
 	for _, f := range t.FPLMN {
@@ -172,8 +265,12 @@ func plmnAccessResponse(in []upp.PLMNAccess) []PLMNAccess {
 	return out
 }
 
-func validProfileType(w http.ResponseWriter, r *http.Request, t upp.Type, cfg Config) bool {
-	if err := t.Validate(); err != nil {
+func validProfileType(w http.ResponseWriter, r *http.Request, t upp.Type, err error, cfg Config) bool {
+	if err == nil {
+		err = cmp.Or(t.Validate(), t.Metadata.Validate())
+	}
+
+	if err != nil {
 		writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, cfg.Logger)
 		return false
 	}
@@ -233,15 +330,15 @@ func CreateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		t := params.toType(params.Name)
-		if !validProfileType(w, r, t, cfg) {
+		t, err := params.toType(params.Name, cfg.SMDPAddress)
+		if !validProfileType(w, r, t, err, cfg) {
 			return
 		}
 
 		p, _ := PrincipalFrom(r.Context())
 		actx := a.auditing(r.Context(), r, "create_profile_type", p.Email, "Profile type "+t.Name+" created")
 
-		_, err := cfg.ProfileTypes.CreateProfileType(actx, t, cfg.Now())
+		_, err = cfg.ProfileTypes.CreateProfileType(actx, t, cfg.Now())
 		if errors.Is(err, db.ErrDuplicate) {
 			writeError(r.Context(), w, http.StatusConflict, "A profile type with this name already exists", nil, cfg.Logger)
 			return
@@ -270,15 +367,15 @@ func UpdateProfileType(a *auth) http.Handler {
 			return
 		}
 
-		t := params.toType(r.PathValue("name"))
-		if !validProfileType(w, r, t, cfg) {
+		t, err := params.toType(r.PathValue("name"), cfg.SMDPAddress)
+		if !validProfileType(w, r, t, err, cfg) {
 			return
 		}
 
 		p, _ := PrincipalFrom(r.Context())
 		actx := a.auditing(r.Context(), r, "update_profile_type", p.Email, "Profile type "+t.Name+" updated")
 
-		err := cfg.ProfileTypes.UpdateProfileType(actx, t, cfg.Now())
+		err = cfg.ProfileTypes.UpdateProfileType(actx, t, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "Profile type not found", nil, cfg.Logger)
 			return

@@ -176,7 +176,7 @@ func TestFieldTestEUICC(t *testing.T) {
 			l.EUICC.PPVersion = rspasn1.VersionType{255, 255, 255}
 
 			refusing := testType()
-			refusing.RefuseFieldTestEUICCs = true
+			refusing.AllowFieldTestEUICCs = false
 
 			if err := e.db.UpdateProfileType(t.Context(), refusing, e.clock.Now()); err != nil {
 				t.Fatal(err)

@@ -50,6 +50,11 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	ppp, ppk, err := d.ProfilePackage(ctx, o.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, c := range []struct {
 		query string
 		plain []byte
@@ -61,7 +66,8 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 		{`SELECT ki FROM profiles`, kiFor(iccid)},
 		{`SELECT opc FROM profiles`, testOPc},
 		{`SELECT codes FROM profiles`, []byte("87654321")},
-		{`SELECT upp FROM profiles`, testUPP},
+		{`SELECT ppp FROM profiles`, ppp},
+		{`SELECT ppk FROM profiles`, ppk.Bytes()},
 		{`SELECT matching_id FROM download_orders`, []byte("MATCH-ME")},
 		{`SELECT cc_hash FROM download_orders`, bytes.Repeat([]byte{7}, 32)},
 		{`SELECT bpp FROM download_orders`, []byte("bpp")},

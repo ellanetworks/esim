@@ -93,6 +93,7 @@ export default function Users() {
         description="The people and programs that use the UI and the API, and what each role may do."
         action={
           <Button
+            size="small"
             variant="contained"
             color="success"
             onClick={() => setCreating(true)}
@@ -131,6 +132,7 @@ export default function Users() {
             title="Sessions"
             action={
               <ActionButton
+                size="small"
                 variant="contained"
                 color="success"
                 disabled={!sessions.data}

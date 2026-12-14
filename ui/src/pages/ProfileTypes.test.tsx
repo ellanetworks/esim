@@ -28,7 +28,20 @@ const defaultType: ProfileType = {
   usim_services: [2],
   isim_services: [],
   pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
-  refuse_field_test_euiccs: false,
+  allow_field_test_euiccs: true,
+  metadata: {
+    service_provider_name: "Ella",
+    profile_name: "default",
+    icon: "",
+    profile_owner: false,
+    profile_policy_rules: [],
+    notifications: [
+      {
+        address: "smdp.example.com",
+        events: ["enable", "disable", "delete"],
+      },
+    ],
+  },
   profile_count: 0,
   created_at: "2026-12-01T12:00:00.000Z",
   updated_at: "2026-12-01T12:00:00.000Z",
@@ -42,6 +55,12 @@ const lte: ProfileType = {
   spn: "",
   fplmn: [],
   usim_services: [],
+  metadata: {
+    ...defaultType.metadata,
+    service_provider_name: "",
+    profile_name: "lte-only",
+    notifications: [],
+  },
   profile_count: 2,
 };
 
@@ -103,12 +122,16 @@ const row = (label: string) => screen.getByText(label).nextElementSibling;
 
 const EDIT_BUTTONS = [
   "Edit applications",
-  "Edit branding and SMS",
+  "Edit service provider name",
+  "Edit SMS",
   "Edit home networks",
   "Edit preferred roaming networks",
   "Edit forbidden networks",
   "Edit PIN policy",
   "Edit download policy",
+  "Edit device display",
+  "Edit profile policy",
+  "Edit notifications",
   "Edit USIM services",
   "Edit ISIM services",
 ];
@@ -204,7 +227,7 @@ describe("ProfileTypes", () => {
           spn: "Ella",
           smsc_address: "15550100",
           pin: { pin1_enabled: false, pin_attempts: 3, puk_attempts: 10 },
-          refuse_field_test_euiccs: false,
+          allow_field_test_euiccs: true,
         },
       },
     ]);
@@ -216,13 +239,20 @@ describe("ProfileTypes", () => {
 
     expect(await screen.findByText("USIM")).toBeInTheDocument();
     for (const title of [
+      "Profile Content",
+      "Profile Metadata",
       "Applications",
-      "Branding & SMS",
+      "Service Provider Name",
+      "SMS",
       "Home Networks (HPLMNwAcT)",
       "Preferred Roaming Networks (OPLMNwAcT)",
       "Forbidden Networks (FPLMN)",
       "PIN Policy",
       "Download Policy",
+      "Field-Test eUICCs",
+      "Device Display",
+      "Profile Policy",
+      "Notifications",
       "USIM Services",
       "ISIM Services",
     ]) {
@@ -238,7 +268,14 @@ describe("ProfileTypes", () => {
       "/profiles?profile_type=lte-only",
     );
     expect(screen.queryByText("Updated")).toBeNull();
+    expect(row("EF.SPN")).toHaveTextContent(/^—$/);
     expect(row("Service provider name")).toHaveTextContent(/^—$/);
+    expect(row("Icon")).toHaveTextContent(/^—$/);
+    expect(row("Profile owner")).toHaveTextContent("Not included");
+    expect(row("Disabling (PPR1)")).toHaveTextContent("Allowed");
+    expect(
+      screen.getByRole("table", { name: "Notifications" }),
+    ).toHaveTextContent("No notifications.");
     for (const name of ["Preferred roaming networks", "Forbidden networks"]) {
       expect(screen.getByRole("table", { name })).toHaveTextContent(
         "No networks yet.",
@@ -272,10 +309,8 @@ describe("ProfileTypes", () => {
     expect(screen.getByText("+15550100")).toBeInTheDocument();
     expect(screen.getByText("Disabled")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Edit branding and SMS" }),
-    );
-    let dialog = screen.getByRole("dialog", { name: "Edit Branding & SMS" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit SMS" }));
+    let dialog = screen.getByRole("dialog", { name: "Edit SMS" });
     fireEvent.change(within(dialog).getByLabelText(/^SMSC address/), {
       target: { value: "" },
     });
@@ -443,12 +478,12 @@ describe("ProfileTypes", () => {
       body: { ...defaultBody, suci_protection_scheme: "null" },
     });
 
-    expect(row("Field-Test eUICCs")).toHaveTextContent("Allowed");
+    expect(row("Downloads")).toHaveTextContent("Allowed");
     fireEvent.click(
       screen.getByRole("button", { name: "Edit download policy" }),
     );
     dialog = screen.getByRole("dialog", { name: "Edit Download Policy" });
-    fireEvent.click(within(dialog).getByLabelText("Refuse Field-Test eUICCs"));
+    fireEvent.click(within(dialog).getByLabelText("Allow Field-Test eUICCs"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -456,7 +491,133 @@ describe("ProfileTypes", () => {
     expect(calls[7]).toEqual({
       method: "PUT",
       path: "/api/v1/profile-types/default",
-      body: { ...defaultBody, refuse_field_test_euiccs: true },
+      body: { ...defaultBody, allow_field_test_euiccs: false },
+    });
+  });
+
+  it("edits the device display, profile policy and notifications", async () => {
+    const calls = serve();
+    renderAt("/profile-types/default");
+
+    const table = await screen.findByRole("table", { name: "Notifications" });
+    expect(within(table).getByText("smdp.example.com")).toBeInTheDocument();
+    expect(within(table).getByText("Disable")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit device display" }),
+    );
+    let dialog = screen.getByRole("dialog", { name: "Edit Device Display" });
+    fireEvent.change(within(dialog).getByLabelText(/^Profile name/), {
+      target: { value: "" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Update" }),
+    ).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/^Profile name/), {
+      target: { value: "Ella Private 5G" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Service provider name"), {
+      target: { value: "SP Name \u30eb" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Remove" }),
+    ).toBeDisabled();
+    expect(within(dialog).getByLabelText("No icon")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Icon file"), {
+      target: {
+        files: [new File([new Uint8Array([0x47, 0x49, 0x46])], "a.gif")],
+      },
+    });
+    expect(
+      await within(dialog).findByText("Choose a PNG or JPEG image."),
+    ).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Icon file"), {
+      target: {
+        files: [new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "a.jpg")],
+      },
+    });
+    expect(await within(dialog).findByAltText("Icon")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("No icon")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(calls[0]).toEqual({
+      method: "PUT",
+      path: "/api/v1/profile-types/default",
+      body: {
+        ...defaultBody,
+        metadata: {
+          ...defaultBody.metadata,
+          service_provider_name: "SP Name \u30eb",
+          profile_name: "Ella Private 5G",
+          icon: "/9j/4A==",
+        },
+      },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit profile policy" }),
+    );
+    dialog = screen.getByRole("dialog", { name: "Edit Profile Policy" });
+    expect(
+      within(dialog).getByLabelText("Forbid deletion (PPR2)"),
+    ).toBeDisabled();
+    fireEvent.click(within(dialog).getByLabelText("Include the profile owner"));
+    fireEvent.click(within(dialog).getByLabelText("Forbid deletion (PPR2)"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(calls[1]).toEqual({
+      method: "PUT",
+      path: "/api/v1/profile-types/default",
+      body: {
+        ...defaultBody,
+        metadata: {
+          ...defaultBody.metadata,
+          profile_owner: true,
+          profile_policy_rules: ["ppr2"],
+        },
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit notifications" }));
+    dialog = screen.getByRole("dialog", { name: "Edit Notifications" });
+    const add = within(dialog).getByRole("button", { name: "Add" });
+    fireEvent.change(within(dialog).getByLabelText("Address"), {
+      target: { value: "smdp.example.com:443" },
+    });
+    expect(add.parentElement).toHaveAttribute(
+      "aria-label",
+      "A domain name with an optional port.",
+    );
+    fireEvent.change(within(dialog).getByLabelText("Address"), {
+      target: { value: "other.example.com:8443" },
+    });
+    expect(add.parentElement).toHaveAttribute("aria-label", "Select an event.");
+    fireEvent.click(within(dialog).getByLabelText("Install"));
+    expect(add).toBeEnabled();
+    fireEvent.click(add);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove smdp.example.com" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(calls[2]).toEqual({
+      method: "PUT",
+      path: "/api/v1/profile-types/default",
+      body: {
+        ...defaultBody,
+        metadata: {
+          ...defaultBody.metadata,
+          notifications: [
+            { address: "other.example.com:8443", events: ["install"] },
+          ],
+        },
+      },
     });
   });
 

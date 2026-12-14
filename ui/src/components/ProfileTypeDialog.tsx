@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   Box,
   Button,
+  Checkbox,
   FormControlLabel,
   FormHelperText,
   MenuItem,
@@ -10,6 +11,7 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Skeleton,
   Tooltip,
 } from "@mui/material";
 import { Add as AddIcon } from "@mui/icons-material";
@@ -17,6 +19,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import EditDialog from "@/components/EditDialog";
 import {
+  NotificationsTable,
   PLMN_LISTS,
   PLMNTable,
   ServicesTable,
@@ -29,13 +32,21 @@ import {
   attemptsError,
   createProfileType,
   defaultProfileTypeSettings,
+  deviceSPNError,
+  iconError,
+  iconMediaType,
   ISIM_EXCLUSIVE_USIM_SERVICES,
   ISIM_SERVICES,
   isimServicesError,
   MAX_FPLMNS,
+  MAX_NOTIFICATIONS,
   MAX_PLMNS,
   nameError,
+  NOTIFICATION_EVENTS,
+  notificationAddressError,
+  notificationEventLabels,
   plmnError,
+  profileNameError,
   profileTypeSettings,
   samePLMN,
   smscAddressError,
@@ -45,7 +56,10 @@ import {
   USIM_SERVICES,
   usimServicesError,
   type AccessTechnology,
+  type NotificationConfig,
+  type NotificationEvent,
   type PLMN,
+  type PPR,
   type PLMNAccess,
   type ProfileType,
   type ProfileTypeSettings,
@@ -97,16 +111,18 @@ function ApplicationFields({
 }
 
 function SPNField({
+  label = "Service provider name",
   value,
   onChange,
 }: {
+  label?: string;
   value: string;
   onChange: (spn: string) => void;
 }) {
   const error = spnError(value);
   return (
     <TextField
-      label="Service provider name"
+      label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       error={error !== undefined}
@@ -156,8 +172,8 @@ export function CreateProfileTypeDialog({ onClose }: { onClose: () => void }) {
       createProfileType(name, {
         ...settings,
         pin: defaultProfileTypeSettings().pin,
-        refuse_field_test_euiccs:
-          defaultProfileTypeSettings().refuse_field_test_euiccs,
+        allow_field_test_euiccs:
+          defaultProfileTypeSettings().allow_field_test_euiccs,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["profileTypes"] });
@@ -297,24 +313,43 @@ export function EditApplicationsDialog({
   );
 }
 
-export function EditBrandingDialog({
+export function EditSPNDialog({
   profileType,
   onClose,
 }: EditProfileTypeDialogProps) {
   const [spn, setSpn] = useState(profileType.spn);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Service Provider Name"
+      valid={spnError(spn) === undefined}
+      patch={() => ({ spn })}
+      onClose={onClose}
+    >
+      <SPNField
+        label="SIM service provider name (EF.SPN)"
+        value={spn}
+        onChange={setSpn}
+      />
+    </EditSettingsDialog>
+  );
+}
+
+export function EditSMSDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
   const [smsc, setSmsc] = useState(profileType.smsc_address);
 
   return (
     <EditSettingsDialog
       profileType={profileType}
-      title="Edit Branding & SMS"
-      valid={
-        spnError(spn) === undefined && smscAddressError(smsc) === undefined
-      }
-      patch={() => ({ spn, smsc_address: smsc })}
+      title="Edit SMS"
+      valid={smscAddressError(smsc) === undefined}
+      patch={() => ({ smsc_address: smsc })}
       onClose={onClose}
     >
-      <SPNField value={spn} onChange={setSpn} />
       <SMSCField value={smsc} onChange={setSmsc} />
     </EditSettingsDialog>
   );
@@ -586,25 +621,302 @@ export function EditDownloadPolicyDialog({
   profileType,
   onClose,
 }: EditProfileTypeDialogProps) {
-  const [refuse, setRefuse] = useState(profileType.refuse_field_test_euiccs);
+  const [allow, setAllow] = useState(profileType.allow_field_test_euiccs);
 
   return (
     <EditSettingsDialog
       profileType={profileType}
       title="Edit Download Policy"
       valid
-      patch={() => ({ refuse_field_test_euiccs: refuse })}
+      patch={() => ({ allow_field_test_euiccs: allow })}
       onClose={onClose}
     >
       <FormControlLabel
-        label="Refuse Field-Test eUICCs"
+        label="Allow Field-Test eUICCs"
         control={
           <Switch
-            checked={refuse}
-            onChange={(e) => setRefuse(e.target.checked)}
+            checked={allow}
+            onChange={(e) => setAllow(e.target.checked)}
           />
         }
       />
+    </EditSettingsDialog>
+  );
+}
+
+const toBase64 = (bytes: Uint8Array) =>
+  btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+
+export function IconPreview({ icon }: { icon: string }) {
+  return (
+    <Box
+      component="img"
+      src={`data:${iconMediaType(icon)};base64,${icon}`}
+      alt="Icon"
+      sx={{ width: 64, height: 64, flexShrink: 0, objectFit: "contain" }}
+    />
+  );
+}
+
+export function EditDeviceDisplayDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [metadata, setMetadata] = useState(profileType.metadata);
+  const [iconProblem, setIconProblem] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
+  const spnProblem = deviceSPNError(metadata.service_provider_name);
+  const nameProblem = profileNameError(metadata.profile_name);
+
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const problem = iconError(bytes);
+    setIconProblem(problem);
+    if (problem === undefined)
+      setMetadata((m) => ({ ...m, icon: toBase64(bytes) }));
+  };
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Device Display"
+      valid={spnProblem === undefined && nameProblem === undefined}
+      patch={() => ({ metadata })}
+      onClose={onClose}
+    >
+      <TextField
+        label="Service provider name"
+        value={metadata.service_provider_name}
+        onChange={(e) =>
+          setMetadata((m) => ({ ...m, service_provider_name: e.target.value }))
+        }
+        error={spnProblem !== undefined}
+        helperText={spnProblem ?? " "}
+      />
+      <TextField
+        label="Profile name"
+        value={metadata.profile_name}
+        onChange={(e) =>
+          setMetadata((m) => ({ ...m, profile_name: e.target.value }))
+        }
+        error={nameProblem !== undefined}
+        helperText={nameProblem ?? " "}
+        required
+      />
+      <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+        {metadata.icon ? (
+          <IconPreview icon={metadata.icon} />
+        ) : (
+          <Skeleton
+            variant="rounded"
+            animation={false}
+            width={64}
+            height={64}
+            component="figure"
+            aria-label="No icon"
+            sx={{ flexShrink: 0, m: 0 }}
+          />
+        )}
+        <Button variant="outlined" onClick={() => input.current?.click()}>
+          Upload icon
+        </Button>
+        <Tooltip title={metadata.icon ? "" : "There is no icon."}>
+          <span>
+            <Button
+              variant="outlined"
+              color="error"
+              disabled={!metadata.icon}
+              onClick={() => setMetadata((m) => ({ ...m, icon: "" }))}
+            >
+              Remove
+            </Button>
+          </span>
+        </Tooltip>
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg"
+          hidden
+          aria-label="Icon file"
+          onChange={(e) => void upload(e)}
+        />
+      </Stack>
+      <FormHelperText error={iconProblem !== undefined}>
+        {iconProblem ?? "PNG or JPEG, 64 × 64 pixels, up to 1 KB."}
+      </FormHelperText>
+    </EditSettingsDialog>
+  );
+}
+
+const NO_PROFILE_OWNER = "Needs the profile owner.";
+
+function PPRSwitch({
+  label,
+  checked,
+  owner,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  owner: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Tooltip title={owner ? "" : NO_PROFILE_OWNER}>
+      <FormControlLabel
+        label={label}
+        disabled={!owner}
+        control={
+          <Switch
+            checked={checked}
+            onChange={(e) => onChange(e.target.checked)}
+          />
+        }
+      />
+    </Tooltip>
+  );
+}
+
+export function EditProfilePolicyDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [owner, setOwner] = useState(profileType.metadata.profile_owner);
+  const [rules, setRules] = useState<PPR[]>(
+    profileType.metadata.profile_policy_rules,
+  );
+  const toggle = (rule: PPR, on: boolean) =>
+    setRules((r) =>
+      on ? [...r.filter((x) => x !== rule), rule] : r.filter((x) => x !== rule),
+    );
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Profile Policy"
+      valid
+      patch={() => ({
+        metadata: {
+          ...profileType.metadata,
+          profile_owner: owner,
+          profile_policy_rules: owner ? rules : [],
+        },
+      })}
+      onClose={onClose}
+    >
+      <FormControlLabel
+        label="Include the profile owner"
+        control={
+          <Switch
+            checked={owner}
+            onChange={(e) => {
+              setOwner(e.target.checked);
+              if (!e.target.checked) setRules([]);
+            }}
+          />
+        }
+      />
+      <PPRSwitch
+        label="Forbid disabling (PPR1)"
+        checked={rules.includes("ppr1")}
+        owner={owner}
+        onChange={(on) => toggle("ppr1", on)}
+      />
+      <PPRSwitch
+        label="Forbid deletion (PPR2)"
+        checked={rules.includes("ppr2")}
+        owner={owner}
+        onChange={(on) => toggle("ppr2", on)}
+      />
+    </EditSettingsDialog>
+  );
+}
+
+export const addNotificationReason = (
+  entries: NotificationConfig[],
+  address: string,
+  events: NotificationEvent[],
+): string | undefined => {
+  if (entries.length >= MAX_NOTIFICATIONS) return "The list is full.";
+  const error = notificationAddressError(address);
+  if (error) return error;
+  if (events.length === 0) return "Select an event.";
+  return undefined;
+};
+
+export function EditNotificationsDialog({
+  profileType,
+  onClose,
+}: EditProfileTypeDialogProps) {
+  const [entries, setEntries] = useState<NotificationConfig[]>(
+    profileType.metadata.notifications,
+  );
+  const [address, setAddress] = useState("");
+  const [events, setEvents] = useState<NotificationEvent[]>([]);
+  const reason = addNotificationReason(entries, address, events);
+
+  return (
+    <EditSettingsDialog
+      profileType={profileType}
+      title="Edit Notifications"
+      valid
+      patch={() => ({
+        metadata: { ...profileType.metadata, notifications: entries },
+      })}
+      onClose={onClose}
+      maxWidth="md"
+    >
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{ alignItems: "center", flexWrap: "wrap" }}
+      >
+        <TextField
+          label="Address"
+          size="small"
+          value={address}
+          onChange={(e) => setAddress(e.target.value.trim())}
+          sx={{ flex: 1, minWidth: 200 }}
+        />
+        {NOTIFICATION_EVENTS.map((e) => (
+          <FormControlLabel
+            key={e}
+            label={notificationEventLabels[e]}
+            control={
+              <Checkbox
+                size="small"
+                checked={events.includes(e)}
+                onChange={(ev) =>
+                  setEvents((list) =>
+                    ev.target.checked
+                      ? [...list, e]
+                      : list.filter((x) => x !== e),
+                  )
+                }
+              />
+            }
+          />
+        ))}
+        <AddButton
+          reason={reason}
+          onClick={() => {
+            setEntries([
+              ...entries,
+              {
+                address,
+                events: NOTIFICATION_EVENTS.filter((e) => events.includes(e)),
+              },
+            ]);
+            setAddress("");
+            setEvents([]);
+          }}
+        />
+      </Stack>
+      <NotificationsTable entries={entries} onChange={setEntries} />
     </EditSettingsDialog>
   );
 }

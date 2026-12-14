@@ -10,6 +10,9 @@ import {
   ACCESS_TECHNOLOGIES,
   accessTechnologyLabels,
   formatPLMN,
+  NOTIFICATION_EVENTS,
+  notificationEventLabels,
+  type NotificationConfig,
   type PLMN,
   type PLMNAccess,
 } from "@/queries/profile_types";
@@ -175,6 +178,58 @@ export function ServicesTable({
       rows={[...services].sort((a, b) => a - b)}
       rowKey={(s) => String(s)}
       empty="No services yet."
+    />
+  );
+}
+
+export function NotificationsTable({
+  entries,
+  onChange,
+}: {
+  entries: NotificationConfig[];
+  onChange?: (entries: NotificationConfig[]) => void;
+}) {
+  const rows: Indexed<NotificationConfig>[] = entries.map((entry, index) => ({
+    index,
+    entry,
+  }));
+  const columns: DetailColumn<Indexed<NotificationConfig>>[] = [
+    { header: "Address", cell: (r) => r.entry.address },
+    {
+      header: "Events",
+      cell: ({ entry }) => (
+        <Stack direction="row" spacing={0.5}>
+          {NOTIFICATION_EVENTS.filter((e) => entry.events.includes(e)).map(
+            (e) => (
+              <Chip key={e} label={notificationEventLabels[e]} size="small" />
+            ),
+          )}
+        </Stack>
+      ),
+    },
+  ];
+  if (onChange)
+    columns.push({
+      header: "Actions",
+      align: "right",
+      cell: (r) => (
+        <IconAction
+          size="small"
+          label={`Remove ${r.entry.address}`}
+          onClick={() => onChange(entries.filter((_, i) => i !== r.index))}
+        >
+          <DeleteIcon fontSize="small" color="primary" />
+        </IconAction>
+      ),
+    });
+
+  return (
+    <DetailTable
+      label="Notifications"
+      columns={columns}
+      rows={rows}
+      rowKey={(r) => `${r.index}-${r.entry.address}`}
+      empty="No notifications."
     />
   );
 }

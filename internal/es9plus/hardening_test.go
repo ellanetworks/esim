@@ -194,6 +194,13 @@ func TestProfileMetadataIsSnapshotPerOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	changed := testType()
+	changed.Metadata.ServiceProviderName = "Renamed"
+
+	if err := e.db.UpdateProfileType(ctx, changed, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+
 	s2 := authenticated(t, l, mid)
 
 	if got := s2.ProfileMetadata.ServiceProviderName; got != s1.ProfileMetadata.ServiceProviderName {

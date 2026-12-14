@@ -138,9 +138,9 @@ describe("AuditLogs", () => {
     ).toBeInTheDocument();
   });
 
-  it("lets an Auditor update the retention policy", async () => {
+  it("lets an Admin update the retention policy", async () => {
     const calls = serve();
-    renderAt("/audit-logs", auditorAuth);
+    renderAt("/audit-logs");
 
     await screen.findByText("7");
     fireEvent.click(
@@ -163,9 +163,9 @@ describe("AuditLogs", () => {
     ]);
   });
 
-  it("does not let other roles edit the retention policy", async () => {
+  it("does not let an Auditor edit the retention policy", async () => {
     serve();
-    renderAt("/audit-logs");
+    renderAt("/audit-logs", auditorAuth);
 
     await screen.findByText("7");
     const edit = screen.getByRole("button", {

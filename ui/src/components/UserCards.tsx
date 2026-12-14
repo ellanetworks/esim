@@ -24,10 +24,10 @@ import {
   Close as CloseIcon,
   ContentCopy as ContentCopyIcon,
   Delete as DeleteIcon,
-  Edit as EditIcon,
 } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { EditButton } from "@/components/InfoCard";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 import EditDialog from "@/components/EditDialog";
@@ -56,7 +56,10 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Box
       sx={{
-        display: "flex",
+        display: "grid",
+        gridTemplateColumns: "subgrid",
+        gridColumn: "1 / -1",
+        columnGap: 2,
         alignItems: "center",
         py: 0.75,
         "&:not(:last-child)": {
@@ -65,13 +68,12 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
         },
       }}
     >
-      <Typography
-        variant="body2"
-        sx={{ color: "text.secondary", minWidth: 120, flexShrink: 0, mr: 2 }}
-      >
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
         {label}
       </Typography>
-      {children}
+      <Box sx={{ display: "flex", alignItems: "center", minWidth: 0 }}>
+        {children}
+      </Box>
     </Box>
   );
 }
@@ -106,77 +108,74 @@ export function UserAccountCard({
         <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
           Account
         </Typography>
-        <InfoRow label="Email">
-          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-            {user.email}
-          </Typography>
-        </InfoRow>
-        <InfoRow label="Role">
-          <Chip
-            size="small"
-            label={roleLabels[user.role_id]}
-            color={roleChipColor(user.role_id)}
-            variant="outlined"
-          />
-          {fromGroups && (
-            <Tooltip title="Updated from the user's groups at each login.">
-              <Chip size="small" label="From groups" sx={{ ml: 1 }} />
-            </Tooltip>
-          )}
-          <Box sx={{ flex: 1 }} />
-          <Tooltip title={editRoleReason ?? ""}>
-            <span>
-              <IconButton
-                size="small"
-                onClick={onEditRole}
-                aria-label="Edit role"
-                disabled={editRoleReason !== undefined}
-              >
-                <EditIcon
-                  fontSize="small"
-                  color={editRoleReason === undefined ? "primary" : "disabled"}
-                />
-              </IconButton>
-            </span>
-          </Tooltip>
-        </InfoRow>
-        <InfoRow label="Sign-in">
-          <Stack direction="row" spacing={1}>
-            {signInMethods(user).map((method) => (
-              <Chip
-                key={method}
-                size="small"
-                label={method}
-                variant="outlined"
-              />
-            ))}
-            {signInMethods(user).length === 0 && (
-              <Typography variant="body2" color="textSecondary">
-                Single sign-on, not linked yet
-              </Typography>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "max-content minmax(0, 1fr)",
+          }}
+        >
+          <InfoRow label="Email">
+            <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+              {user.email}
+            </Typography>
+          </InfoRow>
+          <InfoRow label="Role">
+            <Chip
+              size="small"
+              label={roleLabels[user.role_id]}
+              color={roleChipColor(user.role_id)}
+              variant="outlined"
+            />
+            {fromGroups && (
+              <Tooltip title="Updated from the user's groups at each login.">
+                <Chip size="small" label="From groups" sx={{ ml: 1 }} />
+              </Tooltip>
             )}
-          </Stack>
-          <Box sx={{ flex: 1 }} />
-          {onUnlink && user.oidc_linked && (
-            <Tooltip title={unlinkReason ?? ""}>
-              <span>
-                <Button
+            <Box sx={{ flex: 1 }} />
+            <EditButton
+              label="Edit role"
+              onClick={onEditRole}
+              disabledReason={editRoleReason}
+            />
+          </InfoRow>
+          <InfoRow label="Sign-in">
+            <Stack direction="row" spacing={1}>
+              {signInMethods(user).map((method) => (
+                <Chip
+                  key={method}
                   size="small"
-                  color="error"
-                  onClick={onUnlink}
-                  disabled={unlinkReason !== undefined}
-                >
-                  Unlink
-                </Button>
-              </span>
-            </Tooltip>
-          )}
-          {link && !user.oidc_linked && (
-            <Button size="small" href={link.href} onClick={link.onClick}>
-              {link.label}
-            </Button>
-          )}
-        </InfoRow>
+                  label={method}
+                  variant="outlined"
+                />
+              ))}
+              {signInMethods(user).length === 0 && (
+                <Typography variant="body2" color="textSecondary">
+                  Single sign-on, not linked yet
+                </Typography>
+              )}
+            </Stack>
+            <Box sx={{ flex: 1 }} />
+            {onUnlink && user.oidc_linked && (
+              <Tooltip title={unlinkReason ?? ""}>
+                <span>
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={onUnlink}
+                    disabled={unlinkReason !== undefined}
+                  >
+                    Unlink
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+            {link && !user.oidc_linked && (
+              <Button size="small" href={link.href} onClick={link.onClick}>
+                {link.label}
+              </Button>
+            )}
+          </InfoRow>
+        </Box>
       </CardContent>
     </Card>
   );

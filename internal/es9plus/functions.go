@@ -302,7 +302,17 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 		return nil, nil, err
 	}
 
-	if st := eligible(&signed.EUICCInfo2, profile); st != nil {
+	metadata, err := s.orderMetadata(ctx, order, profile)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	md, err := rspasn1.DecodeStoreMetadataRequest(metadata)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if st := eligible(&signed.EUICCInfo2, profile, md.ProfilePolicyRules); st != nil {
 		if err := s.cfg.DB.SetProfileState(ctx, order.ProfileID, []db.ProfileState{db.StateReleased, db.StateDownloaded},
 			db.StateError, s.cfg.Now()); err != nil {
 			return nil, nil, err
@@ -311,11 +321,6 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 		s.auditError(ctx, r, actor, order.ICCID, st.Error())
 
 		return nil, st, nil
-	}
-
-	metadata, err := s.orderMetadata(ctx, order, profile)
-	if err != nil {
-		return nil, nil, err
 	}
 
 	smdpSigned2 := rspasn1.SmdpSigned2{TransactionID: req.TransactionID, CCRequiredFlag: order.CCRequired}
@@ -480,19 +485,48 @@ func (s *Server) orderMetadata(ctx context.Context, o db.Order, p db.Profile) ([
 		return nil, err
 	}
 
-	return s.profileMetadata(p)
+	t, err := s.cfg.DB.GetProfileTypeSettings(ctx, p.ProfileType)
+	if err != nil {
+		return nil, err
+	}
+
+	return profileMetadata(p, t.Metadata)
 }
 
 // SGP.22 v2.5 section 5.5.3
-func (s *Server) profileMetadata(p db.Profile) ([]byte, error) {
-	m := rspasn1.StoreMetadataRequest{ServiceProviderName: p.SPN, ProfileName: p.ProfileName}
+func profileMetadata(p db.Profile, md upp.Metadata) ([]byte, error) {
+	m := rspasn1.StoreMetadataRequest{ServiceProviderName: md.ServiceProviderName, ProfileName: md.ProfileName}
 	copy(m.ICCID[:], upp.EncodeICCID(p.ICCID))
 
-	for _, ev := range []int{rspasn1.NotificationEnable, rspasn1.NotificationDisable, rspasn1.NotificationDelete} {
+	if iconType, ok := upp.IconTypeOf(md.Icon); ok {
+		n := int64(iconType)
+		m.IconType, m.Icon = &n, md.Icon
+	}
+
+	for _, c := range md.Notifications {
+		var events []int
+		for _, ev := range c.Events {
+			events = append(events, ev.Bit())
+		}
+
 		m.NotificationConfigurationInfo = append(m.NotificationConfigurationInfo, rspasn1.NotificationConfigurationInformation{
-			ProfileManagementOperation: rspasn1.NotificationEvent(ev),
-			NotificationAddress:        s.cfg.Address,
+			ProfileManagementOperation: rspasn1.NamedBits(events...),
+			NotificationAddress:        c.Address,
 		})
+	}
+
+	if md.ProfileOwner {
+		m.ProfileOwner = &rspasn1.OperatorID{MCCMNC: upp.EncodeHomePLMN(p.IMSI, p.MNCLength)}
+	}
+
+	if len(md.PPRs) > 0 {
+		var bits []int
+		for _, r := range md.PPRs {
+			bits = append(bits, r.Bit())
+		}
+
+		rules := rspasn1.NamedBits(bits...)
+		m.ProfilePolicyRules = &rules
 	}
 
 	return m.Encode()
@@ -667,11 +701,11 @@ func (s *Server) bindBPP(ctx context.Context, o db.Order, sess db.RSPSession, eu
 		}
 	}
 
-	pkg, err := s.cfg.DB.ProfileUPP(ctx, o.ProfileID)
+	ppp, ppk, err := s.cfg.DB.ProfilePackage(ctx, o.ProfileID)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(pkg)
+	defer ppk.Zeroize()
 
 	eid, err := hex.DecodeString(sess.EID)
 	if err != nil {
@@ -684,7 +718,7 @@ func (s *Server) bindBPP(ctx context.Context, o db.Order, sess db.RSPSession, eu
 	}
 
 	return bpp.Bind(bpp.BindInput{
-		TransactionID: txid, EUICCOtpk: euiccOtpk, EID: eid, ConfigureISDP: cfg, StoreMetadata: sess.ProfileMetadata, UPP: pkg,
+		TransactionID: txid, EUICCOtpk: euiccOtpk, EID: eid, ConfigureISDP: cfg, StoreMetadata: sess.ProfileMetadata, PPP: ppp, PPK: ppk,
 		Signer: signerPb, KeyAgreement: s.cfg.Credentials.KeyAgreement,
 	})
 }

@@ -107,11 +107,11 @@ var permissions = map[db.Role][]Permission{
 	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
 		PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings,
 		PermUpdateSessionSettings, PermManageEncryption,
-		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention,
+		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
 	}),
 	db.RoleReadOnly:       readPermissions,
 	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
-	db.RoleAuditor:        {PermSelf, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention},
+	db.RoleAuditor:        {PermSelf, PermListAuditLogs, PermGetAuditRetention},
 }
 
 func allowed(role db.Role, perm Permission) bool {

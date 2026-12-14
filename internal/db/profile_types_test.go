@@ -20,11 +20,17 @@ func testProfileType(name string) upp.Type {
 			PLMN:               upp.PLMN{MCC: "001", MNC: "01"},
 			AccessTechnologies: []upp.AccessTechnology{upp.AccessEUTRAN, upp.AccessNGRAN},
 		}},
-		OPLMNwAcT:    []upp.PLMNAccess{},
-		FPLMN:        []upp.PLMN{{MCC: "999", MNC: "99"}},
-		USIMServices: []int{2},
-		ISIMServices: []int{},
-		PIN:          upp.PINPolicy{PIN1Enabled: true, PINAttempts: 3, PUKAttempts: 10},
+		OPLMNwAcT:            []upp.PLMNAccess{},
+		FPLMN:                []upp.PLMN{{MCC: "999", MNC: "99"}},
+		USIMServices:         []int{2},
+		ISIMServices:         []int{},
+		PIN:                  upp.PINPolicy{PIN1Enabled: true, PINAttempts: 3, PUKAttempts: 10},
+		AllowFieldTestEUICCs: true,
+		Metadata: upp.Metadata{
+			ServiceProviderName: "Ella", ProfileName: name, Icon: []byte{0xff, 0xd8, 0xff, 0xe0}, ProfileOwner: true,
+			PPRs:          []upp.PPR{upp.PPR1, upp.PPR2},
+			Notifications: []upp.NotificationConfig{{Address: "smdp.example.com", Events: []upp.NotificationEvent{upp.EventEnable}}},
+		},
 	}
 }
 
@@ -61,7 +67,10 @@ func TestProfileTypes(t *testing.T) {
 		t.Fatalf("GetProfileTypeSettings missing = %v", err)
 	}
 
-	sparse := upp.Type{Name: "sparse", SUCIScheme: upp.SUCINone, PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10}}
+	sparse := upp.Type{
+		Name: "sparse", SUCIScheme: upp.SUCINone, PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10},
+		Metadata: upp.Metadata{ProfileName: "sparse"},
+	}
 	if _, err := d.CreateProfileType(ctx, sparse, now); err != nil {
 		t.Fatalf("CreateProfileType sparse: %v", err)
 	}
@@ -128,5 +137,28 @@ func TestProfileTypeConstraints(t *testing.T) {
 
 	if _, err := d.CreateProfileType(ctx, bad, time.Now()); err == nil {
 		t.Fatal("out of range PIN attempts stored")
+	}
+}
+
+func TestProfileTypeMetadataConstraints(t *testing.T) {
+	ctx := t.Context()
+	d := openTestDB(t)
+
+	ty := testProfileType("rules")
+	ty.Metadata.ProfileOwner = false
+
+	if _, err := d.CreateProfileType(ctx, ty, time.Now()); err == nil {
+		t.Fatal("a profile type with PPRs and no profile owner was stored")
+	}
+
+	ty.Metadata.PPRs = []upp.PPR{}
+
+	if _, err := d.CreateProfileType(ctx, ty, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := d.GetProfileTypeSettings(ctx, "rules")
+	if err != nil || len(got.Metadata.PPRs) != 0 || got.Metadata.PPRs == nil || got.Metadata.ProfileOwner {
+		t.Fatalf("GetProfileTypeSettings = %+v, %v", got.Metadata, err)
 	}
 }

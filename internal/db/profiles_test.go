@@ -8,6 +8,8 @@ import (
 	"maps"
 	"testing"
 	"time"
+
+	"github.com/ellanetworks/esim/internal/bpp"
 )
 
 var (
@@ -64,7 +66,7 @@ func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
 
 	var ki, opc, codes, pkg, mid, cc []byte
 
-	if err := d.writer.QueryRowContext(ctx, `SELECT p.ki, p.opc, p.codes, p.upp, o.matching_id, o.cc_hash FROM profiles p
+	if err := d.writer.QueryRowContext(ctx, `SELECT p.ki, p.opc, p.codes, p.ppp, o.matching_id, o.cc_hash FROM profiles p
 		JOIN download_orders o ON o.profile_id = p.id`).Scan(&ki, &opc, &codes, &pkg, &mid, &cc); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
 		{"ki", ki, kiFor("89000123456789012341")},
 		{"opc", opc, testOPc},
 		{"codes", codes, []byte("87654321")},
-		{"upp", pkg, testUPP},
+		{"ppp", pkg, testUPP},
 		{"matching_id", mid, []byte("MATCH-ME")},
 		{"cc_hash", cc, bytes.Repeat([]byte{7}, 32)},
 	} {
@@ -95,6 +97,26 @@ func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
 	o, err := d.OrderByMatchingID(ctx, "MATCH-ME")
 	if err != nil || o.MatchingID != "MATCH-ME" || !o.CCRequired {
 		t.Fatalf("OrderByMatchingID = %+v, %v", o, err)
+	}
+
+	ppp, ppk, err := d.ProfilePackage(ctx, o.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if upp, err := bpp.Unprotect(ppp, ppk); err != nil || !bytes.Equal(upp, testUPP) {
+		t.Fatalf("Unprotect = %v", err)
+	}
+
+	createTestProfile(t, d, "89000123456789012358", "001010123456790")
+
+	other, err := d.GetProfile(ctx, "89000123456789012358")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, otherPPK, err := d.ProfilePackage(ctx, other.ID); err != nil || *otherPPK == *ppk {
+		t.Fatalf("two profiles share profile protection keys: %v", err)
 	}
 }
 
@@ -318,7 +340,6 @@ func TestProfileKeepsTypeSnapshot(t *testing.T) {
 	if _, err := d.CreateProfile(ctx, NewProfile{
 		Profile: Profile{
 			ProfileType: "snap", ICCID: "89000123456789012341", IMSI: "001010123456789", MNCLength: 2, ISIM: true,
-			SPN: "Ella", ProfileName: "snap",
 		},
 		Ki: testKi, OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678"},
 	}, time.Now()); err != nil {
@@ -335,7 +356,7 @@ func TestProfileKeepsTypeSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !p.ISIM || p.SPN != "Ella" || p.ProfileName != "snap" {
+	if !p.ISIM {
 		t.Fatalf("profile %+v lost the snapshot of its type", p)
 	}
 }

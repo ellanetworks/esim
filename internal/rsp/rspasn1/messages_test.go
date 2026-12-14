@@ -5,6 +5,7 @@ import (
 	"encoding/asn1"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,9 @@ func init() {
 	register("InitialiseSecureChannelRequest", func(b []byte) (any, error) { return DecodeInitialiseSecureChannelRequest(b) }, func(v any) ([]byte, error) { return v.(*InitialiseSecureChannelRequest).Encode() })
 	register("BoundProfilePackage", func(b []byte) (any, error) { return DecodeBoundProfilePackage(b) }, func(v any) ([]byte, error) { return v.(*BoundProfilePackage).Encode() })
 	register("ConfigureISDPRequest", func(b []byte) (any, error) { return DecodeConfigureISDPRequest(b) }, func(v any) ([]byte, error) { return v.(*ConfigureISDPRequest).Encode() })
+	register("ReplaceSessionKeysRequest", func(b []byte) (any, error) { return DecodeReplaceSessionKeysRequest(b) }, func(v any) ([]byte, error) {
+		return v.(*ReplaceSessionKeysRequest).Encode()
+	})
 	register("CancelSessionResponse", func(b []byte) (any, error) { return DecodeCancelSessionResponse(b) }, func(v any) ([]byte, error) { return v.(*CancelSessionResponse).Encode() })
 	register("RemoteProfileProvisioningRequest", func(b []byte) (any, error) { return DecodeRemoteProfileProvisioningRequest(b) }, func(v any) ([]byte, error) {
 		return v.(*RemoteProfileProvisioningRequest).Encode()
@@ -90,6 +94,13 @@ func TestMessageVectors(t *testing.T) {
 			},
 		},
 		{
+			"StoreMetadataRequest profile owner and PPR2", "StoreMetadataRequest", "bf251d5a0a00000000000000000000910153920150b705800392f91899020520",
+			&StoreMetadataRequest{
+				ServiceProviderName: "S", ProfileName: "P", ProfileOwner: &OperatorID{MCCMNC: []byte{0x92, 0xf9, 0x18}},
+				ProfilePolicyRules: ptr(NamedBits(PPR2)),
+			},
+		},
+		{
 			"StoreMetadataRequest test class", "StoreMetadataRequest", "bf25155a0a00000000000000000000910153920150950100",
 			&StoreMetadataRequest{ServiceProviderName: "S", ProfileName: "P", ProfileClass: ptr(ProfileClassTest)},
 		},
@@ -129,6 +140,13 @@ func TestMessageVectors(t *testing.T) {
 		},
 		{"ConfigureISDPRequest empty", "ConfigureISDPRequest", "bf2400", &ConfigureISDPRequest{}},
 		{"ConfigureISDPRequest with OID", "ConfigureISDPRequest", "bf2407b805060388370a", &ConfigureISDPRequest{DPOID: smdpOID}},
+		{
+			"ReplaceSessionKeysRequest", "ReplaceSessionKeysRequest",
+			"bf2636" + "8010" + strings.Repeat("22", 16) + "8110" + strings.Repeat("00", 16) + "8210" + strings.Repeat("11", 16),
+			&ReplaceSessionKeysRequest{
+				InitialMACChainingValue: bytes.Repeat([]byte{0x22}, 16), PPKENC: make([]byte, 16), PPKCMAC: bytes.Repeat([]byte{0x11}, 16),
+			},
+		},
 		{
 			"CancelSessionResponse ok", "CancelSessionResponse", "bf4114a012300c80020102810388370a8201015f3701aa",
 			&CancelSessionResponse{Ok: &CancelSessionResponseOk{
@@ -240,6 +258,7 @@ func TestAuthenticateClientRequestUseMatchingIDForACR(t *testing.T) {
 func TestMessageRejections(t *testing.T) {
 	for _, tc := range []struct{ name, typ, hex string }{
 		{"hashCc too short", "EUICCSigned2", "30098001015f490104040100"},
+		{"ppkEnc too short", "ReplaceSessionKeysRequest", "bf2626" + "8010" + strings.Repeat("22", 16) + "8100" + "8210" + strings.Repeat("11", 16)},
 		{"PrepareDownloadResponse two alternatives", "PrepareDownloadResponse", "bf2110a106800101020102a106800101020102"},
 		{"icon without type", "StoreMetadataRequest", "bf25185a0a0000000000000000000091015392015094020000"},
 		{"spn too long", "StoreMetadataRequest", tlv("bf25", "5a0a00000000000000000000", tlv("91", utf8Hex("012345678901234567890123456789012")), "920150")},
