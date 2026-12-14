@@ -19,14 +19,15 @@ nav = [
   { "How-to Guides" = [
     "how_to/index.md",
     { "Install" = "how_to/install.md" },
+    { "Deploy in the Cloud" = "how_to/deploy_in_the_cloud.md" },
     { "Mint Lab Certificates" = "how_to/mint_lab_certificates.md" },
-    { "Run a Test Download" = "how_to/run_a_test_download.md" },
     { "Connect an Operator" = "how_to/connect_an_operator.md" },
     { "Configure Single Sign-On" = "how_to/configure_single_sign_on.md" },
     { "Manage Single Sign-On Users" = "how_to/manage_single_sign_on_users.md" },
     { "Backup and Restore" = "how_to/back_up_and_restore.md" },
     { "Use an HSM" = "how_to/use_an_hsm.md" },
     { "Change the Encryption Key" = "how_to/change_the_encryption_key.md" },
+    { "Upgrade" = "how_to/upgrade.md" },
   ] },
   { "Reference" = [
     "reference/index.md",

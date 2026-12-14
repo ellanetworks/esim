@@ -39,3 +39,20 @@ spec:
         limits:
           cpu: 100m
           memory: 64Mi
+    {{- if .Values.es9plus.enabled }}
+    - name: es9plus
+      image: "{{ .Values.tests.image.repository }}:{{ .Values.tests.image.tag }}"
+      command: ["curl", "--insecure", "--silent", "--show-error", "--max-time", "10", "--output", "/dev/null", "https://{{ include "ella-esim.fullname" . }}-es9plus:443/"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+    {{- end }}

@@ -137,7 +137,7 @@ Click **Create**. The profile shows in the list, in the **Available** state.
 
 ## 7. Create a download order
 
-Click the profile, then click **Create Order**. Keep the fields empty, and click **Create**.
+Click the profile, then click **Create** in the **Download Order** card. Keep the fields empty, and click **Create**.
 
 The **Download Order** card shows the activation code, `LPA:1$smdp.example.com$<matching ID>`, and its QR code. Note the matching ID.
 

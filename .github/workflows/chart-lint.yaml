@@ -47,3 +47,4 @@ jobs:
           helm template ella-esim charts/ella-esim --namespace ella --set ingress.enabled=true --set ingress.host=ella.example.com > /dev/null
           helm template ella-esim charts/ella-esim --namespace ella --set api.tls.secretName=api-tls > /dev/null
           helm template ella-esim charts/ella-esim --namespace ella --set serviceMonitor.enabled=true > /dev/null
+          helm template ella-esim charts/ella-esim --namespace ella --set smdp.address=smdp.example.com --set smdp.ci.secretName=ci --set signing.dpauth.secretName=dpauth --set signing.dppb.secretName=dppb --set es9plus.enabled=true --set es9plus.tls.secretName=dptls --set es2plus.enabled=true --set es2plus.tls.secretName=es2plus-tls > /dev/null

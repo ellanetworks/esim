@@ -74,6 +74,14 @@ spec:
           ports:
             - name: http
               containerPort: 5040
+            {{- if .Values.es9plus.enabled }}
+            - name: https-es9plus
+              containerPort: 5043
+            {{- end }}
+            {{- if .Values.es2plus.enabled }}
+            - name: https-es2plus
+              containerPort: 5041
+            {{- end }}
           startupProbe:
             httpGet:
               scheme: {{ include "ella-esim.apiScheme" . }}
@@ -115,6 +123,27 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.smdp.address }}
+            - name: ci
+              mountPath: /secrets/ci
+              readOnly: true
+            {{- end }}
+            {{- if .Values.es9plus.enabled }}
+            - name: dpauth
+              mountPath: /tls/dpauth
+              readOnly: true
+            - name: dppb
+              mountPath: /tls/dppb
+              readOnly: true
+            - name: es9plus-tls
+              mountPath: /tls/es9plus
+              readOnly: true
+            {{- end }}
+            {{- if .Values.es2plus.enabled }}
+            - name: es2plus-tls
+              mountPath: /tls/es2plus
+              readOnly: true
+            {{- end }}
             {{- if include "ella-esim.encryptionSecret" . }}
             - name: encryption-key
               mountPath: /secrets/encryption
@@ -130,12 +159,39 @@ spec:
         - name: api-tls
           secret:
             secretName: {{ .Values.api.tls.secretName }}
+            defaultMode: 0440
         {{- end }}
         - name: config
           configMap:
             name: {{ include "ella-esim.fullname" . }}
         - name: tmp
           emptyDir: {}
+        {{- if .Values.smdp.address }}
+        - name: ci
+          secret:
+            secretName: {{ .Values.smdp.ci.secretName }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.es9plus.enabled }}
+        - name: dpauth
+          secret:
+            secretName: {{ .Values.signing.dpauth.secretName }}
+            defaultMode: 0440
+        - name: dppb
+          secret:
+            secretName: {{ .Values.signing.dppb.secretName }}
+            defaultMode: 0440
+        - name: es9plus-tls
+          secret:
+            secretName: {{ .Values.es9plus.tls.secretName }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.es2plus.enabled }}
+        - name: es2plus-tls
+          secret:
+            secretName: {{ .Values.es2plus.tls.secretName }}
+            defaultMode: 0440
+        {{- end }}
         {{- if include "ella-esim.encryptionSecret" . }}
         - name: encryption-key
           secret:
