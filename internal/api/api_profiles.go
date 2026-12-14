@@ -299,8 +299,7 @@ func CreateProfile(a *auth) http.Handler {
 		_, err = cfg.Profiles.CreateProfile(actx, db.NewProfile{
 			Profile: db.Profile{
 				ProfileType: pt.Name, ICCID: s.ICCID, IMSI: s.IMSI, MNCLength: s.MNCLength, MSISDN: s.MSISDN,
-				IMSDomain: s.IMSDomain, SUCI: s.SUCI, LastUsedSQN: s.LastUsedSQN, ISIM: pt.ISIM, SPN: pt.SPN,
-				ProfileName: pt.Name,
+				IMSDomain: s.IMSDomain, SUCI: s.SUCI, LastUsedSQN: s.LastUsedSQN, ISIM: pt.ISIM,
 			},
 			Ki: s.Ki, OPc: s.OPc, UPP: pkg,
 			Codes: db.ProfileCodes{PIN1: s.PIN1, PUK1: s.PUK1, PIN2: res.PIN2, PUK2: res.PUK2, ADM1: res.ADM1},

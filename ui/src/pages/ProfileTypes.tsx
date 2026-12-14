@@ -99,6 +99,7 @@ export default function ProfileTypes() {
           <Tooltip title={createReason ?? ""}>
             <span>
               <Button
+                size="small"
                 variant="contained"
                 color="success"
                 onClick={() => setCreating(true)}

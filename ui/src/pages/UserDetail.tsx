@@ -107,6 +107,7 @@ export default function UserDetail() {
           <Tooltip title={self ? SELF_DELETE_REASON : ""}>
             <span>
               <Button
+                size="small"
                 variant="outlined"
                 color="error"
                 onClick={() => setEditing("delete")}

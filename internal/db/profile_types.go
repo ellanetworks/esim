@@ -21,7 +21,30 @@ type ProfileType struct {
 }
 
 type profileTypeRow struct {
-	hplmnwact, oplmnwact, fplmn, usimServices, isimServices string
+	hplmnwact, oplmnwact, fplmn, usimServices, isimServices, notifications string
+	icon                                                                   []byte
+	pprs                                                                   int
+}
+
+func pprMask(pprs []upp.PPR) int {
+	mask := 0
+	for _, p := range pprs {
+		mask |= 1 << p.Bit()
+	}
+
+	return mask
+}
+
+func pprList(mask int) []upp.PPR {
+	list := []upp.PPR{}
+
+	for _, p := range upp.PPRs {
+		if mask&(1<<p.Bit()) != 0 {
+			list = append(list, p)
+		}
+	}
+
+	return list
 }
 
 func encodeProfileType(t upp.Type) (profileTypeRow, error) {
@@ -39,11 +62,18 @@ func encodeProfileType(t upp.Type) (profileTypeRow, error) {
 		{&row.fplmn, nonNil(t.FPLMN)},
 		{&row.usimServices, nonNil(t.USIMServices)},
 		{&row.isimServices, nonNil(t.ISIMServices)},
+		{&row.notifications, nonNil(t.Metadata.Notifications)},
 	} {
 		b, err := json.Marshal(f.v)
 		errs = append(errs, err)
 		*f.dst = string(b)
 	}
+
+	if len(t.Metadata.Icon) > 0 {
+		row.icon = t.Metadata.Icon
+	}
+
+	row.pprs = pprMask(t.Metadata.PPRs)
 
 	return row, errors.Join(errs...)
 }
@@ -67,10 +97,12 @@ func (d *DB) CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	return write(ctx, d, "create profile type", func(tx querier) (int64, error) {
 		res, err := tx.ExecContext(ctx, `INSERT INTO profile_types (name, isim, suci_scheme, spn, smsc_address,
 			hplmnwact, oplmnwact, fplmn, usim_services, isim_services, pin1_enabled, pin_attempts, puk_attempts,
-			refuse_field_test_euiccs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name,
+			allow_field_test_euiccs, metadata_spn, metadata_profile_name, icon, profile_owner, pprs, notifications, created_at,
+			updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.Name,
 			t.ISIM, string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices,
-			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.RefuseFieldTestEUICCs, now.UnixNano(),
-			now.UnixNano())
+			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.AllowFieldTestEUICCs,
+			t.Metadata.ServiceProviderName, t.Metadata.ProfileName, row.icon, t.Metadata.ProfileOwner, row.pprs, row.notifications,
+			now.UnixNano(), now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintUnique) {
 			return 0, ErrDuplicate
 		}
@@ -153,9 +185,12 @@ func (d *DB) UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) (
 	return d.exec(ctx, "update profile type", func(tx querier) error {
 		res, err := tx.ExecContext(ctx, `UPDATE profile_types SET isim = ?, suci_scheme = ?, spn = ?,
 			smsc_address = ?, hplmnwact = ?, oplmnwact = ?, fplmn = ?, usim_services = ?, isim_services = ?,
-			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, refuse_field_test_euiccs = ?, updated_at = ? WHERE name = ?`,
+			pin1_enabled = ?, pin_attempts = ?, puk_attempts = ?, allow_field_test_euiccs = ?, metadata_spn = ?,
+			metadata_profile_name = ?, icon = ?, profile_owner = ?, pprs = ?, notifications = ?, updated_at = ? WHERE name = ?`,
 			t.ISIM, string(t.SUCIScheme), t.SPN, t.SMSCAddress, row.hplmnwact, row.oplmnwact, row.fplmn, row.usimServices,
-			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.RefuseFieldTestEUICCs, now.UnixNano(), t.Name)
+			row.isimServices, t.PIN.PIN1Enabled, t.PIN.PINAttempts, t.PIN.PUKAttempts, t.AllowFieldTestEUICCs,
+			t.Metadata.ServiceProviderName, t.Metadata.ProfileName, row.icon, t.Metadata.ProfileOwner, row.pprs, row.notifications,
+			now.UnixNano(), t.Name)
 		if err != nil {
 			return err
 		}
@@ -189,7 +224,8 @@ func (d *DB) DeleteProfileType(ctx context.Context, name string) (err error) {
 }
 
 const profileTypeSettingsColumns = `id, name, isim, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
-	isim_services, pin1_enabled, pin_attempts, puk_attempts, refuse_field_test_euiccs`
+	isim_services, pin1_enabled, pin_attempts, puk_attempts, allow_field_test_euiccs, metadata_spn, metadata_profile_name, icon,
+	profile_owner, pprs, notifications`
 
 const profileTypeColumns = profileTypeSettingsColumns + `,
 	(SELECT COUNT(*) FROM profiles WHERE profiles.profile_type_id = profile_types.id), created_at, updated_at`
@@ -204,12 +240,14 @@ func scanProfileType(s scanner) (ProfileType, error) {
 
 	t := &p.Type
 	if err := s.Scan(&p.ID, &t.Name, &t.ISIM, &scheme, &t.SPN, &t.SMSCAddress, &row.hplmnwact, &row.oplmnwact, &row.fplmn,
-		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &t.RefuseFieldTestEUICCs,
-		&p.ProfileCount, &createdAt, &updatedAt); err != nil {
+		&row.usimServices, &row.isimServices, &t.PIN.PIN1Enabled, &t.PIN.PINAttempts, &t.PIN.PUKAttempts, &t.AllowFieldTestEUICCs,
+		&t.Metadata.ServiceProviderName, &t.Metadata.ProfileName, &row.icon, &t.Metadata.ProfileOwner, &row.pprs,
+		&row.notifications, &p.ProfileCount, &createdAt, &updatedAt); err != nil {
 		return ProfileType{}, err
 	}
 
 	t.SUCIScheme = upp.SUCIScheme(scheme)
+	t.Metadata.Icon, t.Metadata.PPRs = row.icon, pprList(row.pprs)
 
 	for _, f := range []struct {
 		src string
@@ -220,6 +258,7 @@ func scanProfileType(s scanner) (ProfileType, error) {
 		{row.fplmn, &t.FPLMN},
 		{row.usimServices, &t.USIMServices},
 		{row.isimServices, &t.ISIMServices},
+		{row.notifications, &t.Metadata.Notifications},
 	} {
 		if err := json.Unmarshal([]byte(f.src), f.dst); err != nil {
 			return ProfileType{}, err

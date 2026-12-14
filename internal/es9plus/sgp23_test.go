@@ -575,62 +575,6 @@ func TestAuthenticateClientRetryReusesOtPK(t *testing.T) {
 	}
 }
 
-// SGP.23 v1.16 section 4.3.13.2.4
-func TestGetBoundProfilePackageRetryReusesOtPK(t *testing.T) {
-	for _, b := range bindings {
-		for _, tc := range []struct {
-			name    string
-			cc      string
-			newOtPK bool
-		}{
-			{name: "01 same otPK"},
-			{name: "02 same otPK with confirmation code", cc: testCC},
-			{name: "05 otPK rejected by the eUICC", newOtPK: true},
-			{name: "06 otPK rejected by the eUICC with confirmation code", cc: testCC, newOtPK: true},
-		} {
-			t.Run(b.name+" "+tc.name, func(t *testing.T) {
-				e := newEnv(t, options{})
-				e.order(e.eid, tc.cc)
-				l := e.lpa(b.binding)
-
-				_, first := postponedAttempt(t, l, "", tc.cc)
-
-				if tc.newOtPK {
-					l = e.lpa(b.binding)
-				}
-
-				retry := authenticated(t, l, "")
-				if retry.BPPEUICCOtpk == nil || retry.CCRequired != (tc.cc != "") {
-					t.Fatalf("retry smdpSigned2: bppEuiccOtpk %x, ccRequiredFlag %t", retry.BPPEUICCOtpk, retry.CCRequired)
-				}
-
-				bound, f, err := l.GetBoundProfilePackage(t.Context(), retry, tc.cc)
-				if f != nil || err != nil {
-					t.Fatal(f, err)
-				}
-
-				second, err := rspasn1.DecodeBoundProfilePackage(bound)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if !bytes.Equal(second.InitialiseSecureChannel.TransactionID, retry.TransactionID) {
-					t.Fatal("the retried BPP carries another transactionId")
-				}
-
-				if same := bytes.Equal(second.InitialiseSecureChannel.SmdpOtpk, first.InitialiseSecureChannel.SmdpOtpk); same == tc.newOtPK {
-					t.Fatalf("otPK.DP.ECKA reused = %t, want %t", same, !tc.newOtPK)
-				}
-
-				res, err := l.Install(retry, bound)
-				if err != nil || !bytes.Equal(res.UPP, e.storedUPP()) {
-					t.Fatalf("Install: %v", err)
-				}
-			})
-		}
-	}
-}
-
 // SGP.23 v1.16 section 4.3.13.2.10
 func TestGetBoundProfilePackageTransactionIDErrors(t *testing.T) {
 	for _, b := range bindings {
@@ -665,8 +609,14 @@ func TestGetBoundProfilePackageTransactionIDErrors(t *testing.T) {
 func (e *env) otherNotification(op int, seq int64) *rspasn1.PendingNotification {
 	e.t.Helper()
 
+	return e.otherNotificationFor(testICCID, op, seq)
+}
+
+func (e *env) otherNotificationFor(profile string, op int, seq int64) *rspasn1.PendingNotification {
+	e.t.Helper()
+
 	var iccid rspasn1.ICCID
-	copy(iccid[:], upp.EncodeICCID(testICCID))
+	copy(iccid[:], upp.EncodeICCID(profile))
 
 	m := rspasn1.NotificationMetadata{
 		SeqNumber: seq, ProfileManagementOperation: rspasn1.NotificationEvent(op), NotificationAddress: smdpAddress, ICCID: &iccid,

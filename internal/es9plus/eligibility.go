@@ -1,6 +1,8 @@
 package es9plus
 
 import (
+	"encoding/asn1"
+
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
@@ -21,9 +23,18 @@ var (
 
 // SGP.22 v2.5 Annex F
 // SGP.22 v2.5 section 5.6.3
-func eligible(info *rspasn1.EUICCInfo2, p db.Profile) *Status {
-	if p.RefuseFieldTest && info.PPVersion == fieldTestPPVersion {
-		return status(subjectProfileType, reasonStoppedOnWarning, "the profile type refuses Field-Test eUICCs")
+// SGP.22 v2.5 section 5.7.8
+func eligible(info *rspasn1.EUICCInfo2, p db.Profile, pprs *asn1.BitString) *Status {
+	if !p.AllowFieldTest && info.PPVersion == fieldTestPPVersion {
+		return status(subjectProfileType, reasonStoppedOnWarning, "the profile type does not allow Field-Test eUICCs")
+	}
+
+	if pprs != nil && info.ForbiddenProfilePolicyRules != nil {
+		for _, bit := range []int{rspasn1.PPR1, rspasn1.PPR2} {
+			if pprs.At(bit) == 1 && info.ForbiddenProfilePolicyRules.At(bit) == 1 {
+				return status(subjectProfileType, reasonStoppedOnWarning, "the eUICC forbids PPR%d", bit)
+			}
+		}
 	}
 
 	if compareVersion(info.ProfileVersion, minimumProfileVersion) < 0 {

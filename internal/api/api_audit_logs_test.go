@@ -69,17 +69,17 @@ func TestAuditLogRetentionPolicy(t *testing.T) {
 		t.Fatalf("GET retention = %d %s %q", code, result, msg)
 	}
 
-	if code, _, _ := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusForbidden {
-		t.Fatalf("PUT retention as admin = %d", code)
+	if code, _, _ := a.doAs(t, auditor, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusForbidden {
+		t.Fatalf("PUT retention as auditor = %d", code)
 	}
 
 	for _, body := range []string{`{"days": 0}`, `{"days": 3651}`, `{"days": "7"}`} {
-		if code, _, _ := a.doAs(t, auditor, http.MethodPut, "/api/v1/logs/audit/retention", body); code != http.StatusBadRequest {
+		if code, _, _ := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", body); code != http.StatusBadRequest {
 			t.Errorf("PUT retention %s = %d, want %d", body, code, http.StatusBadRequest)
 		}
 	}
 
-	if code, _, msg := a.doAs(t, auditor, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusOK {
+	if code, _, msg := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusOK {
 		t.Fatalf("PUT retention = %d %q", code, msg)
 	}
 
@@ -89,7 +89,7 @@ func TestAuditLogRetentionPolicy(t *testing.T) {
 	}
 
 	if got := a.auditEvents(t, "update_audit_log_retention_policy"); !slices.Equal(got,
-		[]string{"auditor@example.com: User updated audit log retention policy to 30 days"}) {
+		[]string{"admin@example.com: User updated audit log retention policy to 30 days"}) {
 		t.Fatalf("audit = %q", got)
 	}
 }

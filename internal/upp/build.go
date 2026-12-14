@@ -20,18 +20,19 @@ type PINPolicy struct {
 }
 
 type Type struct {
-	Name                  string       `json:"name"`
-	ISIM                  bool         `json:"isim"`
-	SUCIScheme            SUCIScheme   `json:"suci_protection_scheme"`
-	SPN                   string       `json:"spn"`
-	SMSCAddress           string       `json:"smsc_address"`
-	HPLMNwAcT             []PLMNAccess `json:"hplmnwact"`
-	OPLMNwAcT             []PLMNAccess `json:"oplmnwact"`
-	FPLMN                 []PLMN       `json:"fplmn"`
-	USIMServices          []int        `json:"usim_services"`
-	ISIMServices          []int        `json:"isim_services"`
-	PIN                   PINPolicy    `json:"pin"`
-	RefuseFieldTestEUICCs bool         `json:"refuse_field_test_euiccs"`
+	Name                 string       `json:"name"`
+	ISIM                 bool         `json:"isim"`
+	SUCIScheme           SUCIScheme   `json:"suci_protection_scheme"`
+	SPN                  string       `json:"spn"`
+	SMSCAddress          string       `json:"smsc_address"`
+	HPLMNwAcT            []PLMNAccess `json:"hplmnwact"`
+	OPLMNwAcT            []PLMNAccess `json:"oplmnwact"`
+	FPLMN                []PLMN       `json:"fplmn"`
+	USIMServices         []int        `json:"usim_services"`
+	ISIMServices         []int        `json:"isim_services"`
+	PIN                  PINPolicy    `json:"pin"`
+	AllowFieldTestEUICCs bool         `json:"allow_field_test_euiccs"`
+	Metadata             Metadata     `json:"-"`
 }
 
 type SUCIParameters struct {

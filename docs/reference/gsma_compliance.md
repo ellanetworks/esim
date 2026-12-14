@@ -35,10 +35,10 @@ Error codes of the ASN.1 binding per behaviour:
 The functions LPAs call to download a profile, over HTTPS with the JSON binding (§6.5) and the ASN.1 binding (§6.6).
 
 - **InitiateAuthentication.** For eUICCs of SGP.22 v2.x.
-- **AuthenticateClient.** Activation code with a MatchingID, Default SM-DP+ with a download order bound to an EID and an empty or omitted MatchingID, and confirmation codes.
-- **GetBoundProfilePackage.** Profile protection with the session keys S-ENC and S-MAC. A retry after a failed attempt reuses the previous otPK.eUICC.ECKA, and the bound profile package is rebound to the new transaction.
-- **HandleNotification.** Profile installation results, and signed install, enable, disable, and delete notifications.
-- **CancelSession.** All reasons. End user postponed and timeout keep the download order.
+- **AuthenticateClient.** Activation codes, Default SM-DP+, and confirmation codes.
+- **GetBoundProfilePackage.** Protected profile packages with PPK-ENC and PPK-MAC per profile.
+- **HandleNotification.** Profile installation results, and install, enable, disable, and delete notifications.
+- **CancelSession.** All reasons.
 
 ### ES8+ (SGP.22 §5.5)
 
@@ -46,18 +46,20 @@ The functions of the bound profile package, which the eUICC runs.
 
 - **InitialiseSecureChannel.**
 - **ConfigureISDP.**
-- **StoreMetadata.** ICCID, service provider name, profile name, and notification addresses for enable, disable, and delete.
+- **StoreMetadata.** Set per [profile type](api/profile_types.md).
+- **ReplaceSessionKeys.**
 - **LoadProfileElements.**
 
-### Download orders (SGP.22 §3.1.6)
+### Downloads (SGP.22 §3.1.3)
 
-The life of a profile download order at the SM-DP+.
+The rules the SM-DP+ applies to profile downloads.
 
 - **MatchingID.** Unique, from `0`–`9`, `A`–`Z`, and `-` (§4.1.1).
-- **Expiry.** A download order past its expiry is refused with `8.8.5` `4.10`. The ASN.1 binding code depends on the protocol version.
-- **Installation errors.** A profile installation result with an error moves the profile to `error`, for every ErrorReason, including `31` and `32`.
+- **Expiry.** A download order past its expiry is refused with `8.8.5` `4.10`.
+- **Installation errors.** An installation result with an error moves the profile to `error`.
 - **Retry limits.** See [ES9+](es9plus.md#limits).
-- **Field-Test eUICCs.** Downloads to eUICCs with ppVersion `255.255.255` are refused with `8.2.5` `4.3` for profile types with `refuse_field_test_euiccs`. See [Profile Types](api/profile_types.md).
+- **Field-Test eUICCs.** Refused with `8.2.5` `4.3` for profile types with `allow_field_test_euiccs` set to `false`.
+- **Forbidden profile policy rules.** Refused with `8.2.5` `4.3`.
 
 ### Certificates and TLS (SGP.22 §2.6, §2.7, §4.5.2)
 
@@ -79,18 +81,12 @@ The SM-DP+ options declared for the SGP.23 v1.16 test cases.
 
 | Option | Description |
 | ------ | ----------- |
-| `O_P_SESSION_KEYS` | Profile protection with the session keys S-ENC and S-MAC |
 | `O_P_REUSE_OTPK` | Reuse of otPK.eUICC.ECKA from a previous unsuccessful download attempt |
 
 ## Not supported
 
-Features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella eSIM does not implement.
+Mandatory features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella eSIM does not implement.
 
-- **ES2+.** Operators order profiles through the [API](api/profiles.md).
-- **ES12 and SM-DS.** Events are not registered on an SM-DS.
-- **Activation Code Retrieval.** An AuthenticateClient request with `useMatchingIdForAcr` is processed as a profile download, and an `ACR-` MatchingID is refused with `8.2.6` `3.8`.
-- **Protected profile packages.** PPK-ENC and PPK-MAC, and the ReplaceSessionKeys function of ES8+.
-- **brainpoolP256r1 and FRP256V1.** For certificates, signatures, key agreement, and TLS.
-- **Profile metadata.** Icons, profile owner, profile policy rules, and the test and provisioning profile classes. The notification configuration is fixed.
-- **Downloads to eUICCs with SGP.22 v3 certificate chains.**
-- **Test options `O_P_ES2+_RETRY` and `O_P_TLS_BRP`.**
+- **ES2+.**
+- **ES12 and SM-DS.**
+- **brainpoolP256r1.** For certificates, signatures, and key agreement.

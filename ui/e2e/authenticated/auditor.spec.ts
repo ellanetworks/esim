@@ -28,6 +28,21 @@ test.describe("Auditor", () => {
     await expect(page.getByText("Auditor", { exact: true })).toBeVisible();
   });
 
+  test("reads the audit logs, but cannot change the retention policy", async ({
+    page,
+  }) => {
+    await page.goto("/audit-logs");
+
+    const edit = page.getByRole("button", {
+      name: "Edit audit log retention",
+    });
+    await expect(edit).toBeDisabled();
+    await edit.locator("..").hover();
+    await expect(page.getByRole("tooltip")).toContainText(REASON);
+  });
+});
+
+test.describe("Admin", () => {
   test("changes the retention policy", async ({ page }) => {
     await page.goto("/audit-logs");
 
@@ -44,20 +59,5 @@ test.describe("Auditor", () => {
     await dialog.getByRole("button", { name: "Update" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText("Retention:")).toContainText(next);
-  });
-});
-
-test.describe("Admin", () => {
-  test("reads the audit logs, but cannot change the retention policy", async ({
-    page,
-  }) => {
-    await page.goto("/audit-logs");
-
-    const edit = page.getByRole("button", {
-      name: "Edit audit log retention",
-    });
-    await expect(edit).toBeDisabled();
-    await edit.locator("..").hover();
-    await expect(page.getByRole("tooltip")).toContainText(REASON);
   });
 });

@@ -8,7 +8,7 @@ import (
 	"github.com/ellanetworks/esim/internal/api"
 )
 
-func TestRefuseFieldTestEUICCs(t *testing.T) {
+func TestAllowFieldTestEUICCs(t *testing.T) {
 	a := newTestAPI(t)
 
 	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profile-types", defaultProfileType); code != http.StatusCreated {
@@ -16,18 +16,18 @@ func TestRefuseFieldTestEUICCs(t *testing.T) {
 	}
 
 	code, result, _ := a.do(t, http.MethodGet, "/api/v1/profile-types/default", "")
-	if got := decode[api.ProfileType](t, result); code != http.StatusOK || got.RefuseFieldTestEUICCs {
+	if got := decode[api.ProfileType](t, result); code != http.StatusOK || got.AllowFieldTestEUICCs == nil || !*got.AllowFieldTestEUICCs {
 		t.Fatalf("default profile type = %d %+v", code, got)
 	}
 
-	refusing := `{"suci_protection_scheme": "none", "smsc_address": "15550199", "refuse_field_test_euiccs": true,
+	refusing := `{"suci_protection_scheme": "none", "smsc_address": "15550199", "allow_field_test_euiccs": false,
 		"pin": {"pin1_enabled": false, "pin_attempts": 3, "puk_attempts": 10}}`
 	if code, _, msg := a.do(t, http.MethodPut, "/api/v1/profile-types/default", refusing); code != http.StatusOK {
 		t.Fatalf("PUT profile type = %d %q", code, msg)
 	}
 
 	code, result, _ = a.do(t, http.MethodGet, "/api/v1/profile-types/default", "")
-	if got := decode[api.ProfileType](t, result); code != http.StatusOK || !got.RefuseFieldTestEUICCs {
+	if got := decode[api.ProfileType](t, result); code != http.StatusOK || got.AllowFieldTestEUICCs == nil || *got.AllowFieldTestEUICCs {
 		t.Fatalf("updated profile type = %d %+v", code, got)
 	}
 }

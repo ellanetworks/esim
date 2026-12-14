@@ -243,6 +243,57 @@ func TestDecryptReferenceBPP(t *testing.T) {
 	}
 }
 
+func TestProtectedReferencePackage(t *testing.T) {
+	bpp, err := rspasn1.DecodeBoundProfilePackage(readHex(t, "bpp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	k, err := ParsePPK(append(append(bytes.Repeat([]byte{0x22}, 16), make([]byte, 16)...), bytes.Repeat([]byte{0x11}, 16)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	upp, err := Unprotect(bytes.Join(unwrap(t, bpp.SequenceOf86), nil), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(upp, readHex(t, "upp")) {
+		t.Fatal("unprotected UPP differs")
+	}
+
+	ppp, err := Protect(upp, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Unprotect(ppp, k)
+	if err != nil || !bytes.Equal(again, upp) {
+		t.Fatalf("Unprotect(Protect) = %v", err)
+	}
+
+	if _, err := Unprotect(ppp[:len(ppp)-1], k); err == nil {
+		t.Fatal("truncated protected package accepted")
+	}
+}
+
+func TestPPKBytes(t *testing.T) {
+	k, err := NewPPK(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ParsePPK(k.Bytes())
+	if err != nil || *got != *k {
+		t.Fatalf("ParsePPK = %v, %v", got, err)
+	}
+
+	if _, err := ParsePPK(k.Bytes()[1:]); err == nil {
+		t.Fatal("47-byte PPK accepted")
+	}
+}
+
 func testChannels(t *testing.T) (*Channel, *Channel) {
 	t.Helper()
 
@@ -359,13 +410,24 @@ func TestBindOpenRebind(t *testing.T) {
 	upp := make([]byte, 3000)
 	_, _ = rand.Read(upp)
 
+	ppk, err := NewPPK(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ppp, err := Protect(upp, ppk)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	in := BindInput{
 		TransactionID: []byte{1, 2, 3},
 		EUICCOtpk:     otSK.PublicKey().Bytes(),
 		EID:           eid,
 		ConfigureISDP: unhex(t, "bf2400"),
 		StoreMetadata: unhex(t, "bf25285a0a89000123456789012341910a4f736d6f636f6d53504e920e4f736d6f636f6d50726f66696c65"),
-		UPP:           upp,
+		PPP:           ppp,
+		PPK:           ppk,
 		Signer:        dpPb,
 	}
 
@@ -381,6 +443,19 @@ func TestBindOpenRebind(t *testing.T) {
 
 	if !bytes.Equal(got.UPP, upp) || !bytes.Equal(got.ConfigureISDP, in.ConfigureISDP) || !bytes.Equal(got.StoreMetadata, in.StoreMetadata) {
 		t.Fatal("opened content differs")
+	}
+
+	if got.PPK == nil || *got.PPK != *ppk {
+		t.Fatal("the PPK read from ReplaceSessionKeys differs")
+	}
+
+	v, err := rspasn1.DecodeBoundProfilePackage(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(bytes.Join(v.SequenceOf86, nil), ppp) {
+		t.Fatal("the bound package does not carry the protected package unchanged")
 	}
 
 	rebound, err := Rebind(bound, []byte{9, 9}, in.EUICCOtpk, dpPb)

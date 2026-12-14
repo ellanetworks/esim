@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/bpp"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/upp"
 	"github.com/mattn/go-sqlite3"
@@ -65,10 +66,8 @@ type Profile struct {
 	SUCI             *upp.SUCIParameters
 	LastUsedSQN      uint64
 	ISIM             bool
-	SPN              string
-	ProfileName      string
 	UPPSize          int
-	RefuseFieldTest  bool
+	AllowFieldTest   bool
 	State            ProfileState
 	DownloadAttempts int
 	CreatedAt        time.Time
@@ -111,12 +110,26 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 	kiHash := KiHash(hashKey, p.Ki)
 	clear(hashKey)
 
+	ppk, err := bpp.NewPPK(nil)
+	if err != nil {
+		return 0, err
+	}
+	defer ppk.Zeroize()
+
+	ppp, err := bpp.Protect(p.UPP, ppk)
+	if err != nil {
+		return 0, err
+	}
+
+	keys := ppk.Bytes()
+	defer clear(keys)
+
 	sealed := map[string][]byte{}
 
 	for _, v := range []struct {
 		secret rowSecret
 		plain  []byte
-	}{{kiSecret, p.Ki}, {opcSecret, p.OPc}, {codesSecret, codes}, {uppSecret, p.UPP}} {
+	}{{kiSecret, p.Ki}, {opcSecret, p.OPc}, {codesSecret, codes}, {pppSecret, ppp}, {ppkSecret, keys}} {
 		if sealed[v.secret.column], err = d.sealSecret(v.plain, v.secret.at(p.ICCID)); err != nil {
 			return 0, err
 		}
@@ -158,10 +171,10 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 		}
 
 		res, err := tx.ExecContext(ctx, `INSERT INTO profiles (profile_type_id, iccid, imsi, mnc_length, msisdn, ims_domain,
-			suci_key_id, suci_public_key, suci_routing_indicator, last_used_sqn, isim, spn, profile_name, ki, ki_hash, opc, codes,
-			upp, upp_size, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			suci_key_id, suci_public_key, suci_routing_indicator, last_used_sqn, isim, ki, ki_hash, opc, codes,
+			ppp, ppk, upp_size, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			typeID, p.ICCID, p.IMSI, p.MNCLength, nullableString(p.MSISDN), nullableString(p.IMSDomain), keyID, publicKey, ri,
-			int64(p.LastUsedSQN), p.ISIM, p.SPN, p.ProfileName, sealed["ki"], kiHash, sealed["opc"], sealed["codes"], sealed["upp"], // #nosec G115
+			int64(p.LastUsedSQN), p.ISIM, sealed["ki"], kiHash, sealed["opc"], sealed["codes"], sealed["ppp"], sealed["ppk"], // #nosec G115
 			len(p.UPP), string(StateAvailable), now.UnixNano(), now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintUnique) && strings.Contains(err.Error(), "profiles.ki_hash") {
 			return 0, ErrDuplicateKi
@@ -180,7 +193,7 @@ func (d *DB) CreateProfile(ctx context.Context, p NewProfile, now time.Time) (_ 
 }
 
 const profileColumns = `p.id, t.name, p.iccid, p.imsi, p.mnc_length, p.msisdn, p.ims_domain, p.suci_key_id, p.suci_public_key,
-	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.spn, p.profile_name, p.upp_size, t.refuse_field_test_euiccs, p.state,
+	p.suci_routing_indicator, p.last_used_sqn, p.isim, p.upp_size, t.allow_field_test_euiccs, p.state,
 	p.download_attempts, p.created_at, p.updated_at`
 
 const profileFrom = ` FROM profiles p JOIN profile_types t ON t.id = p.profile_type_id`
@@ -197,7 +210,7 @@ func scanProfile(s scanner) (Profile, error) {
 	)
 
 	if err := s.Scan(&p.ID, &p.ProfileType, &p.ICCID, &p.IMSI, &p.MNCLength, &msisdn, &domain, &keyID, &publicKey, &ri, &sqn,
-		&p.ISIM, &p.SPN, &p.ProfileName, &p.UPPSize, &p.RefuseFieldTest, &state, &p.DownloadAttempts, &createdAt,
+		&p.ISIM, &p.UPPSize, &p.AllowFieldTest, &state, &p.DownloadAttempts, &createdAt,
 		&updatedAt); err != nil {
 		return Profile{}, err
 	}
@@ -335,32 +348,53 @@ func (d *DB) DeleteProfile(ctx context.Context, iccid string) (err error) {
 	})
 }
 
-func (d *DB) ProfileUPP(ctx context.Context, id int64) (_ []byte, err error) {
-	defer d.observe(ctx, "ProfileUPP", poolRead, &err)()
+func (d *DB) ProfilePackage(ctx context.Context, id int64) (_ []byte, _ *bpp.PPK, err error) {
+	defer d.observe(ctx, "ProfilePackage", poolRead, &err)()
 
 	var (
-		iccid  string
-		sealed []byte
+		iccid                string
+		sealedPPP, sealedPPK []byte
 	)
 
-	if err := d.reader().QueryRowContext(ctx, `SELECT iccid, upp FROM profiles WHERE id = ?`, id).Scan(&iccid, &sealed); err != nil {
+	if err := d.reader().QueryRowContext(ctx, `SELECT iccid, ppp, ppk FROM profiles WHERE id = ?`, id).
+		Scan(&iccid, &sealedPPP, &sealedPPK); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
 
-		return nil, fmt.Errorf("read profile package: %w", err)
+		return nil, nil, fmt.Errorf("read profile package: %w", err)
 	}
 
-	return d.openSecretOf(sealed, uppSecret.at(iccid))
+	return d.openPackage(iccid, sealedPPP, sealedPPK)
+}
+
+func (d *DB) openPackage(iccid string, sealedPPP, sealedPPK []byte) ([]byte, *bpp.PPK, error) {
+	ppp, err := d.openSecretOf(sealedPPP, pppSecret.at(iccid))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	keys, err := d.openSecretOf(sealedPPK, ppkSecret.at(iccid))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(keys)
+
+	ppk, err := bpp.ParsePPK(keys)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return ppp, ppk, nil
 }
 
 func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, err error) {
 	defer d.observe(ctx, "ProfileSecrets", poolRead, &err)()
 
-	var ki, opc, codes, pkg []byte
+	var ki, opc, codes, ppp, ppk []byte
 
-	if err := d.reader().QueryRowContext(ctx, `SELECT ki, opc, codes, upp FROM profiles WHERE iccid = ?`, iccid).
-		Scan(&ki, &opc, &codes, &pkg); err != nil {
+	if err := d.reader().QueryRowContext(ctx, `SELECT ki, opc, codes, ppp, ppk FROM profiles WHERE iccid = ?`, iccid).
+		Scan(&ki, &opc, &codes, &ppp, &ppk); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return NewProfile{}, ErrNotFound
 		}
@@ -375,13 +409,23 @@ func (d *DB) ProfileSecrets(ctx context.Context, iccid string) (_ NewProfile, er
 	for _, v := range []struct {
 		secret rowSecret
 		raw    []byte
-	}{{kiSecret, ki}, {opcSecret, opc}, {codesSecret, codes}, {uppSecret, pkg}} {
+	}{{kiSecret, ki}, {opcSecret, opc}, {codesSecret, codes}} {
 		if plain[v.secret.column], err = d.openSecretOf(v.raw, v.secret.at(iccid)); err != nil {
 			return NewProfile{}, err
 		}
 	}
 
-	p.Ki, p.OPc, p.UPP = plain["ki"], plain["opc"], plain["upp"]
+	pkg, keys, err := d.openPackage(iccid, ppp, ppk)
+	if err != nil {
+		return NewProfile{}, err
+	}
+	defer keys.Zeroize()
+
+	p.Ki, p.OPc = plain["ki"], plain["opc"]
+
+	if p.UPP, err = bpp.Unprotect(pkg, keys); err != nil {
+		return NewProfile{}, err
+	}
 
 	if err := json.Unmarshal(plain["codes"], &p.Codes); err != nil {
 		return NewProfile{}, err

@@ -4,7 +4,7 @@ description: How single sign-on works in Ella eSIM, how it matches users, and it
 
 # Single Sign-On
 
-Users can log in to the UI through the organization's identity provider instead of, or as well as, a password. Ella eSIM works with any OpenID Connect identity provider, such as Microsoft Entra ID, Okta, Ping Identity, Google or Keycloak. To set it up, see [Configure Single Sign-On](../how_to/configure_single_sign_on.md).
+Users can log in through the organization's identity provider. Ella eSIM works with any OpenID Connect identity provider, such as Microsoft Entra ID, Okta, Google or Keycloak. To set it up, see [Configure Single Sign-On](../how_to/configure_single_sign_on.md).
 
 <figure markdown="span">
   ![Login page with single sign-on](../images/sso_login.png){ width="400" }
@@ -13,19 +13,21 @@ Users can log in to the UI through the organization's identity provider instead 
 
 ## Password and single sign-on
 
-| | Password | Single sign-on |
-|---|---|---|
-| Credentials kept by | Ella eSIM | The identity provider, with its own policies, such as multi-factor authentication |
-| Role set by | An Admin | An Admin, or the highest role from the user's groups at the identity provider |
-| Session | 30 days | The session lifetime, 24 hours by default |
-| Access removed by | Deleting the user in Ella eSIM, at once | Removing the user at the identity provider, at the end of their session |
+Users log in with a password, with single sign-on, or both. The two logins differ in who manages the user.
 
-Password login stays when single sign-on is on, and at least one Admin always keeps a password. An identity provider that is down or misconfigured cannot lock everyone out.
+| | Password login | Single sign-on login |
+|---|---|---|
+| Who checks the user's password | Ella eSIM | The identity provider |
+| Who sets the user's role | An Admin | An Admin, or the user's groups at the identity provider |
+| How long a login lasts | 30 days by default | 24 hours by default |
+| How access is removed | Delete the user in Ella eSIM, effective at once | Remove the user at the identity provider, effective when their login expires |
+
+Password login stays available, so a broken identity provider can't lock everyone out.
 
 ## Matching users
 
-A user is matched to their account at the identity provider, not to their email address, so a changed or reused email address does not give access to another user. The email address is used once, to link the account at its first login, only if the identity provider has verified it and the user has no password. A user with a password links from their profile. A provider that does not say whether email addresses are verified, such as Microsoft Entra ID, must be trusted explicitly: anyone who can set their email address there could take over the matching user. An account with no user in Ella eSIM gets one only from a [group mapping](../how_to/manage_single_sign_on_users.md#map-groups-to-roles), within the limit of 50 users.
+Ella eSIM matches a user to their account at the identity provider, not to their email address. The email address only links the two at first login. New users are created from a [group mapping](../how_to/manage_single_sign_on_users.md#map-groups-to-roles).
 
 ## Offboarding
 
-Ella eSIM does not learn when someone is removed at the identity provider. Their session lasts until its lifetime ends, and their API tokens until deleted. A shorter session lifetime narrows that window, at the cost of logging in more often. To end access at once, [offboard the user](../how_to/manage_single_sign_on_users.md#offboard-a-user) in Ella eSIM.
+Ella eSIM isn't told when someone leaves the identity provider. Their session lasts until it expires. To end access at once, [offboard the user](../how_to/manage_single_sign_on_users.md#offboard-a-user) in Ella eSIM.

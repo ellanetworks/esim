@@ -36,12 +36,13 @@ var (
 	kiSecret         = rowSecret{tableProfiles, "ki"}
 	opcSecret        = rowSecret{tableProfiles, "opc"}
 	codesSecret      = rowSecret{tableProfiles, "codes"}
-	uppSecret        = rowSecret{tableProfiles, "upp"}
+	pppSecret        = rowSecret{tableProfiles, "ppp"}
+	ppkSecret        = rowSecret{tableProfiles, "ppk"}
 	matchingIDSecret = rowSecret{tableOrders, "matching_id"}
 	ccHashSecret     = rowSecret{tableOrders, "cc_hash"}
 	bppSecret        = rowSecret{tableOrders, "bpp"}
 	rowSecrets       = []rowSecret{
-		kiSecret, opcSecret, codesSecret, uppSecret, matchingIDSecret, ccHashSecret, bppSecret,
+		kiSecret, opcSecret, codesSecret, pppSecret, ppkSecret, matchingIDSecret, ccHashSecret, bppSecret,
 	}
 )
 

@@ -11,7 +11,7 @@ import (
 
 const testICCID = "89000123456789012341"
 
-func newFailingAuditAPI(t *testing.T) (*testAPI, string) {
+func newFailingAuditAPI(t *testing.T) *testAPI {
 	t.Helper()
 
 	a := newTestAPI(t, withEncryption(&fakeEncryption{term: 1}))
@@ -27,16 +27,14 @@ func newFailingAuditAPI(t *testing.T) (*testAPI, string) {
 		}
 	}
 
-	auditor := a.userLogin(t, "auditor@example.com", db.RoleAuditor)
-
 	dbtest.FailAuditLogs(t, a.path)
 	a.logs.Reset()
 
-	return a, auditor
+	return a
 }
 
 func TestStateChangesFailWithoutTheirAuditLog(t *testing.T) {
-	a, auditor := newFailingAuditAPI(t)
+	a := newFailingAuditAPI(t)
 
 	for _, tc := range []struct {
 		token, method, path, body string
@@ -52,7 +50,7 @@ func TestStateChangesFailWithoutTheirAuditLog(t *testing.T) {
 				t.Fatalf("the user was deleted: %v", err)
 			}
 		}},
-		{auditor, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`, func(t *testing.T) {
+		{a.token, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`, func(t *testing.T) {
 			if days, err := a.store.GetRetentionPolicy(t.Context(), db.CategoryAuditLogs); err != nil || days != 7 {
 				t.Fatalf("days = %d, err %v", days, err)
 			}
@@ -83,7 +81,7 @@ func TestStateChangesFailWithoutTheirAuditLog(t *testing.T) {
 }
 
 func TestSensitiveReadsFailWithoutTheirAuditLog(t *testing.T) {
-	a, _ := newFailingAuditAPI(t)
+	a := newFailingAuditAPI(t)
 
 	for _, path := range []string{
 		"/api/v1/profiles/" + testICCID + "/codes?reason=Support",
@@ -102,7 +100,7 @@ func TestSensitiveReadsFailWithoutTheirAuditLog(t *testing.T) {
 }
 
 func TestLoginFailsWithoutItsAuditLog(t *testing.T) {
-	a, _ := newFailingAuditAPI(t)
+	a := newFailingAuditAPI(t)
 
 	rec := serve(a.handler, request(http.MethodPost, "/api/v1/auth/login", `{"email": "nm@example.com", "password": "correct horse"}`, ""))
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "token") || len(rec.Result().Cookies()) != 0 {
@@ -116,7 +114,7 @@ func TestLoginFailsWithoutItsAuditLog(t *testing.T) {
 }
 
 func TestRotationIsNotReportedWithoutItsAuditLog(t *testing.T) {
-	a, _ := newFailingAuditAPI(t)
+	a := newFailingAuditAPI(t)
 
 	if code, _, _ := a.do(t, http.MethodPost, "/api/v1/encryption/rotate", ""); code != http.StatusInternalServerError {
 		t.Fatalf("rotate = %d", code)

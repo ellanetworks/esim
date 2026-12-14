@@ -17,17 +17,17 @@ An eUICC only accepts an SM-DP+ whose certificates come from a certificate issue
 
 ### Supported eUICCs
 
-Ella eSIM works with eUICCs that support NIST P-256 certificates, as defined in SGP.22 v2.5 (variant O). eUICCs that only support Brainpool curves or v3 certificate chains cannot download.
+Ella eSIM works with eUICCs that support NIST P-256 certificates.
 
 ### Revocation
 
-A CI can revoke a certificate before it expires, for example when its key leaks. Each CI publishes revocation lists (CRLs) of its revoked CI, EUM and SM-DP+ certificates. Revoking an EUM certificate revokes the eUICCs it issued.
+A CI can revoke a certificate before it expires, for example when its key leaks. It publishes the revoked certificates in revocation lists (CRLs).
 
-Without a current CRL, Ella eSIM refuses downloads rather than risk serving a revoked eUICC. It also stops serving downloads when its own certificate is revoked or expires, until it is replaced.
+Ella eSIM refuses downloads to revoked eUICCs. Without a current CRL, it refuses all downloads.
 
 ## Audit Logging
 
-Ella eSIM records security-relevant events as audit records in its database. The UI and the [Audit Logs API](../reference/api/audit_logs.md) show them to Admins and Auditors. These records show who did what and when.
+Ella eSIM records who did what and when in its audit log. Admins and Auditors see it in the UI and the [Audit Logs API](../reference/api/audit_logs.md).
 
 Each audit record contains:
 
@@ -41,7 +41,7 @@ Each audit record contains:
 
 ### Retention
 
-Audit logs are retained for **7 days** by default. The retention period is configurable through the [Audit Logs API](../reference/api/audit_logs.md).
+Audit logs are retained for **7 days** by default.
 
 ## Post-Quantum
 
@@ -49,4 +49,4 @@ Ella eSIM supports post-quantum key exchanges:
 
 - **API and UI**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the client supports it.
 - **ES9+**: TLS uses the classical P-256 key exchange.
-- **Profile binding**: the profile is encrypted with keys agreed over P-256 with the eUICC. SGP.22 has no post-quantum alternative.
+- **Profile binding**: keys are agreed over P-256. SGP.22 has no post-quantum alternative.

@@ -66,7 +66,8 @@ for (const [name, role] of Object.entries(ROLES)) {
       await expect(page.getByText("ECIES Profile A")).toBeVisible();
       for (const label of [
         "Edit applications",
-        "Edit branding and SMS",
+        "Edit service provider name",
+        "Edit SMS",
         "Edit home networks",
         "Edit preferred roaming networks",
         "Edit forbidden networks",
@@ -105,15 +106,16 @@ for (const [name, role] of Object.entries(ROLES)) {
 
       await page.goto(`/profiles/${ICCID}`);
       await expect(
-        page.getByText("The profile has no download order."),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Reveal activation code" }),
+      ).toBeDisabled();
+      await expect(page.getByLabel("QR code not revealed")).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Reveal codes" }),
       ).toBeDisabled();
-      await enabled("Create Order");
+      await enabled("Create");
       await enabled("Delete");
       await expect(
-        page.getByRole("button", { name: "Cancel Order" }),
+        page.getByRole("button", { name: "Cancel", exact: true }),
       ).toBeDisabled();
     });
   });

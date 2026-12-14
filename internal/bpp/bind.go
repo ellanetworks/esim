@@ -24,7 +24,8 @@ type BindInput struct {
 	EID           []byte
 	ConfigureISDP []byte
 	StoreMetadata []byte
-	UPP           []byte
+	PPP           []byte
+	PPK           *PPK
 	Signer        crypto.Signer
 	KeyAgreement  KeyAgreement
 	Rand          io.Reader
@@ -61,6 +62,21 @@ func Bind(in BindInput) (bound []byte, err error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidKey, err)
 	}
 
+	if in.PPK == nil {
+		return nil, fmt.Errorf("%w: no profile protection keys", ErrInvalidKey)
+	}
+
+	protected, err := splitSegments(in.PPP)
+	if err != nil {
+		return nil, err
+	}
+
+	replace, err := in.PPK.replaceSessionKeys()
+	if err != nil {
+		return nil, err
+	}
+	defer clear(replace)
+
 	ka := in.KeyAgreement
 	if ka == nil {
 		ka = softwareKeyAgreement{rand: r}
@@ -94,9 +110,11 @@ func Bind(in BindInput) (bound []byte, err error) {
 		return nil, err
 	}
 
-	if v.SequenceOf86, err = ch.Encrypt(TagProfileSegment, in.UPP); err != nil {
+	if v.SecondSequenceOf87, err = ch.Encrypt(TagCommand, replace); err != nil {
 		return nil, err
 	}
+
+	v.SequenceOf86 = protected
 
 	return sign(v, in.EUICCOtpk, in.Signer)
 }
@@ -267,6 +285,7 @@ type Opened struct {
 	InitialiseSecureChannel rspasn1.InitialiseSecureChannelRequest
 	ConfigureISDP           []byte
 	StoreMetadata           []byte
+	PPK                     *PPK
 	UPP                     []byte
 }
 
@@ -290,10 +309,6 @@ func Open(bppDER []byte, otSK *ecdh.PrivateKey, euiccOtpk, eid []byte, dpPb cryp
 
 	if isc.RemoteOpID != rspasn1.RemoteOpInstallBoundProfilePackage {
 		return nil, fmt.Errorf("%w: remoteOpId %d", ErrInvalidBPP, isc.RemoteOpID)
-	}
-
-	if v.SecondSequenceOf87 != nil {
-		return nil, fmt.Errorf("%w: profile protection keys not supported", ErrInvalidBPP)
 	}
 
 	shared, err := SharedSecret(otSK, isc.SmdpOtpk)
@@ -323,7 +338,25 @@ func Open(bppDER []byte, otSK *ecdh.PrivateKey, euiccOtpk, eid []byte, dpPb cryp
 		return nil, err
 	}
 
-	if out.UPP, err = ch.DecryptAll(v.SequenceOf86, TagProfileSegment); err != nil {
+	if v.SecondSequenceOf87 == nil {
+		if out.UPP, err = ch.DecryptAll(v.SequenceOf86, TagProfileSegment); err != nil {
+			return nil, err
+		}
+
+		return out, nil
+	}
+
+	replace, err := ch.DecryptAll(v.SecondSequenceOf87, TagCommand)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(replace)
+
+	if out.PPK, err = ppkFromRequest(replace); err != nil {
+		return nil, err
+	}
+
+	if out.UPP, err = decryptProtected(v.SequenceOf86, out.PPK); err != nil {
 		return nil, err
 	}
 

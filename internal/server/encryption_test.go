@@ -76,7 +76,7 @@ func (n *testNode) createProfile(t *testing.T, iccid, imsi, ki string) {
 		if _, err := n.db.CreateProfileType(ctx, upp.Type{
 			Name: "default", SUCIScheme: upp.SUCINone, HPLMNwAcT: []upp.PLMNAccess{}, OPLMNwAcT: []upp.PLMNAccess{},
 			FPLMN: []upp.PLMN{}, USIMServices: []int{}, ISIMServices: []int{},
-			PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10},
+			PIN: upp.PINPolicy{PINAttempts: 3, PUKAttempts: 10}, Metadata: upp.Metadata{ProfileName: "default"},
 		}, time.Now()); err != nil {
 			t.Fatal(err)
 		}

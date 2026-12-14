@@ -8,13 +8,12 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUserActive } from "@/hooks/useUserActive";
 import { Link as RouterLink } from "react-router-dom";
 import EditDialog from "@/components/EditDialog";
-import IconAction from "@/components/IconAction";
+import ActionButton from "@/components/ActionButton";
 import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
 import TimeRangePicker, {
@@ -216,16 +215,17 @@ export default function AuditLogs() {
           <Typography variant="body2" color="textSecondary">
             Retention: <strong>{retention.data?.days ?? "…"}</strong> days
           </Typography>
-          <IconAction
-            label="Edit audit log retention"
-            reason={editReason}
+          <ActionButton
             size="small"
-            color="primary"
+            variant="contained"
+            color="success"
+            aria-label="Edit audit log retention"
+            reason={editReason}
             onClick={() => setEditing(true)}
             disabled={!retention.data}
           >
-            <EditIcon fontSize="small" />
-          </IconAction>
+            Edit
+          </ActionButton>
         </Box>
       </Box>
       <DataGrid

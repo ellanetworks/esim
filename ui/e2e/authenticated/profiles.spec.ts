@@ -67,8 +67,9 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
   await page.getByRole("link", { name: ICCID }).click();
   await expect(page).toHaveURL(new RegExp(`/profiles/${ICCID}$`));
   await expect(
-    page.getByText("The profile has no download order."),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Reveal activation code" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("QR code not revealed")).toBeVisible();
 
   await page.getByRole("button", { name: "Reveal codes" }).click();
   dialog = page.getByRole("dialog", { name: "Reveal Codes" });
@@ -86,7 +87,7 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
       .locator("xpath=following-sibling::*[1]"),
   ).toHaveText(/^[0-9]{8}$/);
 
-  await page.getByRole("button", { name: "Create Order" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Create Download Order" });
   await dialog.getByLabel("EID").fill(EID);
   await dialog.getByLabel(/^Confirmation code/).fill("1234");
@@ -116,26 +117,36 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
   await expect(
     page.getByRole("img", { name: /^QR code of the activation code/ }),
   ).toBeHidden();
+  const orderCard = page
+    .locator(".MuiCard-root")
+    .filter({ has: page.getByRole("heading", { name: "Download Order" }) });
+  const before = await orderCard.boundingBox();
   await page.getByRole("button", { name: "Reveal activation code" }).click();
   dialog = page.getByRole("dialog", { name: "Reveal Activation Code" });
   await expect(dialog.getByRole("button", { name: "Reveal" })).toBeDisabled();
   await dialog.getByLabel(/^Reason/).fill("Print the QR code");
   await dialog.getByRole("button", { name: "Reveal" }).click();
   await expect(page.getByText(order.activation_code)).toBeVisible();
+  expect(await orderCard.boundingBox()).toEqual(before);
+  await page.getByRole("button", { name: "Hide activation code" }).click();
+  await expect(page.getByText(order.activation_code)).toBeHidden();
+  await expect(page.getByLabel("QR code not revealed")).toBeVisible();
+  expect(await orderCard.boundingBox()).toEqual(before);
   await expect(page.getByRole("button", { name: "Delete" })).toBeDisabled();
   await expect(
     page.getByLabel("The profile has a pending download order."),
   ).toBeAttached();
 
-  await page.getByRole("button", { name: "Cancel Order" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Cancel Download Order" });
   await dialog.getByRole("button", { name: "Cancel Order" }).click();
   await expect(
     page.getByText("Download order cancelled successfully."),
   ).toBeVisible();
   await expect(
-    page.getByText("The profile has no download order."),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Reveal activation code" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("QR code not revealed")).toBeVisible();
 
   await page.getByRole("button", { name: "Delete" }).click();
   dialog = page.getByRole("dialog", { name: "Delete Profile" });

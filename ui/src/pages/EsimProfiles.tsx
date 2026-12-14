@@ -126,6 +126,7 @@ export default function EsimProfiles() {
           <Tooltip title={createReason ?? ""}>
             <span>
               <Button
+                size="small"
                 variant="contained"
                 color="success"
                 onClick={() => setCreating(true)}

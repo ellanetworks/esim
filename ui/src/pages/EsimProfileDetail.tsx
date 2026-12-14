@@ -10,18 +10,13 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import {
-  ContentCopy as ContentCopyIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
-} from "@mui/icons-material";
+import { ContentCopy as ContentCopyIcon } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { ProfileStateChip } from "@/components/chips";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { endOfDay, localDate } from "@/components/UserCards";
 import EditDialog from "@/components/EditDialog";
-import IconAction from "@/components/IconAction";
 import { InfoCard, InfoRow } from "@/components/InfoCard";
 import PageHeader from "@/components/PageHeader";
 import QRCode from "@/components/QRCode";
@@ -146,18 +141,25 @@ function ActionButton({
   variant,
   color,
   disabled = false,
+  minWidth,
+  ariaLabel,
 }: {
   label: string;
+  ariaLabel?: string;
+  minWidth?: number;
   reason: string | undefined;
   disabled?: boolean;
   onClick: () => void;
   variant: "contained" | "outlined";
-  color: "success" | "error";
+  color: "primary" | "success" | "error";
 }) {
   return (
     <Tooltip title={reason ?? ""}>
       <span>
         <Button
+          size="small"
+          sx={minWidth ? { minWidth } : undefined}
+          aria-label={ariaLabel}
           variant={variant}
           color={color}
           onClick={onClick}
@@ -177,6 +179,7 @@ function OrderCard({
   profile,
   canWrite,
   onReveal,
+  onHide,
   onCreate,
   onCancel,
 }: {
@@ -184,6 +187,7 @@ function OrderCard({
   activation: ActivationCode | undefined;
   activationReason: string | undefined;
   onReveal: () => void;
+  onHide: () => void;
   profile: Profile;
   canWrite: boolean;
   onCreate: () => void;
@@ -192,11 +196,58 @@ function OrderCard({
   const copy = useCopyToClipboard();
 
   return (
-    <InfoCard title="Download Order">
-      <InfoRow label="Matching ID">{activation?.matching_id ?? "—"}</InfoRow>
+    <InfoCard
+      title="Download Order"
+      action={
+        <Box
+          sx={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+            gap: 1,
+          }}
+        >
+          <ActionButton
+            label={activation ? "Hide" : "Reveal"}
+            ariaLabel={
+              activation ? "Hide activation code" : "Reveal activation code"
+            }
+            minWidth={TOGGLE_WIDTH}
+            reason={activation ? undefined : activationReason}
+            onClick={activation ? onHide : onReveal}
+            variant="outlined"
+            color="primary"
+          />
+          <ActionButton
+            label="Create"
+            reason={createOrderReason(canWrite, profile.state, order)}
+            onClick={onCreate}
+            variant="contained"
+            color="success"
+          />
+          <ActionButton
+            label="Cancel"
+            reason={cancelOrderReason(canWrite, profile.state, order)}
+            onClick={onCancel}
+            variant="outlined"
+            color="error"
+          />
+        </Box>
+      }
+    >
+      <InfoRow label="Matching ID">
+        <TruncatedValue value={activation?.matching_id} />
+      </InfoRow>
       <InfoRow label="Activation code">
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <span>{activation?.activation_code ?? "—"}</span>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 0.5,
+          }}
+        >
+          <TruncatedValue value={activation?.activation_code} />
           <Tooltip title={activationReason ?? "Copy activation code"}>
             <span>
               <IconButton
@@ -243,49 +294,35 @@ function OrderCard({
             size={QR_SIZE}
           />
         ) : (
-          <Box
-            sx={{
-              width: QR_SIZE,
-              height: QR_SIZE,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              textAlign: "center",
-              p: 2,
-              border: "1px dashed",
-              borderColor: "divider",
-              borderRadius: 1,
-            }}
-          >
-            {activationReason ? (
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {activationReason}
-              </Typography>
-            ) : (
-              <Button variant="outlined" onClick={onReveal}>
-                Reveal activation code
-              </Button>
-            )}
-          </Box>
+          <Skeleton
+            variant="rounded"
+            animation={false}
+            width={QR_SIZE}
+            height={QR_SIZE}
+            component="figure"
+            aria-label="QR code not revealed"
+            sx={{ m: 0 }}
+          />
         )}
       </Box>
-      <Box sx={{ display: "flex", gap: 1 }}>
-        <ActionButton
-          label="Create Order"
-          reason={createOrderReason(canWrite, profile.state, order)}
-          onClick={onCreate}
-          variant="contained"
-          color="success"
-        />
-        <ActionButton
-          label="Cancel Order"
-          reason={cancelOrderReason(canWrite, profile.state, order)}
-          onClick={onCancel}
-          variant="outlined"
-          color="error"
-        />
-      </Box>
     </InfoCard>
+  );
+}
+
+const TOGGLE_WIDTH = 72;
+
+function TruncatedValue({ value }: { value: string | undefined }) {
+  return (
+    <Tooltip title={value ?? ""} describeChild>
+      <Typography
+        variant="body2"
+        component="span"
+        noWrap
+        sx={{ display: "block", minWidth: 0 }}
+      >
+        {value ?? "—"}
+      </Typography>
+    </Tooltip>
   );
 }
 
@@ -305,21 +342,15 @@ function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
     <InfoCard
       title="Codes"
       action={
-        <IconAction
-          size="small"
-          label={shown ? "Hide codes" : "Reveal codes"}
-          reason={canRead ? undefined : NO_PROFILE_CODES}
+        <ActionButton
+          label={shown ? "Hide" : "Reveal"}
+          ariaLabel={shown ? "Hide codes" : "Reveal codes"}
+          minWidth={TOGGLE_WIDTH}
+          reason={shown || canRead ? undefined : NO_PROFILE_CODES}
           onClick={() => (shown ? setShown(undefined) : setAsking(true))}
-        >
-          {shown ? (
-            <VisibilityOffIcon fontSize="small" color="primary" />
-          ) : (
-            <VisibilityIcon
-              fontSize="small"
-              color={canRead ? "primary" : "disabled"}
-            />
-          )}
-        </IconAction>
+          variant="outlined"
+          color="primary"
+        />
       }
     >
       {CODE_ROWS.map(({ key, label }) => (
@@ -496,7 +527,10 @@ export default function EsimProfileDetail() {
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+            gridTemplateColumns: {
+              xs: "minmax(0, 1fr)",
+              md: "repeat(2, minmax(0, 1fr))",
+            },
             gap: 3,
           }}
         >
@@ -506,6 +540,7 @@ export default function EsimProfileDetail() {
             activation={order.data ? activation : undefined}
             activationReason={activationReason}
             onReveal={() => setEditing("activation")}
+            onHide={() => setActivation(undefined)}
             profile={profile.data}
             canWrite={canWrite}
             onCreate={() => setEditing("order")}

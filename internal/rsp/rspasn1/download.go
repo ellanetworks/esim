@@ -18,6 +18,9 @@ const (
 	tagIconType               Tag = 0x93
 	tagIcon                   Tag = 0x94
 	tagProfileClass           Tag = 0x95
+	tagProfileOwner           Tag = 0xB7
+	tagProfilePolicyRules     Tag = 0x99
+	mccMncLen                     = 3
 	hashCCLen                     = 32
 	maxServiceProviderNameLen     = 32
 	maxProfileNameLen             = 64
@@ -238,7 +241,23 @@ type StoreMetadataRequest struct {
 	Icon                          []byte
 	ProfileClass                  *int64
 	NotificationConfigurationInfo []NotificationConfigurationInformation
+	ProfileOwner                  *OperatorID
+	ProfilePolicyRules            *asn1.BitString
 }
+
+// SGP.22 v2.5 section 2.8.1.2
+type OperatorID struct {
+	MCCMNC []byte
+	GID1   []byte
+	GID2   []byte
+}
+
+// SGP.22 v2.5 section 2.8.1.1
+const (
+	PPRUpdateControl = 0
+	PPR1             = 1
+	PPR2             = 2
+)
 
 // SGP.22 v2.5 section 5.5.3
 type NotificationConfigurationInformation struct {
@@ -266,6 +285,20 @@ func NotificationEvent(bit int) asn1.BitString {
 	b[bit/8] = 0x80 >> (bit % 8)
 
 	return asn1.BitString{Bytes: b, BitLength: bit + 1}
+}
+
+func NamedBits(bits ...int) asn1.BitString {
+	n := 0
+	for _, bit := range bits {
+		n = max(n, bit+1)
+	}
+
+	b := make([]byte, (n+7)/8)
+	for _, bit := range bits {
+		b[bit/8] |= 0x80 >> (bit % 8)
+	}
+
+	return asn1.BitString{Bytes: b, BitLength: n}
 }
 
 func DecodeStoreMetadataRequest(b []byte) (*StoreMetadataRequest, error) {
@@ -314,6 +347,16 @@ func DecodeStoreMetadataRequest(b []byte) (*StoreMetadataRequest, error) {
 			v.NotificationConfigurationInfo, err = decodeNotificationConfigurationInfo(el)
 			return
 		}},
+		{name: "profileOwner", tag: tagProfileOwner, optional: true, decode: func(el element) (err error) {
+			v.ProfileOwner, err = decodeOperatorID(el)
+			return
+		}},
+		{name: "profilePolicyRules", tag: tagProfilePolicyRules, optional: true, decode: func(el element) error {
+			bs, err := namedBits(el)
+			v.ProfilePolicyRules = &bs
+
+			return err
+		}},
 	})
 	if err != nil {
 		return nil, err
@@ -321,6 +364,21 @@ func DecodeStoreMetadataRequest(b []byte) (*StoreMetadataRequest, error) {
 
 	if (v.Icon == nil) != (v.IconType == nil) {
 		return nil, malformed("StoreMetadataRequest: icon and iconType must be present together")
+	}
+
+	return v, nil
+}
+
+func decodeOperatorID(el element) (*OperatorID, error) {
+	v := &OperatorID{}
+
+	err := decodeFields("OperatorId", el.content, []field{
+		{name: "mccMnc", tag: ctx(0), decode: func(el element) (err error) { v.MCCMNC, err = octets(el, mccMncLen, mccMncLen); return }},
+		{name: "gid1", tag: ctx(1), optional: true, decode: func(el element) (err error) { v.GID1, err = anyOctets(el); return }},
+		{name: "gid2", tag: ctx(2), optional: true, decode: func(el element) (err error) { v.GID2, err = anyOctets(el); return }},
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return v, nil
@@ -389,6 +447,24 @@ func (v *StoreMetadataRequest) Encode() ([]byte, error) {
 						})
 					}
 				})
+			}
+
+			if o := v.ProfileOwner; o != nil {
+				addTLV(b, tagProfileOwner, func(b *cryptobyte.Builder) {
+					addFixedOctets(b, ctx(0), "mccMnc", o.MCCMNC, mccMncLen, mccMncLen)
+
+					if o.GID1 != nil {
+						addOctets(b, ctx(1), o.GID1)
+					}
+
+					if o.GID2 != nil {
+						addOctets(b, ctx(2), o.GID2)
+					}
+				})
+			}
+
+			if v.ProfilePolicyRules != nil {
+				addNamedBits(b, tagProfilePolicyRules, "profilePolicyRules", *v.ProfilePolicyRules)
 			}
 		})
 	})

@@ -235,11 +235,15 @@ describe("EsimProfiles", () => {
         name: `Profiles / ${ICCID}`,
       }),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByText("The profile has no download order."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reveal activation code" })
+          .parentElement,
+      ).toHaveAttribute("aria-label", "The profile has no download order."),
+    );
+    expect(screen.getByLabelText("QR code not revealed")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Create Order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const dialog = screen.getByRole("dialog", {
       name: "Create Download Order",
     });
@@ -293,7 +297,7 @@ describe("EsimProfiles", () => {
       await screen.findByRole("button", { name: "Reveal activation code" }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel Order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     const confirm = screen.getByRole("dialog", {
       name: "Cancel Download Order",
     });
@@ -307,9 +311,13 @@ describe("EsimProfiles", () => {
       within(confirm).getByRole("button", { name: "Cancel Order" }),
     );
 
-    expect(
-      await screen.findByText("The profile has no download order."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reveal activation code" })
+          .parentElement,
+      ).toHaveAttribute("aria-label", "The profile has no download order."),
+    );
+    expect(screen.getByLabelText("QR code not revealed")).toBeInTheDocument();
     const deletes = () => calls.filter((c) => c.method === "DELETE");
     expect(deletes()[0]).toEqual({
       method: "DELETE",
@@ -333,7 +341,7 @@ describe("EsimProfiles", () => {
     renderAt(`/profiles/${ICCID}`, readOnlyAuth);
 
     expect(await screen.findByText("Released")).toBeInTheDocument();
-    for (const name of ["Create Order", "Cancel Order", "Delete"]) {
+    for (const name of ["Create", "Cancel", "Delete"]) {
       const button = screen.getByRole("button", { name });
       expect(button).toBeDisabled();
       expect(button.parentElement).toHaveAttribute(
@@ -353,15 +361,14 @@ describe("EsimProfiles", () => {
       "Your role cannot see activation codes.",
     );
     expect(
-      screen.getByText("Your role cannot see activation codes.", {
-        selector: "p",
-      }),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Reveal activation code" })
+        .parentElement,
+    ).toHaveAttribute("aria-label", "Your role cannot see activation codes.");
     const reveal = screen.getByRole("button", { name: "Reveal codes" });
     expect(reveal).toBeDisabled();
     expect(reveal.parentElement).toHaveAttribute(
       "aria-label",
-      "Reveal codes: Your role cannot see profile codes.",
+      "Your role cannot see profile codes.",
     );
     expect(calls).toEqual([]);
   });
@@ -399,6 +406,10 @@ describe("EsimProfiles", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Hide codes" }));
     expect(screen.queryByText("87654321")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reveal codes" }));
+    expect(
+      screen.getByRole("dialog", { name: "Reveal Codes" }),
+    ).toBeInTheDocument();
   });
 
   it("shows the activation code to a network manager, with a reason, but not the profile codes", async () => {
@@ -425,7 +436,19 @@ describe("EsimProfiles", () => {
         path: `/api/v1/profiles/${ICCID}/order/activation-code?reason=Print+the+QR+code`,
       },
     ]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide activation code" }),
+    );
+    expect(screen.queryByText(activation.activation_code)).toBeNull();
+    expect(screen.getByLabelText("QR code not revealed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reveal codes" })).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reveal activation code" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Reveal Activation Code" }),
+    ).toBeInTheDocument();
   });
 
   it("disables Create for a read-only user, with the reason", async () => {
@@ -445,9 +468,13 @@ describe("EsimProfiles", () => {
     serve();
     renderAt(`/profiles/${ICCID}`);
 
-    expect(
-      await screen.findByText("The profile has no download order."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reveal activation code" })
+          .parentElement,
+      ).toHaveAttribute("aria-label", "The profile has no download order."),
+    );
+    expect(screen.getByLabelText("QR code not revealed")).toBeInTheDocument();
     for (const label of [
       "Matching ID",
       "Activation code",
@@ -462,8 +489,8 @@ describe("EsimProfiles", () => {
     expect(
       screen.getByRole("button", { name: "Copy activation code" }),
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Create Order" })).toBeEnabled();
-    const cancel = screen.getByRole("button", { name: "Cancel Order" });
+    expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
     expect(cancel).toBeDisabled();
     expect(cancel.parentElement).toHaveAttribute(
       "aria-label",
@@ -472,7 +499,7 @@ describe("EsimProfiles", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
-  it("disables Cancel Order and Delete in the states the server refuses", async () => {
+  it("disables Cancel and Delete in the states the server refuses", async () => {
     serve(true, "downloaded");
     renderAt(`/profiles/${ICCID}`);
 
@@ -480,7 +507,7 @@ describe("EsimProfiles", () => {
       await screen.findByRole("button", { name: "Reveal activation code" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Downloaded")).toHaveClass("MuiChip-label");
-    const cancel = screen.getByRole("button", { name: "Cancel Order" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
     expect(cancel).toBeDisabled();
     expect(cancel.parentElement).toHaveAttribute(
       "aria-label",
@@ -492,7 +519,7 @@ describe("EsimProfiles", () => {
       "aria-label",
       "The profile is being downloaded.",
     );
-    const create = screen.getByRole("button", { name: "Create Order" });
+    const create = screen.getByRole("button", { name: "Create" });
     expect(create).toBeDisabled();
     expect(create.parentElement).toHaveAttribute(
       "aria-label",
@@ -507,7 +534,7 @@ describe("EsimProfiles", () => {
     expect(
       await screen.findByRole("button", { name: "Reveal activation code" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel Order" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     const del = screen.getByRole("button", { name: "Delete" });
     expect(del).toBeDisabled();
     expect(del.parentElement).toHaveAttribute(

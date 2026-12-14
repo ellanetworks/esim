@@ -87,14 +87,14 @@ func TestEIDHasUnreleasedOrder(t *testing.T) {
 	}
 }
 
-func TestRefuseFieldTestEUICCs(t *testing.T) {
+func TestAllowFieldTestEUICCs(t *testing.T) {
 	d := unlockedTestDB(t)
 	ctx := t.Context()
 
 	createTestProfile(t, d, rspICCID, "001010123456789")
 
 	p, err := d.GetProfile(ctx, rspICCID)
-	if err != nil || p.RefuseFieldTest {
+	if err != nil || !p.AllowFieldTest {
 		t.Fatalf("profile = %+v, %v", p, err)
 	}
 
@@ -103,17 +103,17 @@ func TestRefuseFieldTestEUICCs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pt.Type.RefuseFieldTestEUICCs = true
+	pt.Type.AllowFieldTestEUICCs = false
 
 	if err := d.UpdateProfileType(ctx, pt.Type, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	if pt, err := d.GetProfileType(ctx, p.ProfileType); err != nil || !pt.Type.RefuseFieldTestEUICCs {
+	if pt, err := d.GetProfileType(ctx, p.ProfileType); err != nil || pt.Type.AllowFieldTestEUICCs {
 		t.Fatalf("profile type = %+v, %v", pt, err)
 	}
 
-	if p, err := d.GetProfile(ctx, rspICCID); err != nil || !p.RefuseFieldTest {
+	if p, err := d.GetProfile(ctx, rspICCID); err != nil || p.AllowFieldTest {
 		t.Fatalf("profile = %+v, %v", p, err)
 	}
 }

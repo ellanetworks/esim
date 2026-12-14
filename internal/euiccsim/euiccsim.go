@@ -63,6 +63,7 @@ type EUICC struct {
 	VerificationCIs     [][]byte
 	SignedTransactionID []byte
 	SignedSMDPOID       asn1.ObjectIdentifier
+	ForbiddenPPRs       *asn1.BitString
 }
 
 type Failure struct {
@@ -120,6 +121,7 @@ type Session struct {
 type Result struct {
 	ICCID string
 	UPP   []byte
+	PPK   *bpp.PPK
 	PIR   *rspasn1.ProfileInstallationResult
 }
 
@@ -197,16 +199,17 @@ func (e *EUICC) info2() rspasn1.EUICCInfo2 {
 	}
 
 	return rspasn1.EUICCInfo2{
-		ProfileVersion:         rspasn1.VersionType{2, 3, 1},
-		SVN:                    svn,
-		EUICCFirmwareVersion:   rspasn1.VersionType{1, 0, 0},
-		ExtCardResource:        resource,
-		UICCCapability:         e.Capability,
-		RSPCapability:          asn1.BitString{Bytes: []byte{0x00}, BitLength: 1},
-		CIPKIDsForVerification: e.verificationCIs(),
-		CIPKIDsForSigning:      [][]byte{e.CISKI},
-		PPVersion:              pp,
-		SASAccreditationNumber: "LAB-SIM",
+		ProfileVersion:              rspasn1.VersionType{2, 3, 1},
+		SVN:                         svn,
+		EUICCFirmwareVersion:        rspasn1.VersionType{1, 0, 0},
+		ExtCardResource:             resource,
+		UICCCapability:              e.Capability,
+		RSPCapability:               asn1.BitString{Bytes: []byte{0x00}, BitLength: 1},
+		CIPKIDsForVerification:      e.verificationCIs(),
+		CIPKIDsForSigning:           [][]byte{e.CISKI},
+		PPVersion:                   pp,
+		SASAccreditationNumber:      "LAB-SIM",
+		ForbiddenProfilePolicyRules: e.ForbiddenPPRs,
 	}
 }
 
@@ -638,6 +641,10 @@ func (s *Session) ServerChallenge() []byte {
 	return bytes.Clone(s.serverSigned1.ServerChallenge[:])
 }
 
+func (s *Session) ProfileMetadataDER() []byte {
+	return bytes.Clone(s.metadataDER)
+}
+
 func (s *Session) OtPK() []byte {
 	if s.otSK == nil {
 		return nil
@@ -809,7 +816,7 @@ func (l *LPA) Install(s *Session, bppDER []byte) (*Result, error) {
 
 	data.Raw = dataDER
 
-	return &Result{ICCID: iccid, UPP: opened.UPP, PIR: &rspasn1.ProfileInstallationResult{Data: data, EUICCSignPIR: sig}}, nil
+	return &Result{ICCID: iccid, UPP: opened.UPP, PPK: opened.PPK, PIR: &rspasn1.ProfileInstallationResult{Data: data, EUICCSignPIR: sig}}, nil
 }
 
 // SGP.22 v2.5 section 5.6.4

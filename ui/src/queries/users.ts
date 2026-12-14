@@ -20,12 +20,11 @@ export const roleLabels: Record<RoleID, string> = {
 };
 
 export const roleDescriptions: Record<RoleID, string> = {
-  [RoleID.Admin]: "Everything, including users, but the audit log retention.",
+  [RoleID.Admin]: "Everything, including users.",
   [RoleID.ReadOnly]:
     "Reads everything but users, activation codes and profile codes, and changes nothing.",
   [RoleID.NetworkManager]: "Changes settings, but not users.",
-  [RoleID.Auditor]:
-    "Reads the audit logs and sets their retention, nothing else.",
+  [RoleID.Auditor]: "Reads the audit logs, nothing else.",
 };
 
 export interface User {
