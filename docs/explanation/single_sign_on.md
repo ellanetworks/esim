@@ -6,6 +6,11 @@ description: How single sign-on works in Ella eSIM, how it matches users, and it
 
 Users can log in to the UI through the organization's identity provider instead of, or as well as, a password. Ella eSIM works with any OpenID Connect identity provider, such as Microsoft Entra ID, Okta, Ping Identity, Google or Keycloak. To set it up, see [Configure Single Sign-On](../how_to/configure_single_sign_on.md).
 
+<figure markdown="span">
+  ![Login page with single sign-on](../images/sso_login.png){ width="400" }
+  <figcaption>Login page with single sign-on</figcaption>
+</figure>
+
 ## Password and single sign-on
 
 | | Password | Single sign-on |
