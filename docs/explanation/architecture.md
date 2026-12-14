@@ -19,7 +19,7 @@ A profile download moves a subscriber's eSIM profile from Ella eSIM to the eUICC
 
 ### Order
 
-The operator creates a download order for a profile in Ella eSIM. See [Download Orders](download_orders.md).
+The operator creates a download order for a profile in the UI or the API, or from its own systems over ES2+. See [Operator Integration](operator_integration.md).
 
 The operator gives the end user an activation code, often as a QR code. It tells the phone where to download the profile.
 
