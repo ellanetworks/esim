@@ -57,7 +57,37 @@ export interface Order {
   download_attempts: number;
   created_at: string;
   expires_at?: string;
+  es2plus_client?: string;
+  smds_address?: string;
+  smds_event_registered: boolean;
 }
+
+export type DeliveryState = "pending" | "delivered" | "failed";
+
+export interface ES2PlusNotification {
+  notification_point_id: number;
+  status: string;
+  state: DeliveryState;
+  attempts: number;
+  created_at?: string;
+  delivered_at?: string;
+}
+
+export const deliveryStateLabels: Record<DeliveryState, string> = {
+  pending: "Pending",
+  delivered: "Delivered",
+  failed: "Failed",
+};
+
+export const notificationPointLabels: Record<number, string> = {
+  1: "Eligibility check",
+  2: "Confirmation",
+  3: "Download",
+  4: "Installation",
+};
+
+export const notificationStatusLabel = (status: string): string =>
+  status === "" ? "—" : status === "Executed-Success" ? "Success" : "Failed";
 
 export interface ActivationCode {
   matching_id: string;
@@ -207,3 +237,14 @@ export const cancelOrder = (iccid: string, finalState: FinalState) =>
   apiFetch<void>(withQuery(orderPath(iccid), { final_state: finalState }), {
     method: "DELETE",
   });
+
+export const listES2PlusNotifications = (
+  iccid: string,
+  { page = 1, perPage = 10 }: PageParams = {},
+) =>
+  apiFetch<Page<ES2PlusNotification>>(
+    withQuery(`${profilePath(iccid)}/es2plus-notifications`, {
+      page,
+      per_page: perPage,
+    }),
+  );

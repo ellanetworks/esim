@@ -20,6 +20,7 @@ import (
 const (
 	defaultAPIPort      = 5040
 	defaultES9PlusPort  = 443
+	defaultES2PlusPort  = 5041
 	maxFQDNLength       = 253
 	defaultHTTPSPortStr = "443"
 )
@@ -38,6 +39,7 @@ type Config struct {
 	SMDP       *SMDP      `yaml:"smdp"`
 	Signing    *Signing   `yaml:"signing"`
 	ES9Plus    *ES9Plus   `yaml:"es9plus"`
+	ES2Plus    *ES2Plus   `yaml:"es2plus"`
 	Telemetry  Telemetry  `yaml:"telemetry"`
 }
 
@@ -75,6 +77,16 @@ type ES9Plus struct {
 }
 
 func (e ES9Plus) ListenAddress() string {
+	return netip.AddrPortFrom(e.Address, uint16(e.Port)).String()
+}
+
+type ES2Plus struct {
+	Address netip.Addr `yaml:"address"`
+	Port    int        `yaml:"port"`
+	TLS     *TLS       `yaml:"tls"`
+}
+
+func (e ES2Plus) ListenAddress() string {
 	return netip.AddrPortFrom(e.Address, uint16(e.Port)).String()
 }
 
@@ -196,6 +208,16 @@ func (c *Config) applyDefaults() {
 			e.Port = defaultES9PlusPort
 		}
 	}
+
+	if e := c.ES2Plus; e != nil {
+		if !e.Address.IsValid() {
+			e.Address = netip.IPv4Unspecified()
+		}
+
+		if e.Port == 0 {
+			e.Port = defaultES2PlusPort
+		}
+	}
 }
 
 func (c Config) validate() error {
@@ -223,14 +245,38 @@ func (c Config) validate() error {
 	}
 
 	if c.ES9Plus == nil {
-		if c.Signing != nil {
+		switch {
+		case c.Signing != nil:
 			return errors.New("signing is set but es9plus is not")
+		case c.ES2Plus != nil:
+			return errors.New("es2plus is set but es9plus is not")
 		}
 
 		return nil
 	}
 
-	return c.validateES9Plus()
+	if err := c.validateES9Plus(); err != nil {
+		return err
+	}
+
+	return c.validateES2Plus()
+}
+
+func (c Config) validateES2Plus() error {
+	e := c.ES2Plus
+
+	switch {
+	case e == nil:
+		return nil
+	case e.Port < 1 || e.Port > 65535:
+		return errors.New("es2plus.port must be between 1 and 65535")
+	case e.TLS == nil:
+		return errors.New("es2plus.tls is required")
+	case e.Port == c.ES9Plus.Port && (e.Address == c.ES9Plus.Address || e.Address.IsUnspecified() || c.ES9Plus.Address.IsUnspecified()):
+		return errors.New("es2plus and es9plus must not listen on the same port")
+	}
+
+	return e.TLS.validate("es2plus")
 }
 
 func (c Config) validateES9Plus() error {

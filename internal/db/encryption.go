@@ -41,8 +41,9 @@ var (
 	matchingIDSecret = rowSecret{tableOrders, "matching_id"}
 	ccHashSecret     = rowSecret{tableOrders, "cc_hash"}
 	bppSecret        = rowSecret{tableOrders, "bpp"}
+	eventIDSecret    = rowSecret{tableEventDeletions, "event_id"}
 	rowSecrets       = []rowSecret{
-		kiSecret, opcSecret, codesSecret, pppSecret, ppkSecret, matchingIDSecret, ccHashSecret, bppSecret,
+		kiSecret, opcSecret, codesSecret, pppSecret, ppkSecret, matchingIDSecret, ccHashSecret, bppSecret, eventIDSecret,
 	}
 )
 
@@ -51,16 +52,22 @@ func (s rowSecret) at(iccid string) encryption.Location {
 }
 
 func (s rowSecret) iccid() string {
-	if s.table == tableOrders {
+	switch s.table {
+	case tableOrders:
 		return `(SELECT p.iccid FROM profiles p WHERE p.id = download_orders.profile_id)`
+	case tableEventDeletions:
+		return `event_key`
 	}
 
 	return `iccid`
 }
 
 func (s rowSecret) byICCID() string {
-	if s.table == tableOrders {
+	switch s.table {
+	case tableOrders:
 		return `profile_id = (SELECT id FROM profiles WHERE iccid = ?)`
+	case tableEventDeletions:
+		return `event_key = ?`
 	}
 
 	return `iccid = ?`

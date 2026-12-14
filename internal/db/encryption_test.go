@@ -164,7 +164,7 @@ func TestLockedReadsLeaveSecretsOutAndWritesFail(t *testing.T) {
 		t.Fatalf("ProfileSecrets while locked = %v", err)
 	}
 
-	if err := d.CancelOrder(ctx, iccid, StateAvailable, time.Now()); err != nil {
+	if err := d.CancelOrder(ctx, iccid, StateAvailable, Actor{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

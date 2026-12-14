@@ -90,7 +90,7 @@ type ListProfileTypesResponse struct {
 	TotalCount int           `json:"total_count"`
 }
 
-func decodeProfileTypeBody(w http.ResponseWriter, r *http.Request, v any, cfg Config) bool {
+func decodeLargeBody(w http.ResponseWriter, r *http.Request, v any, cfg Config) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProfileTypeBody))
 	dec.DisallowUnknownFields()
 
@@ -326,7 +326,7 @@ func CreateProfileType(a *auth) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var params CreateProfileTypeParams
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 
@@ -363,7 +363,7 @@ func UpdateProfileType(a *auth) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var params ProfileTypeSettings
-		if !decodeProfileTypeBody(w, r, &params, cfg) {
+		if !decodeLargeBody(w, r, &params, cfg) {
 			return
 		}
 

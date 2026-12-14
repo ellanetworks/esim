@@ -128,3 +128,10 @@ export function withQuery(
   const qs = query.toString();
   return qs ? `${path}?${qs}` : path;
 }
+
+const NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
+export const nameError = (name: string): string | undefined =>
+  NAME.test(name)
+    ? undefined
+    : "1 to 64 letters, digits, dots, underscores or hyphens.";

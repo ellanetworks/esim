@@ -41,3 +41,10 @@ api:
 #   tls:
 #     cert: /etc/esim/dptls.pem
 #     key: /etc/esim/dptls.key
+# Optional: the ES2+ interface that operators connect to. Needs es9plus.
+# es2plus:
+#   address: 0.0.0.0
+#   port: 5041
+#   tls:
+#     cert: /etc/esim/es2plus.pem
+#     key: /etc/esim/es2plus.key

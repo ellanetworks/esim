@@ -257,3 +257,93 @@ export async function deleteProfileIfPresent(
     );
   }
 }
+
+export const TRUST_ANCHOR = `-----BEGIN CERTIFICATE-----
+MIIBxjCCAWugAwIBAgIURDJIAeOhzV7QQfba1NOqTaJwNDUwCgYIKoZIzj0EAwIw
+LzERMA8GA1UECgwIRWxsYSBFMkUxGjAYBgNVBAMMEUUyRSBPcGVyYXRvciBDQSAx
+MCAXDTI2MTIxNDIwMjk1OVoYDzIxMjYxMTIwMjAyOTU5WjAvMREwDwYDVQQKDAhF
+bGxhIEUyRTEaMBgGA1UEAwwRRTJFIE9wZXJhdG9yIENBIDEwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAAQkinlk0Xl4896Kq+0Qi8APYk4hsBL/oHNKLOWAb0TDGROz
+jT4lyG7DQSv90hzTu92Nn2OTm3913e1RAKwt64RUo2MwYTAdBgNVHQ4EFgQUyCXH
+powdoGJhCOg4pAyAk916EswwHwYDVR0jBBgwFoAUyCXHpowdoGJhCOg4pAyAk916
+EswwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwID
+SQAwRgIhAPlRrsHHCLgohrk9G2YfOiE11n7cLlcfKRRav1DCg+h9AiEAvIGMRAYp
+0vjfnz4Fk6hglHX9seGe/TySzjCz5r7M65A=
+-----END CERTIFICATE-----
+`;
+
+export const OTHER_TRUST_ANCHOR = `-----BEGIN CERTIFICATE-----
+MIIBxTCCAWugAwIBAgIUZw/LY4Xkxz0GCvW1B3buKqw24l4wCgYIKoZIzj0EAwIw
+LzERMA8GA1UECgwIRWxsYSBFMkUxGjAYBgNVBAMMEUUyRSBPcGVyYXRvciBDQSAy
+MCAXDTI2MTIxNDIwMjk1OVoYDzIxMjYxMTIwMjAyOTU5WjAvMREwDwYDVQQKDAhF
+bGxhIEUyRTEaMBgGA1UEAwwRRTJFIE9wZXJhdG9yIENBIDIwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAASXlmKUh1tPUceY1EkbT4y9SuR5T2yHvM4j/FyNl1MpzmNi
+AC6xltHaCWFiSBh+qsW7Bp/B7Ke86a1ifCD3uKcBo2MwYTAdBgNVHQ4EFgQUVovS
+cOUV33GR24Q1X/E/t9TmNDQwHwYDVR0jBBgwFoAUVovScOUV33GR24Q1X/E/t9Tm
+NDQwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwID
+SAAwRQIgOzfCeFXiNPXGUa5oTZ/NF7kaPWRKfHsZ0eabwDzFTzcCIQCsAIaudVbg
+MV9qn/6Z6W+2QqH3hTpzm7WroRj2gnXysA==
+-----END CERTIFICATE-----
+`;
+
+export const ROLES_TRUST_ANCHOR = `-----BEGIN CERTIFICATE-----
+MIIBxTCCAWugAwIBAgIUfOHMdrs7ziliBNKq+MsMueX9qRAwCgYIKoZIzj0EAwIw
+LzERMA8GA1UECgwIRWxsYSBFMkUxGjAYBgNVBAMMEUUyRSBPcGVyYXRvciBDQSAz
+MCAXDTI2MTIxNDIyMDc0OFoYDzIxMjYxMTIwMjIwNzQ4WjAvMREwDwYDVQQKDAhF
+bGxhIEUyRTEaMBgGA1UEAwwRRTJFIE9wZXJhdG9yIENBIDMwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAAS726zaDpVrb7gK2hIoKMzrZYqsR6re8r13NTBoAxsQwPW+
+IaLY1Dq3DMZrCr53lkOmmOlJCJ009ptHrybt4exko2MwYTAdBgNVHQ4EFgQUTKAg
+1zclfsflveoMrCB/6s91ruAwHwYDVR0jBBgwFoAUTKAg1zclfsflveoMrCB/6s91
+ruAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwID
+SAAwRQIgW+SRsKQdD2AgFVaeJKe+OxNTO4suYdGj9c7TS7gOUp8CIQDqAEqpCUVj
+sGnYILf8UOX69WoguY6GN9bqS+5Nee9ruA==
+-----END CERTIFICATE-----
+`;
+
+export const es2plusClientPath = (name: string) =>
+  `/api/v1/es2plus-clients/${encodeURIComponent(name)}`;
+
+export async function ensureES2PlusClient(
+  request: APIRequestContext,
+  token: string,
+  name: string,
+  functionRequesterIdentifier: string,
+): Promise<void> {
+  if ((await send(request, "get", es2plusClientPath(name), { token })).ok()) {
+    return;
+  }
+
+  const response = await send(request, "post", "/api/v1/es2plus-clients", {
+    token,
+    data: {
+      name,
+      function_requester_identifier: functionRequesterIdentifier,
+      trust_anchor: ROLES_TRUST_ANCHOR,
+      notification_url: "",
+    },
+  });
+
+  if (
+    !response.ok() &&
+    !(await send(request, "get", es2plusClientPath(name), { token })).ok()
+  ) {
+    throw new Error(
+      `could not create ${name}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}
+
+export async function deleteES2PlusClientIfPresent(
+  request: APIRequestContext,
+  token: string,
+  name: string,
+): Promise<void> {
+  const response = await send(request, "delete", es2plusClientPath(name), {
+    token,
+  });
+  if (!response.ok() && response.status() !== 404) {
+    throw new Error(
+      `could not delete ${name}: ${response.status()} ${await response.text()}`,
+    );
+  }
+}

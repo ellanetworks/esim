@@ -69,6 +69,7 @@ describe("App", () => {
       ["Dashboard", "/dashboard"],
       ["Profiles", "/profiles"],
       ["Profile Types", "/profile-types"],
+      ["ES2+ Clients", "/es2plus-clients"],
       ["Users", "/users"],
       ["Single Sign-On", "/single-sign-on"],
       ["Audit Logs", "/audit-logs"],
@@ -111,7 +112,7 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a Read Only user the Dashboard, Profiles and Profile Types, not Users", async () => {
+  it("shows a Read Only user the Dashboard, Profiles, Profile Types and ES2+ Clients, not Users", async () => {
     serve(RoleID.ReadOnly);
     renderAt("/users");
 
@@ -122,7 +123,7 @@ describe("App", () => {
       within(screen.getByRole("navigation", { name: "Main" }))
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Dashboard", "Profiles", "Profile Types"]);
+    ).toEqual(["Dashboard", "Profiles", "Profile Types", "ES2+ Clients"]);
   });
 
   it("shows an Auditor only the Audit Logs", async () => {

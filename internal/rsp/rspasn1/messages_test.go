@@ -298,3 +298,14 @@ func TestNotificationEventBits(t *testing.T) {
 		t.Fatal("two operations accepted")
 	}
 }
+
+func TestProfileInstallationResultFinalResult(t *testing.T) {
+	got, err := DecodeProfileInstallationResult(unhex(t, pirSuccessHex))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := unhex(t, "a218a0164f100000000000000000000000000000000004023000"); !bytes.Equal(got.Data.FinalResult, want) {
+		t.Fatalf("FinalResult = %x, want %x", got.Data.FinalResult, want)
+	}
+}

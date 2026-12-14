@@ -24,6 +24,7 @@ tags:
   - name: Sessions
   - name: Profile Types
   - name: Profiles
+  - name: ES2+ Clients
   - name: Encryption
   - name: Backup
   - name: Audit Logs
@@ -1015,6 +1016,136 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/es2plus-clients:
+    get:
+      tags: [ES2+ Clients]
+      operationId: listES2PlusClients
+      summary: List ES2+ clients
+      description: ES2+ clients in the order of their names.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ListES2PlusClientsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [ES2+ Clients]
+      operationId: createES2PlusClient
+      summary: Create ES2+ client
+      description: Needs the Admin role and a login, not an API token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateES2PlusClientParams"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/es2plus-clients/{name}:
+    get:
+      tags: [ES2+ Clients]
+      operationId: getES2PlusClient
+      summary: Get ES2+ client
+      parameters:
+        - $ref: "#/components/parameters/ES2PlusClientName"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ES2PlusClient"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [ES2+ Clients]
+      operationId: updateES2PlusClient
+      summary: Update ES2+ client
+      description: >-
+        Replaces every setting of the ES2+ client. The name does not change. Needs the Admin role and a login, not an
+        API token.
+      parameters:
+        - $ref: "#/components/parameters/ES2PlusClientName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ES2PlusClientSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [ES2+ Clients]
+      operationId: deleteES2PlusClient
+      summary: Delete ES2+ client
+      description: Refused while orders that are not installed use the client. Needs the Admin role and a login, not an API token.
+      parameters:
+        - $ref: "#/components/parameters/ES2PlusClientName"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/profiles:
     get:
       tags: [Profiles]
@@ -1178,6 +1309,40 @@ paths:
                 properties:
                   result:
                     $ref: "#/components/schemas/ActivationCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/profiles/{iccid}/es2plus-notifications:
+    get:
+      tags: [Profiles]
+      operationId: listES2PlusNotifications
+      summary: List the ES2+ notifications of a profile
+      description: Download progress notifications to the operator, newest first.
+      parameters:
+        - $ref: "#/components/parameters/ICCID"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/ListES2PlusNotificationsResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1588,6 +1753,12 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/ProfileTypeName"
+    ES2PlusClientName:
+      name: name
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ES2PlusClientName"
     ICCID:
       name: iccid
       in: path
@@ -1749,8 +1920,8 @@ components:
       enum: [1, 2, 3, 4]
       description: >-
         1 Admin: everything but the audit log retention. 2 Read Only: reads the settings and the state of the SM-DP+. 3
-        Network Manager: also changes the settings, but does not manage users. 4 Auditor: reads the audit logs and sets
-        their retention, and nothing else.
+        Network Manager: also changes the settings, but does not manage users or ES2+ clients. 4 Auditor: reads the audit
+        logs and sets their retention, and nothing else.
 
     User:
       type: object
@@ -2236,6 +2407,120 @@ components:
           type: string
           format: date-time
 
+    ES2PlusClientName:
+      type: string
+      pattern: "^[A-Za-z0-9._-]{1,64}$"
+
+    ES2PlusClientSettings:
+      type: object
+      required: [function_requester_identifier, trust_anchor]
+      additionalProperties: false
+      properties:
+        function_requester_identifier:
+          type: string
+          pattern: "^[0-2](\\.(0|[1-9][0-9]*))+$"
+          description: The functionRequesterIdentifier of the operator, an OID.
+        trust_anchor:
+          type: string
+          description: The PEM certificate that issues the TLS certificates of the operator.
+        notification_url:
+          type: string
+          default: ""
+          description: The https:// URL that receives the download progress notifications. Empty for none.
+
+    CreateES2PlusClientParams:
+      type: object
+      required: [name, function_requester_identifier, trust_anchor]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: "#/components/schemas/ES2PlusClientName"
+        function_requester_identifier:
+          type: string
+          pattern: "^[0-2](\\.(0|[1-9][0-9]*))+$"
+        trust_anchor:
+          type: string
+        notification_url:
+          type: string
+          default: ""
+
+    ES2PlusClient:
+      type: object
+      required:
+        [name, function_requester_identifier, trust_anchor, notification_url, trust_anchor_subject, trust_anchor_expires_at, created_at, updated_at]
+      properties:
+        name:
+          $ref: "#/components/schemas/ES2PlusClientName"
+        function_requester_identifier:
+          type: string
+        trust_anchor:
+          type: string
+        notification_url:
+          type: string
+        trust_anchor_subject:
+          type: string
+        trust_anchor_expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ListES2PlusClientsResponse:
+      type: object
+      required: [items, page, per_page, total_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ES2PlusClient"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
+
+    ES2PlusNotification:
+      type: object
+      required: [notification_point_id, status, state, attempts, created_at]
+      properties:
+        notification_point_id:
+          type: integer
+          description: 1 eligibility and retry limit check, 2 confirmation failure, 3 BPP download, 4 BPP installation.
+        status:
+          type: string
+          enum: [Executed-Success, Failed]
+        state:
+          type: string
+          enum: [pending, delivered, failed]
+        attempts:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        delivered_at:
+          type: string
+          format: date-time
+
+    ListES2PlusNotificationsResponse:
+      type: object
+      required: [items, page, per_page, total_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ES2PlusNotification"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_count:
+          type: integer
+
     ListProfileTypesResponse:
       type: object
       required: [items, page, per_page, total_count]
@@ -2444,6 +2729,15 @@ components:
           type: string
           format: date-time
           description: Absent for an order that does not expire.
+        es2plus_client:
+          type: string
+          description: The ES2+ client that ordered the profile. Absent for an order created in Ella or whose client was deleted.
+        smds_address:
+          type: string
+          description: The SM-DS the event is registered on. Absent without an SM-DS.
+        smds_event_registered:
+          type: boolean
+          description: The event is registered on the SM-DS.
 
     OIDCGroupRole:
       type: object

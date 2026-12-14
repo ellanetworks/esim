@@ -53,6 +53,12 @@ Ella eSIM is configured using a YAML file. Start Ella eSIM with the `--config` f
     - `tls` (object): CERT.DP.TLS.
         - `cert` (string): The path to the PEM certificate chain.
         - `key` (string): The path to the PEM private key.
+- `es2plus` (object, optional): The [ES2+](es2plus.md) interface that operators connect to. Needs `es9plus`.
+    - `address` (string, optional): The IP address to listen on. Default `0.0.0.0`.
+    - `port` (int, optional): The TCP port to listen on. Default `5041`.
+    - `tls` (object): The TLS certificate of the interface, with a NIST P-256 key and both the `serverAuth` and `clientAuth` extended key usages.
+        - `cert` (string): The path to the PEM certificate chain.
+        - `key` (string): The path to the PEM private key.
 - `telemetry` (object, optional): The [traces](observability.md#3-traces).
     - `enabled` (boolean, optional): Export traces. Default `false`.
     - `otlp_endpoint` (string): The `host:port` of an OTLP/gRPC collector, over plain gRPC. Required when `enabled` is `true`.
@@ -98,6 +104,12 @@ es9plus:
   tls:
     cert: /etc/esim/dptls.pem
     key: /etc/esim/dptls.key
+es2plus:
+  address: 0.0.0.0
+  port: 5041
+  tls:
+    cert: /etc/esim/es2plus.pem
+    key: /etc/esim/es2plus.key
 telemetry:
   enabled: true
   otlp_endpoint: localhost:4317

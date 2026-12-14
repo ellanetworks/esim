@@ -12,6 +12,8 @@ import (
 	"errors"
 	"flag"
 	"math/big"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +230,37 @@ func TestLoadES9PlusChecksTheTLSCertificate(t *testing.T) {
 
 	if _, err := loadES9Plus(es9Config(dir, fqdn+":8443", "dptls")); err != nil {
 		t.Fatalf("loadES9Plus with a port in the address: %v", err)
+	}
+}
+
+func TestLoadES2Plus(t *testing.T) {
+	dir := mintLab(t)
+	selfSignedTLS(t, dir)
+
+	var lc net.ListenConfig
+
+	cfg := es9Config(dir, fqdn, "dptls")
+	if e, err := loadES2Plus(t.Context(), &lc, cfg); err != nil || e != nil {
+		t.Fatalf("loadES2Plus without es2plus = %v %v", e, err)
+	}
+
+	cfg.ES2Plus = &config.ES2Plus{Address: netip.MustParseAddr("127.0.0.1"), TLS: &config.TLS{
+		Cert: filepath.Join(dir, "self.pem"), Key: filepath.Join(dir, "self.key"),
+	}}
+	if _, err := loadES2Plus(t.Context(), &lc, cfg); err == nil || !strings.Contains(err.Error(), "client authentication") {
+		t.Fatalf("loadES2Plus with a server-only certificate = %v", err)
+	}
+
+	cfg.ES2Plus.TLS = &config.TLS{Cert: filepath.Join(dir, "dptls.pem"), Key: filepath.Join(dir, "dptls.key")}
+
+	e, err := loadES2Plus(t.Context(), &lc, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = e.Listener.Close() }()
+
+	if e.Certificate.Leaf == nil || e.Listener.Addr().(*net.TCPAddr).Port == 0 {
+		t.Fatalf("loadES2Plus = %+v", e)
 	}
 }

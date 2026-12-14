@@ -65,6 +65,7 @@ func clearRaw(v any) {
 		x.Raw = nil
 	case *ProfileInstallationResult:
 		x.Data.Raw = nil
+		x.Data.FinalResult = nil
 		x.Data.NotificationMetadata.Raw = nil
 	case *PendingNotification:
 		if x.ProfileInstallationResult != nil {

@@ -186,6 +186,39 @@ func TestLoadSMDP(t *testing.T) {
 	if cfg.SMDP.Host() != "smdp.example.com" {
 		t.Errorf("Host() = %q", cfg.SMDP.Host())
 	}
+
+	if cfg.ES2Plus != nil {
+		t.Errorf("ES2Plus = %+v, want nil", cfg.ES2Plus)
+	}
+}
+
+func TestLoadES2Plus(t *testing.T) {
+	dir, content := smdpConfig(t)
+	block := "es2plus:\n  tls:\n    cert: " + filepath.Join(dir, "dp.pem") + "\n    key: " + filepath.Join(dir, "dp.key") + "\n"
+
+	cfg, err := Load(writeConfig(t, content+block))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := cfg.ES2Plus.ListenAddress(); got != "0.0.0.0:5041" {
+		t.Errorf("ES2Plus.ListenAddress() = %q", got)
+	}
+
+	for name, tc := range map[string]struct{ config, want string }{
+		"no tls":         {content + "es2plus:\n  port: 6000\n", "es2plus.tls is required"},
+		"bad port":       {content + strings.Replace(block, "es2plus:\n", "es2plus:\n  port: 70000\n", 1), "es2plus.port"},
+		"es9plus port":   {content + strings.Replace(block, "es2plus:\n", "es2plus:\n  port: 8443\n", 1), "same port"},
+		"no es9plus":     {"db:\n  path: esim.db\n" + block, "es2plus is set but es9plus is not"},
+		"incomplete tls": {content + "es2plus:\n  tls:\n    cert: a\n", "es2plus.tls.cert"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, tc.config))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %q", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestLoadSMDPErrors(t *testing.T) {

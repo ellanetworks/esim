@@ -1,18 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { adminToken, ensureProfile, iccidWithCheckDigit } from "../api";
+import {
+  adminToken,
+  ensureES2PlusClient,
+  ensureProfile,
+  iccidWithCheckDigit,
+} from "../api";
 import { ROLES } from "../roles";
 
 const PROFILE_TYPE = "e2e-roles-type";
 const ICCID = iccidWithCheckDigit("8900010000000000003");
+const CLIENT = "e2e-roles-client";
 
 test.beforeAll(async ({ request }) => {
-  await ensureProfile(
-    request,
-    await adminToken(request),
-    ICCID,
-    "001010000000003",
-    PROFILE_TYPE,
-  );
+  const token = await adminToken(request);
+  await ensureProfile(request, token, ICCID, "001010000000003", PROFILE_TYPE);
+  await ensureES2PlusClient(request, token, CLIENT, "1.3.6.1.4.1.99999.102");
 });
 
 for (const [name, role] of Object.entries(ROLES)) {
@@ -35,6 +37,7 @@ for (const [name, role] of Object.entries(ROLES)) {
         "Dashboard",
         "Profiles",
         "Profile Types",
+        "ES2+ Clients",
       ]);
 
       await page.goto("/users");
@@ -117,6 +120,33 @@ for (const [name, role] of Object.entries(ROLES)) {
       await expect(
         page.getByRole("button", { name: "Cancel", exact: true }),
       ).toBeDisabled();
+    });
+
+    test("reads ES2+ clients", async ({ page }) => {
+      const reason = "Your role cannot change ES2+ clients.";
+
+      await page.goto("/es2plus-clients");
+      const create = page.getByRole("button", { name: "Create", exact: true });
+      await expect(create).toBeVisible();
+      await expect(create).toBeDisabled();
+      await create.locator("..").hover();
+      await expect(page.getByRole("tooltip")).toContainText(reason);
+
+      await page
+        .getByRole("grid", { name: "ES2+ clients" })
+        .getByRole("link", { name: CLIENT })
+        .click();
+      await expect(
+        page.getByRole("region", { name: "ES2+ Client" }),
+      ).toContainText("1.3.6.1.4.1.99999.102");
+      for (const label of ["Edit", "Delete"]) {
+        const button = page.getByRole("button", { name: label, exact: true });
+        await expect(button).toBeVisible();
+        await expect(button).toBeDisabled();
+        await expect(
+          page.getByLabel(reason).filter({ has: button }),
+        ).toBeAttached();
+      }
     });
   });
 }

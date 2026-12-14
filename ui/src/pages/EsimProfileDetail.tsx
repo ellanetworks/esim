@@ -11,6 +11,11 @@ import {
   Typography,
 } from "@mui/material";
 import { ContentCopy as ContentCopyIcon } from "@mui/icons-material";
+import {
+  DataGrid,
+  type GridColDef,
+  type GridPaginationModel,
+} from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { ProfileStateChip } from "@/components/chips";
@@ -29,13 +34,18 @@ import {
   cancelOrder,
   createOrder,
   deleteProfile,
+  deliveryStateLabels,
   eidError,
   getActivationCode,
   getOrder,
   getProfile,
   getProfileCodes,
+  listES2PlusNotifications,
+  notificationPointLabels,
+  notificationStatusLabel,
   profileStateLabels,
   type ActivationCode,
+  type ES2PlusNotification,
   type FinalState,
   type Order,
   type Profile,
@@ -43,6 +53,7 @@ import {
   type ProfileState,
 } from "@/queries/profiles";
 import { formatTimestamp } from "@/utils/dates";
+import { GRID_SX } from "@/utils/layout";
 import {
   NO_PROFILE_CODES,
   NO_PROFILE_ORDER,
@@ -59,10 +70,17 @@ const CANCELLABLE: ProfileState[] = [
   "error",
 ];
 
+const PENDING_ORDER = "The profile has a pending download order.";
+
 const UNDELETABLE: Partial<Record<ProfileState, string>> = {
-  released: "The profile has a pending download order.",
+  allocated: PENDING_ORDER,
+  linked: PENDING_ORDER,
+  confirmed: PENDING_ORDER,
+  released: PENDING_ORDER,
   downloaded: "The profile is being downloaded.",
 };
+
+const NO_MATCHING_ID: ProfileState[] = ["allocated", "linked"];
 
 const QR_SIZE = 200;
 
@@ -95,6 +113,8 @@ export const activationCodeReason = (
   order: Order | null,
 ): string | undefined => {
   if (!order) return "The profile has no download order.";
+  if (NO_MATCHING_ID.includes(order.state))
+    return "The download order has no matching ID.";
   if (!canOrder) return NO_PROFILE_ORDER;
   return undefined;
 };
@@ -266,6 +286,12 @@ function OrderCard({
         </Box>
       </InfoRow>
       <InfoRow label="EID">{order ? (order.eid ?? "Any") : "—"}</InfoRow>
+      <InfoRow label="ES2+ client">{order?.es2plus_client ?? "—"}</InfoRow>
+      <InfoRow label="SM-DS">
+        {order?.smds_address
+          ? `${order.smds_address}, ${order.smds_event_registered ? "registered" : "not registered"}`
+          : "—"}
+      </InfoRow>
       <InfoRow label="Confirmation code">
         {order
           ? order.confirmation_code_required
@@ -367,6 +393,107 @@ function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
           onClose={() => setAsking(false)}
         />
       )}
+    </InfoCard>
+  );
+}
+
+const NOTIFICATIONS_PAGE_SIZE = 10;
+const NOTIFICATIONS_ROW_HEIGHT = 36;
+const NOTIFICATIONS_HEADER_HEIGHT = 40;
+const NOTIFICATIONS_FOOTER_HEIGHT = 53;
+const NOTIFICATIONS_HEIGHT =
+  NOTIFICATIONS_HEADER_HEIGHT +
+  NOTIFICATIONS_PAGE_SIZE * NOTIFICATIONS_ROW_HEIGHT +
+  NOTIFICATIONS_FOOTER_HEIGHT +
+  2;
+
+type NotificationRow = ES2PlusNotification & { id: string };
+
+const notificationColumns: GridColDef<NotificationRow>[] = [
+  {
+    field: "notification_point_id",
+    headerName: "Point",
+    flex: 1,
+    minWidth: 140,
+    valueGetter: (_value, row) =>
+      notificationPointLabels[row.notification_point_id] ??
+      String(row.notification_point_id),
+  },
+  {
+    field: "status",
+    headerName: "Status",
+    width: 100,
+    valueGetter: (_value, row) => notificationStatusLabel(row.status),
+  },
+  {
+    field: "state",
+    headerName: "Delivery state",
+    width: 130,
+    valueGetter: (_value, row) => deliveryStateLabels[row.state] ?? row.state,
+  },
+  { field: "attempts", headerName: "Attempts", width: 100 },
+  {
+    field: "created_at",
+    headerName: "Created",
+    width: 190,
+    valueGetter: (_value, row) =>
+      row.created_at ? formatTimestamp(row.created_at) : "—",
+  },
+  {
+    field: "delivered_at",
+    headerName: "Delivered",
+    width: 190,
+    valueGetter: (_value, row) =>
+      row.delivered_at ? formatTimestamp(row.delivered_at) : "—",
+  },
+];
+
+function NotificationsCard({ iccid }: { iccid: string }) {
+  const [pagination, setPagination] = useState<GridPaginationModel>({
+    page: 0,
+    pageSize: NOTIFICATIONS_PAGE_SIZE,
+  });
+
+  const notifications = useQuery({
+    queryKey: ["profiles", "es2plusNotifications", iccid, pagination],
+    queryFn: () =>
+      listES2PlusNotifications(iccid, {
+        page: pagination.page + 1,
+        perPage: pagination.pageSize,
+      }),
+    placeholderData: (prev) => prev,
+  });
+  const { data, isFetching } = notifications;
+  const rows: NotificationRow[] = (data?.items ?? []).map((n, i) => ({
+    ...n,
+    id: `${pagination.page}-${i}`,
+  }));
+
+  return (
+    <InfoCard title="ES2+ Notifications">
+      <QueryAlert query={notifications} subject="ES2+ notifications" />
+      <Box sx={{ height: NOTIFICATIONS_HEIGHT }}>
+        <DataGrid
+          aria-label="ES2+ notifications"
+          rows={rows}
+          columns={notificationColumns}
+          loading={isFetching && !data}
+          paginationMode="server"
+          rowCount={data?.total_count ?? 0}
+          paginationModel={pagination}
+          onPaginationModelChange={setPagination}
+          pageSizeOptions={[NOTIFICATIONS_PAGE_SIZE]}
+          rowHeight={NOTIFICATIONS_ROW_HEIGHT}
+          columnHeaderHeight={NOTIFICATIONS_HEADER_HEIGHT}
+          localeText={{ noRowsLabel: "No ES2+ notifications." }}
+          disableColumnMenu
+          disableColumnSorting
+          disableColumnResize
+          disableRowSelectionOnClick
+          disableVirtualization
+          sx={GRID_SX}
+        />
+      </Box>
     </InfoCard>
   );
 }
@@ -547,6 +674,9 @@ export default function EsimProfileDetail() {
             onCancel={() => setEditing("cancel")}
           />
           <CodesCard iccid={iccid} canRead={auth.can("profile:codes")} />
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <NotificationsCard iccid={iccid} />
+          </Box>
         </Box>
       ) : (
         !profile.isError &&

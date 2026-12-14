@@ -189,6 +189,7 @@ This path releases a profile for download.
         "download_attempts": 0,
         "created_at": "2026-12-12T15:53:00.204Z",
         "expires_at": "2026-12-19T15:53:00.000Z",
+        "smds_event_registered": false,
         "matching_id": "34VG9-BE77X-PMKOG-6GAHY",
         "activation_code": "LPA:1$smdp.example.com$34VG9-BE77X-PMKOG-6GAHY"
     }
@@ -218,7 +219,10 @@ None
         "state": "downloaded",
         "download_attempts": 1,
         "created_at": "2026-12-12T15:53:00.204Z",
-        "expires_at": "2026-12-19T15:53:00.000Z"
+        "expires_at": "2026-12-19T15:53:00.000Z",
+        "es2plus_client": "operator",
+        "smds_address": "smds.example.com",
+        "smds_event_registered": true
     }
 }
 ```
@@ -272,6 +276,43 @@ This path cancels the download order of a profile.
 }
 ```
 
+## List a Profile's ES2+ Notifications
+
+This path returns the download progress notifications of a profile to the ES2+ client.
+
+| Method | Path                                             |
+| ------ | ------------------------------------------------ |
+| GET    | `/api/v1/profiles/{iccid}/es2plus-notifications` |
+
+### Query Parameters
+
+| Name       | In    | Type | Default | Allowed | Description               |
+| ---------- | ----- | ---- | ------- | ------- | ------------------------- |
+| `page`     | query | int  | `1`     | `>= 1`  | 1-based page index.       |
+| `per_page` | query | int  | `25`    | `1…100` | Number of items per page. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "notification_point_id": 3,
+                "status": "Executed-Success",
+                "state": "delivered",
+                "attempts": 1,
+                "created_at": "2026-12-12T15:54:10.120Z",
+                "delivered_at": "2026-12-12T15:54:10.310Z"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
+
 ## Profile States
 
 The states of a profile, from creation to installation.
@@ -281,7 +322,7 @@ The states of a profile, from creation to installation.
 | `available`   | No download order. |
 | `allocated`   | Reserved for a download order. |
 | `linked`      | Reserved and bound to an EID. |
-| `confirmed`   | Reserved with a confirmation code. |
+| `confirmed`   | Reserved and confirmed, not yet released. |
 | `released`    | Ready for download. |
 | `downloaded`  | Delivered to the eUICC. |
 | `installed`   | Installed on the eUICC. |

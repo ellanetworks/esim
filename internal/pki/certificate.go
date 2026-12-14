@@ -124,6 +124,7 @@ var euiccProfiles = map[Variant]profile{
 	},
 }
 
+// SGP.22 v2.5 section 4.5.2.1.0.7
 // SGP.22 v2.5 section 4.5.2.2
 // SGP.22 v3.1 section 4.5.2.1.0.4
 // SGP.22 v3.1 section 4.5.2.1.0.5
@@ -147,6 +148,15 @@ var serverProfiles = map[Role]profile{
 		keyUsage:       x509.KeyUsageDigitalSignature,
 		maxPathLen:     -1,
 		policy:         OIDRoleDPTLSV2,
+		policyCritical: false,
+		policyOptional: true,
+		extKeyUsage:    []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+	},
+	RoleDSTLS: {
+		role:           RoleDSTLS,
+		keyUsage:       x509.KeyUsageDigitalSignature,
+		maxPathLen:     -1,
+		policy:         OIDRoleDSTLSV2,
 		policyCritical: false,
 		policyOptional: true,
 		extKeyUsage:    []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},

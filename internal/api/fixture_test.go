@@ -40,17 +40,18 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 	t.Helper()
 
 	return api.Config{
-		Auth:          store,
-		OIDC:          testOIDC(t, store),
-		OIDCCookieKey: func() []byte { return []byte("fedcba9876543210fedcba9876543210") },
-		ProfileTypes:  store,
-		Profiles:      store,
-		AuditLogs:     store,
-		SMDPAddress:   "smdp.example.com",
-		JWTSecret:     func() []byte { return testJWTSecret },
-		BcryptCost:    bcrypt.MinCost,
-		Now:           func() time.Time { return testNow },
-		Logger:        slog.New(slog.DiscardHandler),
+		Auth:           store,
+		OIDC:           testOIDC(t, store),
+		OIDCCookieKey:  func() []byte { return []byte("fedcba9876543210fedcba9876543210") },
+		ProfileTypes:   store,
+		Profiles:       store,
+		ES2PlusClients: store,
+		AuditLogs:      store,
+		SMDPAddress:    "smdp.example.com",
+		JWTSecret:      func() []byte { return testJWTSecret },
+		BcryptCost:     bcrypt.MinCost,
+		Now:            func() time.Time { return testNow },
+		Logger:         slog.New(slog.DiscardHandler),
 	}
 }
 

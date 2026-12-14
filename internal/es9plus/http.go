@@ -46,14 +46,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathPrefix+functionHandleNotification, s.jsonHandleNotification)
 	mux.HandleFunc("POST "+pathASN1, s.asn1Handler)
 
-	return protocolHeaders(s.traced(s.limit(mux)))
+	return ProtocolHeaders(s.traced(s.limit(mux)))
 }
 
 // SGP.22 v2.5 section 6.2
-func protocolHeaders(next http.Handler) http.Handler {
+func ProtocolHeaders(next http.Handler) http.Handler {
+	return ProtocolHeadersWith(next, ResponseProtocol)
+}
+
+// SGP.22 v2.5 section 6.2
+func ProtocolHeadersWith(next http.Handler, protocol func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(&protocolWriter{ResponseWriter: w, protocol: responseProtocol(r)}, r)
+		next.ServeHTTP(&protocolWriter{ResponseWriter: w, protocol: protocol(r)}, r)
 	})
+}
+
+// SGP.22 v2.5 section 6.2
+func ValidAdminProtocol(v string) bool {
+	return adminProtocolRE.MatchString(v)
 }
 
 // SGP.22 v2.7 section 6.2
@@ -69,7 +79,7 @@ func clientV26(r *http.Request) bool {
 }
 
 // SGP.22 v2.7 section 6.2
-func responseProtocol(r *http.Request) string {
+func ResponseProtocol(r *http.Request) string {
 	if clientV26(r) {
 		return adminProtocolV27
 	}
@@ -270,7 +280,7 @@ func (s *Server) jsonHandler(function string, f jsonFunction) http.HandlerFunc {
 
 		out["header"] = header
 
-		w.Header().Set(headerAdminProtocol, responseProtocol(r))
+		w.Header().Set(headerAdminProtocol, ResponseProtocol(r))
 		w.Header().Set("Content-Type", contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
 
@@ -568,7 +578,7 @@ func (s *Server) finishNotification(w http.ResponseWriter, r *http.Request, err 
 		return
 	}
 
-	w.Header().Set(headerAdminProtocol, responseProtocol(r))
+	w.Header().Set(headerAdminProtocol, ResponseProtocol(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -633,7 +643,7 @@ func (s *Server) asn1Handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set(headerAdminProtocol, responseProtocol(r))
+	w.Header().Set(headerAdminProtocol, ResponseProtocol(r))
 	w.Header().Set("Content-Type", contentTypeASN1)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out) // #nosec G705

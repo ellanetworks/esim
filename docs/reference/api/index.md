@@ -30,7 +30,7 @@ A role sets what a user can do.
 | Network Manager | `3`       | Operating profiles. |
 | Auditor         | `4`       | Reading the audit logs. |
 
-An API token has the role of its user, but cannot create API tokens, change a password, manage users, or update the [single sign-on](oidc.md#update-the-oidc-settings) or [session](sessions.md#update-the-session-settings) settings.
+An API token has the role of its user, but cannot create API tokens, change a password, manage users or [ES2+ clients](es2plus_clients.md), or update the [single sign-on](oidc.md#update-the-oidc-settings) or [session](sessions.md#update-the-session-settings) settings.
 
 ## Responses
 

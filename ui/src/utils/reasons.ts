@@ -22,3 +22,5 @@ export const NO_PROFILE_ORDER = "Your role cannot see activation codes.";
 export const NO_PROFILE_CODES = "Your role cannot see profile codes.";
 
 export const NO_OIDC_UPDATE = "Your role cannot change single sign-on.";
+
+export const NO_ES2PLUS_CLIENT_WRITE = "Your role cannot change ES2+ clients.";

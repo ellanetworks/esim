@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,6 +20,8 @@ import (
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
+	"github.com/ellanetworks/esim/internal/es12"
+	"github.com/ellanetworks/esim/internal/es2plus"
 	"github.com/ellanetworks/esim/internal/es9plus"
 	"github.com/ellanetworks/esim/internal/oidc"
 	"github.com/ellanetworks/esim/internal/pki"
@@ -60,6 +63,12 @@ type ES9Plus struct {
 	TLS         *tls.Config
 	Credentials *es9plus.Credentials
 	CRLs        *pki.CRLChecker
+	ES2Plus     *ES2Plus
+}
+
+type ES2Plus struct {
+	Listener    net.Listener
+	Certificate tls.Certificate
 }
 
 const (
@@ -70,10 +79,7 @@ const (
 func Run(ctx context.Context, cfg Config) (err error) {
 	database, err := db.Open(ctx, cfg.DBPath)
 	if err != nil {
-		_ = cfg.Listener.Close()
-		if cfg.ES9Plus != nil {
-			_ = cfg.ES9Plus.Listener.Close()
-		}
+		closeAll(cfg)
 
 		return err
 	}
@@ -84,12 +90,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}()
 
-	closeListeners := func() {
-		_ = cfg.Listener.Close()
-		if cfg.ES9Plus != nil {
-			_ = cfg.ES9Plus.Listener.Close()
-		}
-	}
+	closeListeners := func() { closeAll(cfg) }
 
 	auditor := audit.New(cfg.Logger, database)
 
@@ -168,17 +169,39 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		logger: cfg.Logger, changed: refresh,
 	}
 
+	var (
+		es2srv     *es2plus.Server
+		collectors = slices.Concat(keys.Collectors(), es9Metrics.Collectors())
+	)
+
+	if e := cfg.ES9Plus; e != nil && e.ES2Plus != nil {
+		es2Metrics := es2plus.NewMetrics()
+		es12Metrics := es12.NewMetrics()
+		collectors = slices.Concat(collectors, es2Metrics.Collectors(), es12Metrics.Collectors(),
+			[]prometheus.Collector{es2plus.NewBacklog(database)})
+
+		es2srv = es2plus.New(es2plus.Config{
+			DB: database, SMDPAddress: cfg.SMDPAddress, SMDPOID: e.Credentials.SMDPOID.String(), Certificate: e.ES2Plus.Certificate,
+			SMDS: &es12.Client{
+				Certificate: e.TLS.Certificates[0], CIs: e.Credentials.CIs, RSPServerAddress: cfg.SMDPAddress,
+				RequesterID: e.Credentials.SMDPOID.String(), Metrics: es12Metrics, Logger: cfg.Logger,
+			},
+			Logger: cfg.Logger, Metrics: es2Metrics, TracerProvider: tp,
+		})
+	}
+
 	srv := &http.Server{
 		Handler: api.NewHandler(api.Config{
 			Frontend:       cfg.Frontend,
 			Ready:          ready,
-			Metrics:        newRegistry(database, requests, es9Metrics, readyMetrics, cfg.ES9Plus, keys.Collectors()),
+			Metrics:        newRegistry(database, requests, readyMetrics, cfg.ES9Plus, collectors),
 			Requests:       requests,
 			Auth:           database,
 			OIDC:           liveOIDC,
 			OIDCCookieKey:  secrets.cookieKey,
 			ProfileTypes:   database,
 			Profiles:       database,
+			ES2PlusClients: database,
 			AuditLogs:      database,
 			SMDPAddress:    cfg.SMDPAddress,
 			Encryption:     encryptionSvc,
@@ -202,7 +225,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 	go readyMetrics.run(readyCtx, ready)
 
-	served := make(chan error, 2)
+	served := make(chan error, 3)
 
 	go func() {
 		if cfg.TLS != nil {
@@ -213,12 +236,25 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		served <- fmt.Errorf("serve api: %w", srv.Serve(cfg.Listener))
 	}()
 
-	var es9 *http.Server
+	var es9, es2 *http.Server
 
 	if e := cfg.ES9Plus; e != nil {
+		var hooks es9plus.ES2Plus
+
+		if o := e.ES2Plus; o != nil {
+			hooks = es2srv
+			es2 = es2srv.HTTPServer(es2srv.TLSConfig(keysCtx, o.Certificate))
+
+			go func() {
+				served <- fmt.Errorf("serve es2plus: %w", es2.ServeTLS(o.Listener, "", ""))
+			}()
+
+			background.Go(func() { es2srv.Run(keysCtx) })
+		}
+
 		es9 = es9plus.New(es9plus.Config{
 			Address: cfg.SMDPAddress, Credentials: e.Credentials, DB: database, Logger: cfg.Logger, Metrics: es9Metrics,
-			TracerProvider: tp,
+			TracerProvider: tp, ES2Plus: hooks,
 		}).HTTPServer(e.TLS)
 
 		go func() {
@@ -236,6 +272,10 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	}
 	if cfg.ES9Plus != nil {
 		attrs = append(attrs, "es9plus", cfg.ES9Plus.Listener.Addr().String(), "smdp_address", cfg.SMDPAddress)
+
+		if o := cfg.ES9Plus.ES2Plus; o != nil {
+			attrs = append(attrs, "es2plus", o.Listener.Addr().String())
+		}
 	}
 
 	cfg.Logger.InfoContext(ctx, "esim started", attrs...)
@@ -261,6 +301,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 	}
 
+	if es2 != nil {
+		if err := es2.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			cfg.Logger.ErrorContext(shutdownCtx, "es2plus shutdown", "error", err)
+		}
+	}
+
 	if failed != nil {
 		return failed
 	}
@@ -268,6 +314,18 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	cfg.Logger.InfoContext(shutdownCtx, "esim stopped")
 
 	return nil
+}
+
+func closeAll(cfg Config) {
+	_ = cfg.Listener.Close()
+
+	if e := cfg.ES9Plus; e != nil {
+		_ = e.Listener.Close()
+
+		if e.ES2Plus != nil {
+			_ = e.ES2Plus.Listener.Close()
+		}
+	}
 }
 
 func sweepSessions(ctx context.Context, database *db.DB, logger *slog.Logger) {
@@ -305,8 +363,7 @@ func newTracerProvider(ctx context.Context, cfg Config) (trace.TracerProvider, f
 }
 
 func newRegistry(
-	database *db.DB, requests *api.RequestMetrics, es9 *es9plus.Metrics, ready *readinessMetrics, e *ES9Plus,
-	keys []prometheus.Collector,
+	database *db.DB, requests *api.RequestMetrics, ready *readinessMetrics, e *ES9Plus, extra []prometheus.Collector,
 ) *prometheus.Registry {
 	v := version.Get()
 
@@ -323,9 +380,8 @@ func newRegistry(
 	)
 	registry.MustRegister(database.Collectors()...)
 	registry.MustRegister(requests.Collectors()...)
-	registry.MustRegister(es9.Collectors()...)
 	registry.MustRegister(ready.collectors()...)
-	registry.MustRegister(keys...)
+	registry.MustRegister(extra...)
 	registry.MustRegister(profilesCollector{database: database})
 
 	if e != nil {

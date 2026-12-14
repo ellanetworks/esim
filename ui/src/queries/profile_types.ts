@@ -178,16 +178,10 @@ export const defaultProfileTypeSettings = (): ProfileTypeSettings => ({
   allow_field_test_euiccs: true,
 });
 
-const NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const SPN = /^[ -#%-?A-Za-z]{0,16}$/;
 const SMSC_ADDRESS = /^[0-9]{1,15}$/;
 const MCC = /^[0-9]{3}$/;
 const MNC = /^[0-9]{2,3}$/;
-
-export const nameError = (name: string): string | undefined =>
-  NAME.test(name)
-    ? undefined
-    : "1 to 64 letters, digits, dots, underscores or hyphens.";
 
 export const spnError = (spn: string): string | undefined =>
   SPN.test(spn)

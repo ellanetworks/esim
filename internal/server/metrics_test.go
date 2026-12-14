@@ -20,7 +20,8 @@ func TestCertificateExpiries(t *testing.T) {
 			DPAuth: es9plus.Credential{Certificate: &x509.Certificate{NotAfter: at(1)}},
 			DPPb:   es9plus.Credential{Certificate: &x509.Certificate{NotAfter: at(2)}},
 		},
-		TLS: &tls.Config{Certificates: []tls.Certificate{{Leaf: &x509.Certificate{NotAfter: at(3)}}}},
+		TLS:     &tls.Config{Certificates: []tls.Certificate{{Leaf: &x509.Certificate{NotAfter: at(3)}}}},
+		ES2Plus: &ES2Plus{Certificate: tls.Certificate{Leaf: &x509.Certificate{NotAfter: at(4)}}},
 	}
 
 	registry := prometheus.NewRegistry()
@@ -31,6 +32,7 @@ func TestCertificateExpiries(t *testing.T) {
 ellaesim_certificate_expiry_timestamp_seconds{role="dpauth"} 1.7987616e+09
 ellaesim_certificate_expiry_timestamp_seconds{role="dppb"} 1.798848e+09
 ellaesim_certificate_expiry_timestamp_seconds{role="dptls"} 1.7989344e+09
+ellaesim_certificate_expiry_timestamp_seconds{role="es2plus"} 1.7990208e+09
 `
 	if err := testutil.GatherAndCompare(registry, strings.NewReader(want)); err != nil {
 		t.Fatal(err)

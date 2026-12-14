@@ -49,7 +49,7 @@ func TestProfileNotReleased(t *testing.T) {
 			}
 
 			if err := e.db.SetProfileState(t.Context(), o.ProfileID, []db.ProfileState{db.StateReleased}, db.StateLinked,
-				e.clock.Now()); err != nil {
+				e.clock.Now(), nil); err != nil {
 				t.Fatal(err)
 			}
 
