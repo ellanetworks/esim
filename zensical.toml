@@ -65,7 +65,7 @@ nav = [
     { "Security" = "explanation/security.md" },
     { "Single Sign-On" = "explanation/single_sign_on.md" },
     { "Encryption at Rest" = "explanation/encryption_at_rest.md" },
-    { "Download Orders" = "explanation/download_orders.md" },
+    { "Operator Integration" = "explanation/operator_integration.md" },
   ] },
 ]
 
