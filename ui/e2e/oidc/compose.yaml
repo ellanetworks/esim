@@ -1,0 +1,45 @@
+name: ella-esim-oidc-e2e
+
+configs:
+  esim_config:
+    content: |
+      logging:
+        level: info
+      db:
+        path: /data/esim.db
+      api:
+        address: 0.0.0.0
+        port: 5040
+        tls:
+          cert: /certs/esim.pem
+          key: /certs/esim-key.pem
+
+services:
+  ella-esim:
+    image: ${ELLA_ESIM_IMAGE:-ella-esim:latest}
+    configs:
+      - source: esim_config
+        target: /esim.yaml
+    entrypoint: /bin/esim --config /esim.yaml
+    user: "${ELLA_E2E_UID:-0}:${ELLA_E2E_GID:-0}"
+    tmpfs:
+      - /data:uid=${ELLA_E2E_UID:-0},gid=${ELLA_E2E_GID:-0},mode=0700
+    volumes:
+      - ${ELLA_E2E_OIDC_DIR:-../.build/oidc}:/certs:ro
+    ports:
+      - "${ELLA_E2E_OIDC_PORT:-15443}:5040"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: start-dev --import-realm
+    environment:
+      KC_HOSTNAME: https://keycloak:${KEYCLOAK_E2E_PORT:-18443}
+      KC_HTTPS_PORT: ${KEYCLOAK_E2E_PORT:-18443}
+      KC_HTTPS_CERTIFICATE_FILE: /certs/keycloak.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /certs/keycloak-key.pem
+      KC_HTTP_ENABLED: "false"
+    volumes:
+      - ${ELLA_E2E_OIDC_DIR:-../.build/oidc}:/certs:ro
+      - ./realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "${KEYCLOAK_E2E_PORT:-18443}:${KEYCLOAK_E2E_PORT:-18443}"

@@ -27,6 +27,8 @@ export const roleDescriptions: Record<RoleID, string> = {
 export interface User {
   email: string;
   role_id: RoleID;
+  password_set: boolean;
+  oidc_linked: boolean;
 }
 
 export const MIN_PASSWORD_LENGTH = 8;
@@ -79,3 +81,9 @@ export const updateUserPassword = (email: string, password: string) =>
 
 export const deleteUser = (email: string) =>
   apiFetch<void>(userPath(email), { method: "DELETE" });
+
+export const removeUserPassword = (email: string) =>
+  apiFetch<void>(`${userPath(email)}/password`, { method: "DELETE" });
+
+export const unlinkUser = (email: string) =>
+  apiFetch<void>(`${userPath(email)}/oidc`, { method: "DELETE" });

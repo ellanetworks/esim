@@ -13,6 +13,7 @@
 - **HSM-Backed Profile Binding**: The key that binds profiles to eUICCs stays on an HSM, such as a Thales Luna.
 - **Encrypted Secrets**: Profile secrets and other secrets are encrypted at rest, in the database and in backups, with the key in a file or on an HSM.
 - **Lightweight**: A single binary with an embedded UI, API and database. Install with snap, a binary, Docker or Kubernetes.
+- **Single Sign-On**: Users log in through an identity provider, such as Google, Microsoft or Okta, over OpenID Connect.
 - **Easy to Operate**: Manage profiles through a web interface or a RESTful API with an OpenAPI specification. Monitor Ella eSIM with logs, metrics (Prometheus), traces (OTel) and profiles, keep track of who did what with audit logs, and back up and restore your data.
 
 ## Quick Links

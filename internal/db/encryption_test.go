@@ -40,6 +40,11 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	oidc := testOIDC()
+	if err := d.UpdateOIDC(ctx, oidc); err != nil {
+		t.Fatal(err)
+	}
+
 	secrets, err := d.Secrets(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +55,8 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 		plain []byte
 	}{
 		{`SELECT secret FROM jwt_secret`, secrets.JWT},
+		{`SELECT key FROM oidc_cookie_key`, secrets.OIDCCookieKey},
+		{`SELECT client_secret FROM oidc`, []byte(oidc.ClientSecret)},
 		{`SELECT ki FROM profiles`, testKi},
 		{`SELECT opc FROM profiles`, testOPc},
 		{`SELECT codes FROM profiles`, []byte("87654321")},
@@ -67,6 +74,10 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 	got, err := d.GetOrder(ctx, iccid)
 	if err != nil || got.MatchingID != "MATCH-ME" || got.SecretsErr != nil {
 		t.Fatalf("GetOrder = %+v, %v", got, err)
+	}
+
+	if o, err := d.GetOIDC(ctx); err != nil || o.ClientSecret != oidc.ClientSecret || o.ClientSecretLocked {
+		t.Fatalf("GetOIDC = %+v, %v", o, err)
 	}
 }
 
@@ -123,7 +134,15 @@ func TestLockedReadsLeaveSecretsOutAndWritesFail(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := d.UpdateOIDC(ctx, testOIDC()); err != nil {
+		t.Fatal(err)
+	}
+
 	d.SetKeys(&encryption.Keys{})
+
+	if got, err := d.GetOIDC(ctx); err != nil || got.ClientSecret != "" || !got.ClientSecretLocked {
+		t.Fatalf("GetOIDC while locked = %+v, %v", got, err)
+	}
 
 	o, err := d.GetOrder(ctx, iccid)
 	if err != nil || o.MatchingID != "" || !errors.Is(o.SecretsErr, encryption.ErrLocked) {
@@ -144,6 +163,10 @@ func TestLockedReadsLeaveSecretsOutAndWritesFail(t *testing.T) {
 
 	if err := d.CreateOrder(ctx, NewOrder{ICCID: iccid, MatchingID: "B"}, time.Now()); !errors.Is(err, encryption.ErrLocked) {
 		t.Fatalf("CreateOrder while locked = %v", err)
+	}
+
+	if err := d.UpdateOIDC(ctx, testOIDC()); !errors.Is(err, encryption.ErrLocked) {
+		t.Fatalf("UpdateOIDC while locked = %v", err)
 	}
 }
 

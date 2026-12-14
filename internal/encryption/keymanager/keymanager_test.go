@@ -88,7 +88,7 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 	}
 
 	first := secrets(t, n)
-	if len(first.JWT) != 32 {
+	if len(first.JWT) != 32 || len(first.OIDCCookieKey) != 32 {
 		t.Fatalf("secrets = %+v", first)
 	}
 
@@ -154,7 +154,7 @@ func TestAWrongKeyLocksAndTheRightKeyUnlocks(t *testing.T) {
 		t.Fatal("the node did not unlock")
 	}
 
-	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) {
+	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) || !bytes.Equal(got.OIDCCookieKey, want.OIDCCookieKey) {
 		t.Fatal("the JWT secret changed")
 	}
 
@@ -230,7 +230,7 @@ func TestRotateReencryptsAndPrunes(t *testing.T) {
 		t.Fatalf("keys after tidying = %+v, %v", st, err)
 	}
 
-	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) {
+	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) || !bytes.Equal(got.OIDCCookieKey, want.OIDCCookieKey) {
 		t.Fatal("the secrets changed")
 	}
 
@@ -268,7 +268,7 @@ func TestChangeTheKeyFile(t *testing.T) {
 
 	changeKey(t, n, next.Fingerprint())
 
-	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) {
+	if got := secrets(t, n); !bytes.Equal(got.JWT, want.JWT) || !bytes.Equal(got.OIDCCookieKey, want.OIDCCookieKey) {
 		t.Fatal("the JWT secret changed")
 	}
 

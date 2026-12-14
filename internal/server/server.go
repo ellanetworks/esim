@@ -20,6 +20,7 @@ import (
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/es9plus"
+	"github.com/ellanetworks/esim/internal/oidc"
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/ellanetworks/esim/version"
@@ -106,6 +107,12 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		return fmt.Errorf("read the secrets: %w", err)
 	}
 
+	oidcSettings, err := database.GetOIDC(ctx)
+	if err != nil {
+		closeListeners()
+		return fmt.Errorf("read the OIDC settings: %w", err)
+	}
+
 	tp, shutdownTracing, err := newTracerProvider(ctx, cfg)
 	if err != nil {
 		closeListeners()
@@ -139,9 +146,15 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		background.Wait()
 	}()
 
+	liveOIDC := oidc.NewLive(database, oidcSettings)
+
 	refresh := func(ctx context.Context) {
 		if err := secrets.load(ctx, database); err != nil {
 			cfg.Logger.WarnContext(ctx, "failed to read the secrets", slog.Any("error", err))
+		}
+
+		if err := reloadOIDC(ctx, database, liveOIDC); err != nil {
+			cfg.Logger.WarnContext(ctx, "failed to read the OIDC settings", slog.Any("error", err))
 		}
 	}
 
@@ -159,6 +172,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			Metrics:        newRegistry(database, requests, es9Metrics, readyMetrics, cfg.ES9Plus, keys.Collectors()),
 			Requests:       requests,
 			Auth:           database,
+			OIDC:           liveOIDC,
+			OIDCCookieKey:  secrets.cookieKey,
 			ProfileTypes:   database,
 			Profiles:       database,
 			AuditLogs:      database,

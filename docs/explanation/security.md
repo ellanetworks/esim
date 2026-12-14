@@ -35,7 +35,7 @@ Each audit record contains:
 |-------|-------------|
 | **Timestamp** | RFC 3339 UTC timestamp. |
 | **Actor** | Email of the user who performed the action, `system` for Ella eSIM, or the eUICC for ES9+ events. |
-| **Action** | Machine-readable action identifier (e.g., `auth_login`). |
+| **Action** | Machine-readable action identifier (e.g., `auth_login` or `auth_oidc_login`). |
 | **IP** | Client IP address. |
 | **Details** | Human-readable description. Actions with an API token name the token. |
 

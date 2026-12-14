@@ -25,7 +25,6 @@ None
     "result": {
         "email": "admin@ellanetworks.com",
         "role_id": 1,
-        "role_pinned": false,
         "password_set": true,
         "oidc_linked": false
     }
@@ -160,8 +159,7 @@ This path returns the list of users.
             {
                 "email": "admin@ellanetworks.com",
                 "role_id": 1,
-                "role_pinned": false,
-                "password_set": true,
+                        "password_set": true,
                 "oidc_linked": false
             }
         ],
@@ -185,7 +183,6 @@ This path creates a new user.
 - `email` (string): The email address.
 - `password` (string, optional): The password. The user has no password when absent.
 - `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager.
-- `role_pinned` (boolean, optional): Whether the role is kept when identity provider groups change. Defaults to `false`.
 
 ### Sample Response
 
@@ -216,7 +213,6 @@ None
     "result": {
         "email": "admin@ellanetworks.com",
         "role_id": 1,
-        "role_pinned": false,
         "password_set": true,
         "oidc_linked": false
     }
@@ -234,7 +230,6 @@ This path updates the role of a user.
 ### Parameters
 
 - `role_id` (int): The role.
-- `role_pinned` (boolean, optional): Whether the role is kept when identity provider groups change.
 
 ### Sample Response
 
@@ -308,6 +303,28 @@ None
 {
     "result": {
         "message": "Password removed successfully"
+    }
+}
+```
+
+## Unlink a User
+
+This path unlinks a user from their account at the identity provider.
+
+| Method | Path                         |
+| ------ | ---------------------------- |
+| DELETE | `/api/v1/users/{email}/oidc` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "User unlinked successfully"
     }
 }
 ```

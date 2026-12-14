@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/oidc"
 	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -22,6 +23,8 @@ type Config struct {
 	Metrics        prometheus.Gatherer
 	Requests       *RequestMetrics
 	Auth           AuthStore
+	OIDC           OIDC
+	OIDCCookieKey  func() []byte
 	ProfileTypes   ProfileTypeStore
 	Profiles       ProfileStore
 	AuditLogs      AuditLogStore
@@ -117,12 +120,18 @@ func routes(cfg Config, a *auth) []route {
 		{"POST /api/v1/auth/login", public, Login(a)},
 		{"POST /api/v1/auth/refresh", public, Refresh(a)},
 		{"POST /api/v1/auth/logout", public, Logout(a)},
+		{"GET /api/v1/auth/oidc", public, GetOIDCLogin(cfg)},
+		{"GET /api/v1/auth/oidc/login", public, StartOIDCLogin(a)},
+		{"GET " + oidc.CallbackPath, public, OIDCCallback(a)},
 
 		{"GET /api/v1/users/me", PermSelf, GetMyUser(a)},
 		{"PUT /api/v1/users/me/password", PermSelf, a.needsLogin(UpdateMyPassword(a))},
 		{"GET /api/v1/users/me/api-tokens", PermSelf, ListAPITokens(a, myself(cfg))},
 		{"POST /api/v1/users/me/api-tokens", PermSelf, a.needsLogin(CreateAPIToken(a, myself(cfg)))},
 		{"DELETE /api/v1/users/me/api-tokens/{id}", PermSelf, DeleteAPIToken(a, myself(cfg))},
+
+		{"GET /api/v1/oidc", PermReadOIDC, GetOIDC(cfg)},
+		{"PUT /api/v1/oidc", PermUpdateOIDC, a.needsLogin(UpdateOIDC(a))},
 
 		{"POST /api/v1/encryption/rotate", PermManageEncryption, a.needsLogin(RotateEncryptionKeys(a))},
 		{"POST /api/v1/backup", PermBackup, Backup(a)},
@@ -139,6 +148,7 @@ func routes(cfg Config, a *auth) []route {
 		{"DELETE /api/v1/users/{email}", PermManageUsers, a.needsLogin(DeleteUser(a))},
 		{"PUT /api/v1/users/{email}/password", PermManageUsers, a.needsLogin(UpdateUserPassword(a))},
 		{"DELETE /api/v1/users/{email}/password", PermManageUsers, a.needsLogin(DeleteUserPassword(a))},
+		{"DELETE /api/v1/users/{email}/oidc", PermManageUsers, a.needsLogin(DeleteUserOIDCLink(a))},
 		{"GET /api/v1/users/{email}/api-tokens", PermManageUsers, a.needsLogin(ListAPITokens(a, userOfPath(cfg)))},
 		{"POST /api/v1/users/{email}/api-tokens", PermManageUsers, a.needsLogin(CreateAPIToken(a, userOfPath(cfg)))},
 		{"DELETE /api/v1/users/{email}/api-tokens/{id}", PermManageUsers, a.needsLogin(DeleteAPIToken(a, userOfPath(cfg)))},

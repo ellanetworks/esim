@@ -27,6 +27,7 @@ import {
   Check as CheckIcon,
   DarkMode as DarkModeIcon,
   Info as InfoIcon,
+  Key as KeyIcon,
   LightMode as LightModeIcon,
   Logout as LogoutIcon,
   Menu as MenuIcon,
@@ -115,6 +116,12 @@ const navSections: { title?: string; items: NavItem[] }[] = [
         label: "Users",
         icon: <AdminPanelSettingsIcon color="primary" />,
         permission: "user:admin",
+      },
+      {
+        to: "/single-sign-on",
+        label: "Single Sign-On",
+        icon: <KeyIcon color="primary" />,
+        permission: "oidc:read",
       },
       {
         to: "/audit-logs",

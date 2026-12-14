@@ -67,6 +67,7 @@ describe("App", () => {
       ["Profiles", "/profiles"],
       ["Profile Types", "/profile-types"],
       ["Users", "/users"],
+      ["Single Sign-On", "/single-sign-on"],
       ["Audit Logs", "/audit-logs"],
     ]);
     expect(screen.getByRole("main")).toBeInTheDocument();
