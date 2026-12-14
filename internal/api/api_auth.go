@@ -97,12 +97,13 @@ func Login(a *auth) http.Handler {
 			return
 		}
 
-		token, ok := a.logIn(w, r, u)
-		if !ok {
+		actx := a.auditing(r.Context(), r, "auth_login", u.Email, "User logged in successfully")
+
+		token, ok := a.logIn(w, r.WithContext(actx), u)
+		if !ok || !a.audited(actx, w) {
 			return
 		}
 
-		a.audit(r, "auth_login", u.Email, "User logged in successfully")
 		writeResponse(r.Context(), w, LoginResponse{Message: "Login successful", Token: token}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -175,12 +176,16 @@ func Refresh(a *auth) http.Handler {
 			return
 		}
 
-		if !cfg.Now().Before(s.ExpiresAt) {
+		switch err := a.sessionLive(r.Context(), s); {
+		case errors.Is(err, errUnavailable):
+			writeError(r.Context(), w, http.StatusInternalServerError, "Failed to refresh the session", err, cfg.Logger)
+			return
+		case err != nil:
 			if err := cfg.Auth.DeleteSessionByTokenHash(context.WithoutCancel(r.Context()), hash); err != nil {
 				cfg.Logger.WarnContext(r.Context(), "failed to delete an expired session", "error", err)
 			}
 
-			unauthorized(r.Context(), "Session expired", nil)
+			unauthorized(r.Context(), "Session expired", err)
 
 			return
 		}
@@ -213,9 +218,11 @@ func Logout(a *auth) http.Handler {
 		var redirectURL string
 
 		if hash := a.sessionHash(r); hash != nil {
+			ctx, logout := r.Context(), false
+
 			if s, err := cfg.Auth.GetSessionByTokenHash(r.Context(), hash); err == nil {
 				if u, err := cfg.Auth.GetUserByID(r.Context(), s.UserID); err == nil {
-					a.audit(r, "auth_logout", u.Email, "User logged out")
+					ctx, logout = a.auditing(r.Context(), r, "auth_logout", u.Email, "User logged out"), true
 				}
 
 				if s.Method == db.SessionOIDC {
@@ -225,8 +232,12 @@ func Logout(a *auth) http.Handler {
 				}
 			}
 
-			if err := cfg.Auth.DeleteSessionByTokenHash(r.Context(), hash); err != nil {
+			if err := cfg.Auth.DeleteSessionByTokenHash(ctx, hash); err != nil {
 				writeError(r.Context(), w, http.StatusInternalServerError, "Failed to log out", err, cfg.Logger)
+				return
+			}
+
+			if logout && !a.audited(ctx, w) {
 				return
 			}
 		}
@@ -302,7 +313,9 @@ func Initialize(a *auth) http.Handler {
 
 		u := db.User{Email: email, Role: db.RoleAdmin, PasswordHash: hash}
 
-		if u.ID, err = cfg.Auth.CreateUser(r.Context(), db.NewUser{
+		actx := a.auditing(r.Context(), r, "initialize", u.Email, "System initialized with its first user")
+
+		if u.ID, err = cfg.Auth.CreateUser(actx, db.NewUser{
 			Email: u.Email, Role: u.Role,
 			PasswordHash: u.PasswordHash,
 		}, MaxNumUsers); err != nil {
@@ -310,7 +323,9 @@ func Initialize(a *auth) http.Handler {
 			return
 		}
 
-		a.audit(r, "initialize", u.Email, "System initialized with its first user")
+		if !a.audited(actx, w) {
+			return
+		}
 
 		token, ok := a.logIn(w, r, u)
 		if !ok {

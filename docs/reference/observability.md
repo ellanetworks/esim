@@ -46,6 +46,8 @@ Ella eSIM produces two types of logs:
 
 All logs are output to standard output in **JSON format**. See the [configuration file](config_file.md).
 
+Each audit record is written to standard output as an `audit event` log line.
+
 ## 3. Traces
 
 Ella eSIM exports [OpenTelemetry](https://opentelemetry.io/) traces over [OTLP (gRPC)](https://opentelemetry.io/docs/specs/otlp/) for API requests, ES9+ functions and database queries. See the [configuration file](config_file.md).

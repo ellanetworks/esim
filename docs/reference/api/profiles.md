@@ -145,7 +145,9 @@ This path returns the PIN, PUK and ADM codes of a profile.
 
 ### Parameters
 
-None
+| Name     | In    | Type   | Description                |
+| -------- | ----- | ------ | -------------------------- |
+| `reason` | query | string | Why the value is read.     |
 
 ### Sample Response
 
@@ -231,7 +233,9 @@ This path returns the activation code of the download order of a profile.
 
 ### Parameters
 
-None
+| Name     | In    | Type   | Description                |
+| -------- | ----- | ------ | -------------------------- |
+| `reason` | query | string | Why the value is read.     |
 
 ### Sample Response
 

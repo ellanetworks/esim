@@ -182,7 +182,7 @@ This path creates a new user.
 
 - `email` (string): The email address.
 - `password` (string, optional): The password. The user has no password when absent.
-- `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager.
+- `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager, `4` Auditor.
 
 ### Sample Response
 

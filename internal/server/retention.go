@@ -37,9 +37,12 @@ func enforceAuditRetention(ctx context.Context, database *db.DB, auditor *audit.
 		return
 	}
 
+	actx := auditor.Begin(ctx, "delete_audit_logs", "system", "",
+		fmt.Sprintf("Audit logs older than %d days deleted by the retention policy", days))
+
 	var deleted int64
 	if err == nil {
-		deleted, err = database.DeleteOldAuditLogs(ctx, days)
+		deleted, err = database.DeleteOldAuditLogs(actx, days)
 	}
 
 	if err != nil {
@@ -51,7 +54,6 @@ func enforceAuditRetention(ctx context.Context, database *db.DB, auditor *audit.
 	}
 
 	if deleted > 0 {
-		auditor.Log(ctx, "delete_audit_logs", "system", "",
-			fmt.Sprintf("Audit logs older than %d days deleted by the retention policy: %d", days, deleted))
+		_ = auditor.Commit(actx)
 	}
 }

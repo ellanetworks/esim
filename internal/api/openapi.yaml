@@ -21,6 +21,7 @@ tags:
   - name: Auth
   - name: Users
   - name: Single sign-on
+  - name: Sessions
   - name: Profile Types
   - name: Profiles
   - name: Encryption
@@ -139,6 +140,8 @@ paths:
                           post_logout_redirect_uri.
         "204":
           description: Logged out
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/v1/auth/oidc:
     get:
@@ -573,6 +576,46 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/session-settings:
+    get:
+      tags: [Sessions]
+      operationId: getSessionSettings
+      summary: Get the session settings
+      description: Needs the Admin role.
+      responses:
+        "200":
+          $ref: "#/components/responses/SessionSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Sessions]
+      operationId: updateSessionSettings
+      summary: Update the session settings
+      description: >-
+        The password session lifetime applies to the sessions started afterwards. The idle timeout applies to every
+        session at once. Needs the Admin role and a login, not an API token. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/SessionSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/oidc:
     get:
       tags: [Single sign-on]
@@ -665,6 +708,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -675,7 +720,7 @@ paths:
       summary: Restore a backup
       description: >-
         Replaces every profile type, profile, user and setting with those of a backup from POST /api/v1/backup. The
-        node keeps its encryption keys and the key that signs logins. Needs the Admin role and a login: an API token
+        node keeps its encryption keys, the key that signs logins, and its audit logs. Needs the Admin role and a login: an API token
         gets 403. 400 when the archive is invalid. 409 when no configured encryption key opens the backup: configure
         its key as encryption.previous_key. 503 while the encryption keys are locked.
       requestBody:
@@ -706,7 +751,7 @@ paths:
       tags: [Audit Logs]
       operationId: listAuditLogs
       summary: List audit logs
-      description: Newest first. Needs the Admin role.
+      description: Newest first. Needs the Admin or Auditor role.
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PerPage"
@@ -759,7 +804,7 @@ paths:
       tags: [Audit Logs]
       operationId: getAuditLogRetentionPolicy
       summary: Get the audit log retention policy
-      description: Needs the Admin role.
+      description: Needs the Admin or Auditor role.
       responses:
         "200":
           description: OK
@@ -781,7 +826,7 @@ paths:
       tags: [Audit Logs]
       operationId: updateAuditLogRetentionPolicy
       summary: Update the audit log retention policy
-      description: Needs the Admin role.
+      description: Needs the Auditor role.
       requestBody:
         required: true
         content:
@@ -1087,9 +1132,10 @@ paths:
       tags: [Profiles]
       operationId: getProfileCodes
       summary: Get the PIN, PUK and ADM codes of a profile
-      description: Needs the Admin role. Audited.
+      description: Needs the Admin role. Audited with the reason.
       parameters:
         - $ref: "#/components/parameters/ICCID"
+        - $ref: "#/components/parameters/ReadReason"
       responses:
         "200":
           description: OK
@@ -1101,6 +1147,8 @@ paths:
                 properties:
                   result:
                     $ref: "#/components/schemas/ProfileCodes"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1115,9 +1163,10 @@ paths:
       tags: [Profiles]
       operationId: getActivationCode
       summary: Get the activation code of the download order of a profile
-      description: Needs the Admin or Network Manager role. Audited.
+      description: Needs the Admin or Network Manager role. Audited with the reason.
       parameters:
         - $ref: "#/components/parameters/ICCID"
+        - $ref: "#/components/parameters/ReadReason"
       responses:
         "200":
           description: OK
@@ -1129,6 +1178,8 @@ paths:
                 properties:
                   result:
                     $ref: "#/components/schemas/ActivationCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1515,6 +1566,15 @@ components:
         __Host-esim_session.
 
   parameters:
+    ReadReason:
+      name: reason
+      in: query
+      required: true
+      description: Why the value is read. Recorded in the audit log.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
     Email:
       name: email
       in: path
@@ -1680,16 +1740,17 @@ components:
 
     Password:
       type: string
-      description: 8 to 72 bytes.
-      minLength: 8
+      description: 12 to 72 bytes.
+      minLength: 12
       maxLength: 72
 
     RoleID:
       type: integer
-      enum: [1, 2, 3]
+      enum: [1, 2, 3, 4]
       description: >-
-        1 Admin: everything. 2 Read Only: reads the settings and the state of the SM-DP+. 3 Network Manager: also changes
-        the settings, but does not manage users.
+        1 Admin: everything but the audit log retention. 2 Read Only: reads the settings and the state of the SM-DP+. 3
+        Network Manager: also changes the settings, but does not manage users. 4 Auditor: reads the audit logs and sets
+        their retention, and nothing else.
 
     User:
       type: object
@@ -2334,6 +2395,26 @@ components:
         role_id:
           $ref: "#/components/schemas/RoleID"
 
+    SessionSettings:
+      type: object
+      required: [password_session_lifetime_seconds, idle_timeout_seconds]
+      additionalProperties: false
+      properties:
+        password_session_lifetime_seconds:
+          type: integer
+          format: int64
+          minimum: 300
+          maximum: 2592000
+          description: How long a session started with a password lasts.
+          examples: [2592000]
+        idle_timeout_seconds:
+          type: integer
+          format: int64
+          minimum: 300
+          maximum: 2592000
+          description: A session without a request for this long ends, whatever its sign-in method.
+          examples: [1800]
+
     OIDCSettings:
       type: object
       required: [enabled, external_url, redirect_url, post_logout_redirect_url, issuer, client_id, client_secret_set,
@@ -2589,6 +2670,16 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    SessionSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [result]
+            properties:
+              result:
+                $ref: "#/components/schemas/SessionSettings"
     OIDCSettings:
       description: OK
       content:

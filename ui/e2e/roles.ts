@@ -14,3 +14,9 @@ export const ROLES = {
     session: "e2e/.auth/network-manager.json",
   },
 } as const;
+
+export const AUDITOR = {
+  email: "e2e-auditor@ellanetworks.com",
+  roleId: RoleID.Auditor,
+  session: "e2e/.auth/auditor.json",
+} as const;

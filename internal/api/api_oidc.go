@@ -140,7 +140,12 @@ func UpdateOIDC(a *auth) http.Handler {
 			}
 		}
 
-		err := cfg.OIDC.Update(r.Context(), o)
+		p, _ := PrincipalFrom(r.Context())
+		saved := o
+		saved.ExternalURL = oidc.ExternalOrigin(o.ExternalURL)
+		actx := a.auditing(r.Context(), r, "update_oidc", p.Email, oidcChanges(current, saved))
+
+		err := cfg.OIDC.Update(actx, o)
 		if errors.Is(err, oidc.ErrInvalid) {
 			writeError(r.Context(), w, http.StatusBadRequest, err.Error(), nil, cfg.Logger)
 			return
@@ -151,10 +156,11 @@ func UpdateOIDC(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		updated := cfg.OIDC.Get()
-		a.audit(r, "update_oidc", p.Email, oidcChanges(current, updated))
-		writeResponse(r.Context(), w, oidcResponse(updated), http.StatusOK, cfg.Logger)
+		if !a.audited(actx, w) {
+			return
+		}
+
+		writeResponse(r.Context(), w, oidcResponse(cfg.OIDC.Get()), http.StatusOK, cfg.Logger)
 	})
 }
 

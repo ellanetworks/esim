@@ -11,6 +11,7 @@ import {
 import { Edit as EditIcon } from "@mui/icons-material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useUserActive } from "@/hooks/useUserActive";
 import { Link as RouterLink } from "react-router-dom";
 import EditDialog from "@/components/EditDialog";
 import IconAction from "@/components/IconAction";
@@ -44,7 +45,7 @@ export const NO_RETENTION_WRITE =
 
 const EMPTY = "—";
 
-const columns: GridColDef<AuditLog>[] = [
+const columns = (linkUsers: boolean): GridColDef<AuditLog>[] => [
   {
     field: "timestamp",
     headerName: "Timestamp",
@@ -57,7 +58,7 @@ const columns: GridColDef<AuditLog>[] = [
     flex: 1,
     minWidth: 120,
     renderCell: ({ row }) =>
-      row.user.includes("@") ? (
+      linkUsers && row.user.includes("@") ? (
         <Link
           component={RouterLink}
           to={`/users/${encodeURIComponent(row.user)}`}
@@ -101,6 +102,8 @@ const columns: GridColDef<AuditLog>[] = [
 
 export default function AuditLogs() {
   const auth = useAuth();
+  const canListUsers = auth.can("user:admin");
+  const gridColumns = useMemo(() => columns(canListUsers), [canListUsers]);
   const [editing, setEditing] = useState(false);
   const [timeRange, setTimeRange] = useTimeRangeSearchParams({
     defaultPreset: "7d",
@@ -125,10 +128,12 @@ export default function AuditLogs() {
   const users = useQuery({
     queryKey: ["users", "all"],
     queryFn: () => listUsers({ perPage: 100 }),
+    enabled: canListUsers,
   });
   const emails = (users.data?.items ?? []).map((u) => u.email);
   if (user && !emails.includes(user)) emails.unshift(user);
 
+  const active = useUserActive();
   const logs = useQuery({
     queryKey: ["auditLogs", pagination, queryFilters],
     queryFn: () =>
@@ -140,7 +145,7 @@ export default function AuditLogs() {
         ...timeRangeParams(timeFilter, { ranges: AUDIT_RANGES }),
       }),
     placeholderData: (prev) => prev,
-    refetchInterval: 5000,
+    refetchInterval: active ? 5000 : false,
   });
   const { data, isFetching } = logs;
 
@@ -166,21 +171,32 @@ export default function AuditLogs() {
           onChange={setTimeRange}
           ranges={AUDIT_RANGES}
         />
-        <TextField
-          select
-          size="small"
-          label="User"
-          value={user}
-          onChange={(e) => setUser(e.target.value)}
-          sx={{ minWidth: 200 }}
-        >
-          <MenuItem value="">All users</MenuItem>
-          {emails.map((email) => (
-            <MenuItem key={email} value={email}>
-              {email}
-            </MenuItem>
-          ))}
-        </TextField>
+        {canListUsers ? (
+          <TextField
+            select
+            size="small"
+            label="User"
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            sx={{ minWidth: 200 }}
+          >
+            <MenuItem value="">All users</MenuItem>
+            {emails.map((email) => (
+              <MenuItem key={email} value={email}>
+                {email}
+              </MenuItem>
+            ))}
+          </TextField>
+        ) : (
+          <TextField
+            size="small"
+            label="User"
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            placeholder="e.g. admin@example.com"
+            sx={{ minWidth: 200 }}
+          />
+        )}
         <TextField
           size="small"
           label="Action"
@@ -215,7 +231,7 @@ export default function AuditLogs() {
       <DataGrid
         aria-label="Audit logs"
         rows={data?.items ?? []}
-        columns={columns}
+        columns={gridColumns}
         getRowId={(row) => row.id}
         loading={isFetching && !data}
         paginationMode="server"

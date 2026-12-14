@@ -102,7 +102,7 @@ func TestUserRoleIsChecked(t *testing.T) {
 	ctx := t.Context()
 	d := openTestDB(t)
 
-	for _, role := range []Role{0, 4} {
+	for _, role := range []Role{0, 5} {
 		if _, err := d.CreateUser(ctx, NewUser{Email: "x@example.com", Role: role, PasswordHash: "hash"}, 100); err == nil {
 			t.Errorf("CreateUser with role %d: no error", role)
 		}
@@ -110,8 +110,8 @@ func TestUserRoleIsChecked(t *testing.T) {
 
 	id := createTestUser(t, d, "x@example.com", RoleAdmin)
 
-	if err := d.UpdateUserRole(ctx, id, 4); err == nil {
-		t.Error("UpdateUserRole to role 4: no error")
+	if err := d.UpdateUserRole(ctx, id, 5); err == nil {
+		t.Error("UpdateUserRole to role 5: no error")
 	}
 }
 

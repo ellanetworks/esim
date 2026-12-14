@@ -12,6 +12,7 @@ import {
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import { useQuery } from "@tanstack/react-query";
+import { useUserActive } from "@/hooks/useUserActive";
 import { Link as RouterLink } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import { profileStateColors } from "@/components/chips";
@@ -455,10 +456,11 @@ function SystemItem({
 }
 
 export default function Dashboard() {
+  const active = useUserActive();
   const metrics = useQuery({
     queryKey: ["metrics"],
     queryFn: getMetrics,
-    refetchInterval: DASHBOARD_REFRESH_MS,
+    refetchInterval: active ? DASHBOARD_REFRESH_MS : false,
   });
   const status = useQuery({ queryKey: ["status"], queryFn: getStatus });
 

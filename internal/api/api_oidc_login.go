@@ -243,7 +243,9 @@ func (a *auth) oidcLink(r *http.Request, c *oidc.Client, l oidc.Login, cl oidc.C
 
 	o := c.Settings()
 
-	err = cfg.Auth.LinkOIDCIdentity(r.Context(), db.OIDCLink{
+	actx := a.auditing(r.Context(), r, "link_user_oidc", u.Email, "User linked to the identity provider account "+cl.Subject)
+
+	err = cfg.Auth.LinkOIDCIdentity(actx, db.OIDCLink{
 		Issuer: o.Issuer, ClientID: o.ClientID, Subject: cl.Subject, Email: cl.Email, UserID: u.ID, At: cfg.Now(),
 	})
 
@@ -260,7 +262,9 @@ func (a *auth) oidcLink(r *http.Request, c *oidc.Client, l oidc.Login, cl oidc.C
 		return u.Email, err
 	}
 
-	a.audit(r, "link_user_oidc", u.Email, "User linked to the identity provider account "+cl.Subject)
+	if err := a.auditor.Commit(actx); err != nil {
+		return u.Email, err
+	}
 
 	return u.Email, nil
 }
@@ -289,8 +293,11 @@ func (a *auth) oidcLogIn(w http.ResponseWriter, r *http.Request, c *oidc.Client,
 
 	raw, s := a.newSession(db.SessionOIDC, o.SessionLifetime)
 	l.Session = s
+	l.Audit = func(res db.OIDCLoginResult) []db.AuditLog { return a.oidcLoginEntries(r, res, cl, role) }
 
-	res, err := a.cfg.Auth.LogInWithOIDC(r.Context(), l)
+	actx := db.WithAuditLogs(r.Context())
+
+	res, err := a.cfg.Auth.LogInWithOIDC(actx, l)
 
 	switch {
 	case errors.Is(err, db.ErrOIDCDisabled):
@@ -313,26 +320,38 @@ func (a *auth) oidcLogIn(w http.ResponseWriter, r *http.Request, c *oidc.Client,
 		return db.User{}, err
 	}
 
-	u := res.User
-
-	switch {
-	case res.Created:
-		a.audit(r, "create_user", u.Email, fmt.Sprintf("User %s created from the identity provider with role %d", u.Email,
-			u.Role))
-	case res.Linked:
-		a.audit(r, "link_user_oidc", u.Email, "User linked to the identity provider account "+cl.Subject)
-	}
-
-	switch {
-	case res.RoleKept:
-		a.audit(r, "update_user", u.Email, fmt.Sprintf("Role %d from the identity provider not applied to %s, the last admin with a password", role, u.Email))
-	case res.RoleChanged():
-		a.audit(r, "update_user", u.Email, fmt.Sprintf("Role of %s set to %d from the identity provider", u.Email, u.Role))
+	if err := a.auditor.Commit(actx); err != nil {
+		return db.User{}, err
 	}
 
 	a.replaceSessionCookie(w, r, raw, s.ExpiresAt)
 
-	return u, nil
+	return res.User, nil
+}
+
+func (a *auth) oidcLoginEntries(r *http.Request, res db.OIDCLoginResult, cl oidc.Claims, role db.Role) []db.AuditLog {
+	u := res.User
+
+	var out []db.AuditLog
+
+	switch {
+	case res.Created:
+		out = append(out, a.entry(r, "create_user", u.Email, fmt.Sprintf("User %s created from the identity provider with role %d",
+			u.Email, u.Role)))
+	case res.Linked:
+		out = append(out, a.entry(r, "link_user_oidc", u.Email, "User linked to the identity provider account "+cl.Subject))
+	}
+
+	switch {
+	case res.RoleKept:
+		out = append(out, a.entry(r, "update_user", u.Email,
+			fmt.Sprintf("Role %d from the identity provider not applied to %s, the last admin with a password", role, u.Email)))
+	case res.RoleChanged():
+		out = append(out, a.entry(r, "update_user", u.Email, fmt.Sprintf("Role of %s set to %d from the identity provider", u.Email,
+			u.Role)))
+	}
+
+	return append(out, a.entry(r, "auth_oidc_login", u.Email, "User logged in through OIDC"))
 }
 
 func groupRole(c *oidc.Client, cl oidc.Claims) (db.Role, error) {
@@ -365,9 +384,7 @@ func (a *auth) oidcDone(w http.ResponseWriter, r *http.Request, who string, link
 	var refusal oidcRefusal
 
 	switch {
-	case err == nil && link:
 	case err == nil:
-		a.audit(r, "auth_oidc_login", who, "User logged in through OIDC")
 	case errors.As(err, &refusal):
 		outcome = refusal.outcome
 		a.audit(r, "auth_oidc_login", who, "User failed to log in through OIDC: "+refusal.Error())

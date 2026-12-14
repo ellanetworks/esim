@@ -289,7 +289,9 @@ describe("EsimProfiles", () => {
     const calls = serve(true);
     renderAt(`/profiles/${ICCID}`);
 
-    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel Order" }));
     const confirm = screen.getByRole("dialog", {
@@ -379,25 +381,50 @@ describe("EsimProfiles", () => {
     expect(calls).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Reveal codes" }));
+    const dialog = screen.getByRole("dialog", { name: "Reveal Codes" });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
+      target: { value: "Ticket 42" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("87654321")).toBeInTheDocument();
     expect(screen.getByText("ADM1").nextElementSibling).toHaveTextContent(
       "11223344",
     );
     expect(calls).toEqual([
-      { method: "GET", path: `/api/v1/profiles/${ICCID}/codes` },
+      {
+        method: "GET",
+        path: `/api/v1/profiles/${ICCID}/codes?reason=Ticket+42`,
+      },
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Hide codes" }));
     expect(screen.queryByText("87654321")).toBeNull();
   });
 
-  it("shows the activation code to a network manager, but not the profile codes", async () => {
-    serve(true);
+  it("shows the activation code to a network manager, with a reason, but not the profile codes", async () => {
+    const calls = serve(true);
     renderAt(`/profiles/${ICCID}`, networkManagerAuth);
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    );
+    expect(calls).toEqual([]);
+    const dialog = screen.getByRole("dialog", {
+      name: "Reveal Activation Code",
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
+      target: { value: "Print the QR code" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reveal" }));
     expect(
       await screen.findByText(activation.activation_code),
     ).toBeInTheDocument();
+    expect(calls).toEqual([
+      {
+        method: "GET",
+        path: `/api/v1/profiles/${ICCID}/order/activation-code?reason=Print+the+QR+code`,
+      },
+    ]);
     expect(screen.getByRole("button", { name: "Reveal codes" })).toBeDisabled();
   });
 
@@ -449,7 +476,9 @@ describe("EsimProfiles", () => {
     serve(true, "downloaded");
     renderAt(`/profiles/${ICCID}`);
 
-    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Downloaded")).toHaveClass("MuiChip-label");
     const cancel = screen.getByRole("button", { name: "Cancel Order" });
     expect(cancel).toBeDisabled();
@@ -475,7 +504,9 @@ describe("EsimProfiles", () => {
     serve(true);
     renderAt(`/profiles/${ICCID}`);
 
-    expect(await screen.findByText(activation.matching_id)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel Order" })).toBeEnabled();
     const del = screen.getByRole("button", { name: "Delete" });
     expect(del).toBeDisabled();

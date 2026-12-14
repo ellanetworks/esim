@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/db/dbtest"
 	"github.com/ellanetworks/esim/internal/encryption"
 	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/encryption/softhsmtest"
@@ -455,5 +457,23 @@ func checkProfile(t *testing.T, d *db.DB) {
 	o, err := d.GetOrder(t.Context(), testICCID)
 	if err != nil || o.MatchingID != testMatchingID || o.SecretsErr != nil {
 		t.Fatalf("order = %+v, %v", o, err)
+	}
+}
+
+func TestRotateFailsWithoutItsAuditLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	n := open(t, dir, fileKey(filepath.Join(dir, keymanager.DefaultKeyFile)), nil)
+
+	dbtest.FailAuditLogs(t, filepath.Join(dir, "esim.db"))
+
+	ctx := audit.New(nil, n.db).Begin(t.Context(), "rotate_encryption_keys", "admin@example.com", "", "Encryption keys rotated")
+	if _, err := n.keys.Rotate(ctx); !errors.Is(err, db.ErrAuditLog) {
+		t.Fatalf("Rotate = %v", err)
+	}
+
+	if st, err := n.db.EncryptionKeys(t.Context()); err != nil || st.ActiveTerm != 1 {
+		t.Fatalf("keys = %+v, %v", st, err)
 	}
 }

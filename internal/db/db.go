@@ -39,7 +39,7 @@ var migrations = []string{
 	`CREATE TABLE users (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-		role_id INTEGER NOT NULL CHECK (role_id IN (1, 2, 3)),
+		role_id INTEGER NOT NULL CHECK (role_id IN (1, 2, 3, 4)),
 		password_hash TEXT CHECK (password_hash != '')
 	);
 	CREATE TABLE user_identities (
@@ -61,6 +61,7 @@ var migrations = []string{
 		identity_id INTEGER REFERENCES user_identities (id) ON DELETE CASCADE,
 		created_at INTEGER NOT NULL,
 		expires_at INTEGER NOT NULL,
+		last_active_at INTEGER NOT NULL,
 		CHECK ((method = 'oidc') = (identity_id IS NOT NULL))
 	);
 	CREATE INDEX sessions_user_id ON sessions (user_id, created_at);
@@ -101,9 +102,13 @@ var migrations = []string{
 	CREATE TABLE oidc_group_roles (
 		position INTEGER PRIMARY KEY CHECK (position > 0),
 		group_name TEXT NOT NULL UNIQUE CHECK (group_name != ''),
-		role_id INTEGER NOT NULL CHECK (role_id IN (1, 2, 3))
+		role_id INTEGER NOT NULL CHECK (role_id IN (1, 2, 3, 4))
 	);
 	CREATE TABLE oidc_cookie_key (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		key BLOB NOT NULL CHECK (length(key) >= 32)
+	);
+	CREATE TABLE ki_hash_key (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		key BLOB NOT NULL CHECK (length(key) >= 32)
 	);
@@ -164,6 +169,7 @@ var migrations = []string{
 		suci_routing_indicator TEXT,
 		last_used_sqn INTEGER NOT NULL CHECK (last_used_sqn >= 0),
 		ki BLOB NOT NULL,
+		ki_hash BLOB NOT NULL UNIQUE CHECK (length(ki_hash) = 32),
 		opc BLOB NOT NULL,
 		codes BLOB NOT NULL,
 		upp BLOB NOT NULL,
@@ -248,7 +254,13 @@ var migrations = []string{
 		category TEXT NOT NULL UNIQUE,
 		retention_days INTEGER NOT NULL CHECK (retention_days >= 1)
 	);
-	INSERT INTO retention_policies (category, retention_days) VALUES ('audit', 7);`,
+	INSERT INTO retention_policies (category, retention_days) VALUES ('audit', 7);
+	CREATE TABLE session_settings (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		password_session_lifetime INTEGER NOT NULL CHECK (password_session_lifetime > 0),
+		idle_timeout INTEGER NOT NULL CHECK (idle_timeout > 0)
+	);
+	INSERT INTO session_settings VALUES (1, 2592000000000000, 1800000000000);`,
 }
 
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -346,6 +358,8 @@ func (d *DB) Close() error {
 }
 
 func (d *DB) migrate(ctx context.Context) error {
+	ctx = withoutPendingAudit(ctx)
+
 	var version int
 	if err := d.writer.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
@@ -394,8 +408,17 @@ func write[R any](ctx context.Context, d *DB, what string, fn func(tx querier) (
 		return zero, fmt.Errorf("%s: %w", what, err)
 	}
 
+	audit, err := storePendingAudit(ctx, tx)
+	if err != nil {
+		return zero, fmt.Errorf("%s: %w", what, err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return zero, fmt.Errorf("%s: %w", what, err)
+	}
+
+	if audit != nil {
+		audit.stored = true
 	}
 
 	return r, nil

@@ -31,6 +31,7 @@ type OIDCLogin struct {
 	MaxUsers           int
 	Session            NewSession
 	MaxSessionsPerUser int
+	Audit              func(OIDCLoginResult) []AuditLog
 }
 
 type OIDCLoginResult struct {
@@ -50,7 +51,14 @@ func (r OIDCLoginResult) RoleChanged() bool {
 func (d *DB) LogInWithOIDC(ctx context.Context, l OIDCLogin) (res OIDCLoginResult, err error) {
 	defer d.observe(ctx, "LogInWithOIDC", poolWrite, &err)()
 
-	return write(ctx, d, "OIDC login", func(tx querier) (OIDCLoginResult, error) { return logInWithOIDC(ctx, tx, l) })
+	return write(ctx, d, "OIDC login", func(tx querier) (OIDCLoginResult, error) {
+		res, err := logInWithOIDC(ctx, tx, l)
+		if err == nil && l.Audit != nil {
+			addPendingAudit(ctx, l.Audit(res)...)
+		}
+
+		return res, err
+	})
 }
 
 func logInWithOIDC(ctx context.Context, tx querier, l OIDCLogin) (OIDCLoginResult, error) {

@@ -66,7 +66,7 @@ func (l *Live) Update(ctx context.Context, o db.OIDC) error {
 	}
 
 	o = clone(o)
-	o.ExternalURL = externalOrigin(o.ExternalURL)
+	o.ExternalURL = ExternalOrigin(o.ExternalURL)
 
 	if err := l.store.UpdateOIDC(ctx, o); err != nil {
 		return fmt.Errorf("save OIDC settings: %w", err)
@@ -154,7 +154,7 @@ func validateExternalURL(s string) error {
 	return nil
 }
 
-func externalOrigin(s string) string {
+func ExternalOrigin(s string) string {
 	if validateExternalURL(s) != nil {
 		return s
 	}
@@ -229,7 +229,7 @@ func validateGroups(claim string, groupRoles []db.GroupRole) error {
 			return err
 		}
 
-		if !slices.Contains([]db.Role{db.RoleAdmin, db.RoleReadOnly, db.RoleNetworkManager}, g.Role) {
+		if !slices.Contains([]db.Role{db.RoleAdmin, db.RoleReadOnly, db.RoleNetworkManager, db.RoleAuditor}, g.Role) {
 			return fmt.Errorf("group %q has an invalid role", g.Group)
 		}
 

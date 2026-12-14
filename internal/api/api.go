@@ -130,6 +130,9 @@ func routes(cfg Config, a *auth) []route {
 		{"POST /api/v1/users/me/api-tokens", PermSelf, a.needsLogin(CreateAPIToken(a, myself(cfg)))},
 		{"DELETE /api/v1/users/me/api-tokens/{id}", PermSelf, DeleteAPIToken(a, myself(cfg))},
 
+		{"GET /api/v1/session-settings", PermReadSessionSettings, GetSessionSettings(a)},
+		{"PUT /api/v1/session-settings", PermUpdateSessionSettings, a.needsLogin(UpdateSessionSettings(a))},
+
 		{"GET /api/v1/oidc", PermReadOIDC, GetOIDC(cfg)},
 		{"PUT /api/v1/oidc", PermUpdateOIDC, a.needsLogin(UpdateOIDC(a))},
 

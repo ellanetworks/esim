@@ -8,7 +8,7 @@ import {
   ensureUser,
   send,
 } from "./api";
-import { ROLES, ROLE_PASSWORD } from "./roles";
+import { AUDITOR, ROLES, ROLE_PASSWORD } from "./roles";
 
 const SESSION_FILE = "e2e/.auth/admin.json";
 const TOKEN_FILE = "e2e/.auth/admin-token.txt";
@@ -37,7 +37,7 @@ setup("authenticate", async ({ request }) => {
 setup("seed the other roles", async ({ request, playwright, baseURL }) => {
   const token = await adminToken(request);
 
-  for (const role of Object.values(ROLES)) {
+  for (const role of [...Object.values(ROLES), AUDITOR]) {
     await ensureUser(request, token, role.email, ROLE_PASSWORD, role.roleId);
 
     const context = await playwright.request.newContext({ baseURL });

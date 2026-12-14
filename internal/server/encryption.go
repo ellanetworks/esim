@@ -112,9 +112,9 @@ func (s *encryptionService) Locked() bool {
 	return s.keys.Status().Locked
 }
 
-func (s *encryptionService) RotateKeys(ctx context.Context) (uint32, error) {
-	st, err := s.keys.Rotate(ctx)
-	return st.ActiveTerm, err
+func (s *encryptionService) RotateKeys(ctx context.Context) error {
+	_, err := s.keys.Rotate(ctx)
+	return err
 }
 
 type manifest struct {
@@ -252,7 +252,12 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 		return fmt.Errorf("%w: upgrade it: %w", api.ErrInvalidBackup, err)
 	}
 
-	if err := db.ReencryptBackup(ctx, path, keyring, s.keys.Keys()); err != nil {
+	secrets, err := s.db.Secrets(ctx)
+	if err != nil {
+		return err
+	}
+
+	if err := db.ReencryptBackup(ctx, path, keyring, s.keys.Keys(), secrets.KiHashKey); err != nil {
 		return fmt.Errorf("%w: re-encrypt it under this node's keys: %w", api.ErrUnrestorableBackup, err)
 	}
 

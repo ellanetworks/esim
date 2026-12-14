@@ -15,6 +15,7 @@ const (
 	RoleAdmin          Role = 1
 	RoleReadOnly       Role = 2
 	RoleNetworkManager Role = 3
+	RoleAuditor        Role = 4
 )
 
 type User struct {

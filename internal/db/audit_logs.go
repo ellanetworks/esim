@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -24,15 +26,80 @@ type AuditLogFilters struct {
 	To     time.Time
 }
 
+type pendingAuditLogs struct {
+	logs   []AuditLog
+	stored bool
+}
+
+type pendingAuditKey struct{}
+
+func WithAuditLogs(ctx context.Context, l ...AuditLog) context.Context {
+	var logs []AuditLog
+	if p := pendingAudit(ctx); p != nil && !p.stored {
+		logs = slices.Clone(p.logs)
+	}
+
+	return context.WithValue(ctx, pendingAuditKey{}, &pendingAuditLogs{logs: append(logs, l...)})
+}
+
+func addPendingAudit(ctx context.Context, l ...AuditLog) {
+	if p := pendingAudit(ctx); p != nil && !p.stored {
+		p.logs = append(p.logs, l...)
+	}
+}
+
+func AppendAuditDetails(ctx context.Context, details string) {
+	if p := pendingAudit(ctx); p != nil && !p.stored && len(p.logs) > 0 {
+		p.logs[len(p.logs)-1].Details += details
+	}
+}
+
+func PendingAuditLogs(ctx context.Context) ([]AuditLog, bool) {
+	p := pendingAudit(ctx)
+	if p == nil {
+		return nil, false
+	}
+
+	return slices.Clone(p.logs), p.stored
+}
+
+func pendingAudit(ctx context.Context) *pendingAuditLogs {
+	p, _ := ctx.Value(pendingAuditKey{}).(*pendingAuditLogs)
+	return p
+}
+
+func withoutPendingAudit(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pendingAuditKey{}, (*pendingAuditLogs)(nil))
+}
+
+func storePendingAudit(ctx context.Context, tx querier) (*pendingAuditLogs, error) {
+	p := pendingAudit(ctx)
+	if p == nil || p.stored {
+		return nil, nil
+	}
+
+	for _, l := range p.logs {
+		if err := insertAuditLog(ctx, tx, l); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrAuditLog, err)
+		}
+	}
+
+	return p, nil
+}
+
+func insertAuditLog(ctx context.Context, tx querier, l AuditLog) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_logs (timestamp, level, actor, action, ip, details)
+		VALUES (?, ?, ?, ?, ?, ?)`, l.Timestamp.UnixNano(), l.Level, l.Actor, l.Action, l.IP, l.Details)
+
+	return err
+}
+
 func (d *DB) InsertAuditLog(ctx context.Context, l AuditLog) (err error) {
 	defer d.observe(ctx, "InsertAuditLog", poolWrite, &err)()
 
-	return d.exec(ctx, "insert audit log", func(tx querier) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO audit_logs (timestamp, level, actor, action, ip, details)
-			VALUES (?, ?, ?, ?, ?, ?)`, l.Timestamp.UnixNano(), l.Level, l.Actor, l.Action, l.IP, l.Details)
+	ctx = withoutPendingAudit(ctx)
 
-		return err
-	})
+	return d.exec(ctx, "insert audit log", func(tx querier) error { return insertAuditLog(ctx, tx, l) })
 }
 
 func (d *DB) ListAuditLogs(ctx context.Context, f AuditLogFilters, page, perPage int) (_ []AuditLog, _ int, err error) {
@@ -75,15 +142,32 @@ func (d *DB) DeleteOldAuditLogs(ctx context.Context, days int) (_ int64, err err
 
 	cutoff := d.now().UTC().AddDate(0, 0, -days)
 
-	return write(ctx, d, "delete old audit logs", func(tx querier) (int64, error) {
+	n, err := write(ctx, d, "delete old audit logs", func(tx querier) (int64, error) {
 		res, err := tx.ExecContext(ctx, `DELETE FROM audit_logs WHERE timestamp < ?`, cutoff.UnixNano())
 		if err != nil {
 			return 0, err
 		}
 
-		return res.RowsAffected()
+		n, err := res.RowsAffected()
+		if err == nil && n == 0 {
+			return 0, errNothingDeleted
+		}
+
+		AppendAuditDetails(ctx, fmt.Sprintf(": %d", n))
+
+		return n, err
 	})
+	if errors.Is(err, errNothingDeleted) {
+		return 0, nil
+	}
+
+	return n, err
 }
+
+var (
+	ErrAuditLog       = errors.New("the audit log could not be stored")
+	errNothingDeleted = errors.New("nothing deleted")
+)
 
 func nullableFilter(s *string) sql.NullString {
 	if s == nil {

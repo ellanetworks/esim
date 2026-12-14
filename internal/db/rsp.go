@@ -409,6 +409,7 @@ type InstallationResult struct {
 	ProfileID    int64
 	From         []ProfileState
 	To           ProfileState
+	Audit        []AuditLog
 }
 
 // SGP.22 v2.5 section 3.5
@@ -437,6 +438,8 @@ func (d *DB) RecordInstallationResult(ctx context.Context, r InstallationResult)
 		}
 
 		applied = true
+
+		addPendingAudit(ctx, r.Audit...)
 
 		if _, err := tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(r.To),
 			r.Notification.ReceivedAt.UnixNano(), r.ProfileID); err != nil {

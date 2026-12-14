@@ -9,19 +9,23 @@ export enum RoleID {
   Admin = 1,
   ReadOnly = 2,
   NetworkManager = 3,
+  Auditor = 4,
 }
 
 export const roleLabels: Record<RoleID, string> = {
   [RoleID.Admin]: "Admin",
   [RoleID.ReadOnly]: "Read Only",
   [RoleID.NetworkManager]: "Network Manager",
+  [RoleID.Auditor]: "Auditor",
 };
 
 export const roleDescriptions: Record<RoleID, string> = {
-  [RoleID.Admin]: "Everything, including users.",
+  [RoleID.Admin]: "Everything, including users, but the audit log retention.",
   [RoleID.ReadOnly]:
     "Reads everything but users, activation codes and profile codes, and changes nothing.",
   [RoleID.NetworkManager]: "Changes settings, but not users.",
+  [RoleID.Auditor]:
+    "Reads the audit logs and sets their retention, nothing else.",
 };
 
 export interface User {
@@ -31,7 +35,7 @@ export interface User {
   oidc_linked: boolean;
 }
 
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 72;
 
 export const passwordError = (password: string): string | undefined => {

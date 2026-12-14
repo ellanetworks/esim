@@ -408,7 +408,7 @@ func optional(fields map[string]json.RawMessage, name string, v any, kind error)
 	return nil
 }
 
-var rolePrivilege = map[db.Role]int{db.RoleReadOnly: 1, db.RoleNetworkManager: 2, db.RoleAdmin: 3}
+var rolePrivilege = map[db.Role]int{db.RoleAuditor: 1, db.RoleReadOnly: 2, db.RoleNetworkManager: 3, db.RoleAdmin: 4}
 
 func (c *Client) LogoutURL() string {
 	if c.discovery.EndSessionEndpoint == "" {

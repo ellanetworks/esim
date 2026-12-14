@@ -23,6 +23,7 @@ var testNow = time.Date(2026, 9, 29, 10, 0, 0, 0, time.UTC)
 type testAPI struct {
 	handler http.Handler
 	store   *db.DB
+	path    string
 	token   string
 	now     time.Time
 	logs    bytes.Buffer
@@ -56,7 +57,13 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 func openStore(t *testing.T) *db.DB {
 	t.Helper()
 
-	store, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "esim.db"))
+	return openStoreAt(t, filepath.Join(t.TempDir(), "esim.db"))
+}
+
+func openStoreAt(t *testing.T, path string) *db.DB {
+	t.Helper()
+
+	store, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +87,9 @@ func newTestAPI(t *testing.T, opts ...func(*api.Config)) *testAPI {
 func newUninitializedAPI(t *testing.T, opts ...func(*api.Config)) *testAPI {
 	t.Helper()
 
-	store := openStore(t)
-	a := &testAPI{store: store, now: testNow}
+	path := filepath.Join(t.TempDir(), "esim.db")
+	store := openStoreAt(t, path)
+	a := &testAPI{store: store, path: path, now: testNow}
 
 	cfg := testConfig(t, store)
 	cfg.Now = func() time.Time { return a.now }

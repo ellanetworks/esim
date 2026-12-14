@@ -68,8 +68,10 @@ func (s *Server) initiateAuthentication(ctx context.Context, r *http.Request, re
 	}
 
 	now := s.cfg.Now()
+	actx := s.auditing(ctx, r, "initiate_authentication", "lpa", "Authentication initiated for transaction "+txHex(txid)+" with CI "+
+		hex.EncodeToString(ci.SKI))
 
-	if err := s.cfg.DB.CreateRSPSession(ctx, db.RSPSession{
+	if err := s.cfg.DB.CreateRSPSession(actx, db.RSPSession{
 		TransactionID: txid, ServerChallenge: challenge, EUICCCISKI: ci.SKI, Source: clientKey(r.RemoteAddr), SVN: info.SVN[:],
 		CreatedAt: now, ExpiresAt: now.Add(s.cfg.InitiatedSessionTTL),
 	}, s.cfg.MaxSessions, s.cfg.MaxInitiatedPerSource); err != nil {
@@ -88,8 +90,9 @@ func (s *Server) initiateAuthentication(ctx context.Context, r *http.Request, re
 		return nil, nil, err
 	}
 
-	s.audit(ctx, r, "initiate_authentication", "lpa", "Authentication initiated for transaction "+txHex(txid)+" with CI "+
-		hex.EncodeToString(ci.SKI))
+	if err := s.auditor.Commit(actx); err != nil {
+		return nil, nil, err
+	}
 
 	signed.Raw = signedDER
 
@@ -102,13 +105,18 @@ func (s *Server) initiateAuthentication(ctx context.Context, r *http.Request, re
 	}, nil, nil
 }
 
-func (s *Server) auditState(ctx context.Context, r *http.Request, actor, iccid string, state db.ProfileState, reason string) {
+func (s *Server) auditError(ctx context.Context, r *http.Request, actor, iccid, reason string) {
+	e := s.stateEntry(r, actor, iccid, db.StateError, reason)
+	s.audit(ctx, r, e.Action, e.Actor, e.Details)
+}
+
+func (s *Server) stateEntry(r *http.Request, actor, iccid string, state db.ProfileState, reason string) db.AuditLog {
 	details := "Profile " + iccid + " set to state " + string(state)
 	if reason != "" {
 		details += ": " + reason
 	}
 
-	s.audit(ctx, r, "update_profile_state", actor, details)
+	return s.entry(r, "update_profile_state", actor, details)
 }
 
 func containsKey(list [][]byte, key []byte) bool {
@@ -300,7 +308,7 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 			return nil, nil, err
 		}
 
-		s.auditState(ctx, r, actor, order.ICCID, db.StateError, st.Error())
+		s.auditError(ctx, r, actor, order.ICCID, st.Error())
 
 		return nil, st, nil
 	}
@@ -341,8 +349,10 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 	}
 
 	now := s.cfg.Now()
+	actx := s.auditing(ctx, r, "authenticate_client", actor, fmt.Sprintf("Client authenticated for profile %s in transaction %s, confirmation code required: %t",
+		order.ICCID, txHex(req.TransactionID), order.CCRequired))
 
-	if err := s.cfg.DB.Authenticate(ctx, db.Authentication{
+	if err := s.cfg.DB.Authenticate(actx, db.Authentication{
 		TransactionID: req.TransactionID, OrderID: order.ID, SmdpSignature2: sig2, ProfileMetadata: metadata,
 		EUICC:     db.EUICC{EID: eid, EUICCCertificate: ok.EUICCCertificate, EUMCertificate: ok.EUMCertificate, EUICCInfo2: info2, DeviceInfo: deviceInfo},
 		ExpiresAt: now.Add(s.cfg.SessionTTL),
@@ -354,8 +364,9 @@ func (s *Server) authenticateSession(ctx context.Context, r *http.Request, req *
 		return nil, nil, err
 	}
 
-	s.audit(ctx, r, "authenticate_client", actor, fmt.Sprintf("Client authenticated for profile %s in transaction %s, confirmation code required: %t",
-		order.ICCID, txHex(req.TransactionID), order.CCRequired))
+	if err := s.auditor.Commit(actx); err != nil {
+		return nil, nil, err
+	}
 
 	return &rspasn1.AuthenticateClientOk{
 		TransactionID:   req.TransactionID,
@@ -439,7 +450,7 @@ func (s *Server) checkOrder(ctx context.Context, r *http.Request, o db.Order, ac
 		return nil, err
 	}
 
-	s.auditState(ctx, r, actor, o.ICCID, db.StateError, "download retry limit exceeded")
+	s.auditError(ctx, r, actor, o.ICCID, "download retry limit exceeded")
 
 	return status(subjectDownloadOrder, reasonRetriesExceeded, "the maximum number of download attempts was exceeded"), nil
 }
@@ -579,8 +590,10 @@ func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.
 	}
 
 	now := s.cfg.Now()
+	actx := db.WithAuditLogs(ctx, s.entry(r, "get_bound_profile_package", actor, "Bound profile package of profile "+order.ICCID+
+		" sent in transaction "+txHex(req.TransactionID)), s.stateEntry(r, actor, order.ICCID, db.StateDownloaded, ""))
 
-	if err := s.cfg.DB.Bind(ctx, order, db.Binding{
+	if err := s.cfg.DB.Bind(actx, order, db.Binding{
 		OrderID: order.ID, TransactionID: req.TransactionID, EID: sess.EID, BPP: bound, EUICCOtpk: signed.EUICCOtpk,
 		ProfileMetadata: sess.ProfileMetadata, EUICCCertificate: sess.EUICCCertificate, SessionExpiresAt: now.Add(s.cfg.BoundSessionTTL),
 	}, now); err != nil {
@@ -591,9 +604,9 @@ func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.
 		return nil, nil, err
 	}
 
-	s.audit(ctx, r, "get_bound_profile_package", actor, "Bound profile package of profile "+order.ICCID+" sent in transaction "+
-		txHex(req.TransactionID))
-	s.auditState(ctx, r, actor, order.ICCID, db.StateDownloaded, "")
+	if err := s.auditor.Commit(actx); err != nil {
+		return nil, nil, err
+	}
 
 	return &rspasn1.GetBoundProfilePackageOk{TransactionID: req.TransactionID, BoundProfilePackage: bound}, nil, nil
 }
@@ -624,7 +637,7 @@ func (s *Server) checkConfirmationCode(ctx context.Context, r *http.Request, o d
 	}
 
 	if exceeded {
-		s.auditState(ctx, r, actor, o.ICCID, db.StateError, "confirmation code retry limit exceeded")
+		s.auditError(ctx, r, actor, o.ICCID, "confirmation code retry limit exceeded")
 
 		return status(subjectCC, reasonRetriesExceeded, "the maximum number of confirmation code attempts was exceeded"), nil
 	}
@@ -763,9 +776,16 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 		to = db.StateError
 	}
 
-	duplicate, applied, err := s.cfg.DB.RecordInstallationResult(ctx, db.InstallationResult{
+	actx := db.WithAuditLogs(ctx)
+
+	duplicate, applied, err := s.cfg.DB.RecordInstallationResult(actx, db.InstallationResult{
 		Notification: s.notification(order.EID, &data.NotificationMetadata, data.TransactionID, result),
 		ProfileID:    order.ProfileID, From: []db.ProfileState{db.StateDownloaded}, To: to,
+		Audit: []db.AuditLog{
+			s.entry(r, "handle_notification", actor, "Installation result of profile "+order.ICCID+" in transaction "+
+				txHex(data.TransactionID)+": "+result),
+			s.stateEntry(r, actor, order.ICCID, to, ""),
+		},
 	})
 	if err != nil {
 		return err
@@ -789,11 +809,7 @@ func (s *Server) handleInstallationResult(ctx context.Context, r *http.Request, 
 		s.cfg.Metrics.installation(installationFailed)
 	}
 
-	s.audit(ctx, r, "handle_notification", actor, "Installation result of profile "+order.ICCID+" in transaction "+
-		txHex(data.TransactionID)+": "+result)
-	s.auditState(ctx, r, actor, order.ICCID, to, "")
-
-	return nil
+	return s.auditor.Commit(actx)
 }
 
 func notificationProfile(m *rspasn1.NotificationMetadata) string {
@@ -843,7 +859,9 @@ func (s *Server) handleOtherNotification(ctx context.Context, r *http.Request, n
 		return nil
 	}
 
-	duplicate, err := s.cfg.DB.RecordNotification(ctx, s.notification(chain.EID, m, nil, "received"))
+	actx := s.auditing(ctx, r, "handle_notification", actor, fmt.Sprintf("%s received with sequence number %d", what, m.SeqNumber))
+
+	duplicate, err := s.cfg.DB.RecordNotification(actx, s.notification(chain.EID, m, nil, "received"))
 	if err != nil {
 		return err
 	}
@@ -853,9 +871,7 @@ func (s *Server) handleOtherNotification(ctx context.Context, r *http.Request, n
 		return nil
 	}
 
-	s.audit(ctx, r, "handle_notification", actor, fmt.Sprintf("%s received with sequence number %d", what, m.SeqNumber))
-
-	return nil
+	return s.auditor.Commit(actx)
 }
 
 // SGP.22 v2.5 section 5.6.5
@@ -935,7 +951,7 @@ func (s *Server) cancel(ctx context.Context, r *http.Request, req *rspasn1.Cance
 		return nil, err
 	}
 
-	s.auditState(ctx, r, actor, order.ICCID, db.StateError, fmt.Sprintf("session cancelled with reason %d", signed.Reason))
+	s.auditError(ctx, r, actor, order.ICCID, fmt.Sprintf("session cancelled with reason %d", signed.Reason))
 
 	return nil, nil
 }

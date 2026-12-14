@@ -1,7 +1,12 @@
 import { ListItemText, MenuItem, TextField } from "@mui/material";
 import { RoleID, roleDescriptions, roleLabels } from "@/queries/users";
 
-const roles = [RoleID.Admin, RoleID.NetworkManager, RoleID.ReadOnly];
+const roles = [
+  RoleID.Admin,
+  RoleID.NetworkManager,
+  RoleID.ReadOnly,
+  RoleID.Auditor,
+];
 
 export default function RoleField({
   value,

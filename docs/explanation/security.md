@@ -27,7 +27,7 @@ Without a current CRL, Ella eSIM refuses downloads rather than risk serving a re
 
 ## Audit Logging
 
-Ella eSIM records security-relevant events as audit records in its database. The UI and the [Audit Logs API](../reference/api/audit_logs.md) show them to admins. These records show who did what and when.
+Ella eSIM records security-relevant events as audit records in its database. The UI and the [Audit Logs API](../reference/api/audit_logs.md) show them to Admins and Auditors. These records show who did what and when.
 
 Each audit record contains:
 

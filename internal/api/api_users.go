@@ -151,7 +151,10 @@ func (a *auth) setPassword(w http.ResponseWriter, r *http.Request, u db.User, pa
 		return false
 	}
 
-	err = a.cfg.Auth.UpdateUserPassword(r.Context(), u.ID, hash, keepSession)
+	p, _ := PrincipalFrom(r.Context())
+	actx := a.auditing(r.Context(), r, "update_user_password", p.Email, "Password of "+u.Email+" updated")
+
+	err = a.cfg.Auth.UpdateUserPassword(actx, u.ID, hash, keepSession)
 	if errors.Is(err, db.ErrNotFound) {
 		writeError(r.Context(), w, http.StatusNotFound, "User not found", nil, a.cfg.Logger)
 		return false
@@ -162,10 +165,7 @@ func (a *auth) setPassword(w http.ResponseWriter, r *http.Request, u db.User, pa
 		return false
 	}
 
-	p, _ := PrincipalFrom(r.Context())
-	a.audit(r, "update_user_password", p.Email, "Password of "+u.Email+" updated")
-
-	return true
+	return a.audited(actx, w)
 }
 
 func ListUsers(a *auth) http.Handler {
@@ -229,7 +229,10 @@ func CreateUser(a *auth) http.Handler {
 			}
 		}
 
-		_, err = cfg.Auth.CreateUser(r.Context(), db.NewUser{
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "create_user", p.Email, fmt.Sprintf("User %s created with role %d", email, params.RoleID))
+
+		_, err = cfg.Auth.CreateUser(actx, db.NewUser{
 			Email: email, Role: params.RoleID, PasswordHash: hash,
 		}, MaxNumUsers)
 		if errors.Is(err, db.ErrDuplicate) {
@@ -249,8 +252,10 @@ func CreateUser(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "create_user", p.Email, fmt.Sprintf("User %s created with role %d", email, params.RoleID))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "User created successfully"}, http.StatusCreated, cfg.Logger)
 	})
 }
@@ -293,7 +298,9 @@ func UpdateUser(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.Auth.UpdateUserRole(r.Context(), u.ID, params.RoleID)
+		actx := a.auditing(r.Context(), r, "update_user", p.Email, fmt.Sprintf("Role of %s set to %d", u.Email, params.RoleID))
+
+		err := cfg.Auth.UpdateUserRole(actx, u.ID, params.RoleID)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "User not found", nil, cfg.Logger)
 			return
@@ -309,7 +316,10 @@ func UpdateUser(a *auth) http.Handler {
 			return
 		}
 
-		a.audit(r, "update_user", p.Email, fmt.Sprintf("Role of %s set to %d", u.Email, params.RoleID))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "User updated successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -355,7 +365,9 @@ func DeleteUser(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.Auth.DeleteUser(r.Context(), u.ID)
+		actx := a.auditing(r.Context(), r, "delete_user", p.Email, "User "+u.Email+" deleted")
+
+		err := cfg.Auth.DeleteUser(actx, u.ID)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "User not found", nil, cfg.Logger)
 			return
@@ -371,7 +383,10 @@ func DeleteUser(a *auth) http.Handler {
 			return
 		}
 
-		a.audit(r, "delete_user", p.Email, "User "+u.Email+" deleted")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "User deleted successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -400,7 +415,10 @@ func DeleteUserPassword(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.Auth.UpdateUserPassword(r.Context(), u.ID, "", nil)
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "delete_user_password", p.Email, "Password of "+u.Email+" removed")
+
+		err := cfg.Auth.UpdateUserPassword(actx, u.ID, "", nil)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "User not found", nil, cfg.Logger)
 			return
@@ -421,8 +439,10 @@ func DeleteUserPassword(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "delete_user_password", p.Email, "Password of "+u.Email+" removed")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "Password removed successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -436,7 +456,10 @@ func DeleteUserOIDCLink(a *auth) http.Handler {
 			return
 		}
 
-		err := cfg.Auth.DeleteIdentities(r.Context(), u.ID)
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "delete_user_oidc_link", p.Email, "User "+u.Email+" unlinked from the identity provider")
+
+		err := cfg.Auth.DeleteIdentities(actx, u.ID)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "The user is not linked to the identity provider", nil, cfg.Logger)
 			return
@@ -447,8 +470,10 @@ func DeleteUserOIDCLink(a *auth) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "delete_user_oidc_link", p.Email, "User "+u.Email+" unlinked from the identity provider")
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "User unlinked successfully"}, http.StatusOK, cfg.Logger)
 	})
 }
@@ -574,7 +599,11 @@ func CreateAPIToken(a *auth, owner tokenOwner) http.Handler {
 
 		token, tokenID, hash := newAPIToken()
 
-		_, err = cfg.Auth.CreateAPIToken(r.Context(), db.NewAPIToken{
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "create_api_token", p.Email, fmt.Sprintf("API token %s (%s) created for %s", tokenID, params.Name,
+			u.Email))
+
+		_, err = cfg.Auth.CreateAPIToken(actx, db.NewAPIToken{
 			TokenID: tokenID, Name: params.Name, TokenHash: hash,
 			UserID: u.ID, CreatedAt: now, ExpiresAt: expiresAt,
 		})
@@ -588,9 +617,10 @@ func CreateAPIToken(a *auth, owner tokenOwner) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "create_api_token", p.Email, fmt.Sprintf("API token %s (%s) created for %s", tokenID, params.Name,
-			u.Email))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, CreateAPITokenResponse{Token: token}, http.StatusCreated, cfg.Logger)
 	})
 }
@@ -606,7 +636,10 @@ func DeleteAPIToken(a *auth, owner tokenOwner) http.Handler {
 
 		tokenID := r.PathValue("id")
 
-		err := cfg.Auth.DeleteAPIToken(r.Context(), u.ID, tokenID)
+		p, _ := PrincipalFrom(r.Context())
+		actx := a.auditing(r.Context(), r, "delete_api_token", p.Email, fmt.Sprintf("API token %s of %s deleted", tokenID, u.Email))
+
+		err := cfg.Auth.DeleteAPIToken(actx, u.ID, tokenID)
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(r.Context(), w, http.StatusNotFound, "API token not found", nil, cfg.Logger)
 			return
@@ -617,8 +650,10 @@ func DeleteAPIToken(a *auth, owner tokenOwner) http.Handler {
 			return
 		}
 
-		p, _ := PrincipalFrom(r.Context())
-		a.audit(r, "delete_api_token", p.Email, fmt.Sprintf("API token %s of %s deleted", tokenID, u.Email))
+		if !a.audited(actx, w) {
+			return
+		}
+
 		writeResponse(r.Context(), w, SuccessResponse{Message: "API token deleted successfully"}, http.StatusOK, cfg.Logger)
 	})
 }

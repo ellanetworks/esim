@@ -93,7 +93,7 @@ export default function Initialize() {
         onBlur={() => setTouched((t) => ({ ...t, password: true }))}
         error={touched.password && newPasswordError !== undefined}
         helperText={
-          (touched.password && newPasswordError) || "8 to 72 characters."
+          (touched.password && newPasswordError) || "12 to 72 characters."
         }
         fullWidth
         required

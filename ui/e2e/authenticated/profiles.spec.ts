@@ -2,11 +2,12 @@ import { expect, test } from "@playwright/test";
 import {
   adminToken,
   deleteProfileIfPresent,
+  ensureProfile,
   ensureProfileType,
   iccidWithCheckDigit,
   json,
-  PROFILE_KI,
   PROFILE_OPC,
+  profileKi,
   profilePath,
   send,
   SUCI_PUBLIC_KEY,
@@ -15,6 +16,7 @@ import {
 const PROFILE_TYPE = "e2e-profiles-type";
 const ICCID = iccidWithCheckDigit("8900010000000000001");
 const IMSI = "001010000000001";
+const OTHER_ICCID = iccidWithCheckDigit("8900010000000000002");
 const EID = "89049032123451234512345678901235";
 const ADM1 = "11111111";
 const ES9_PORT = process.env.ELLA_E2E_ES9_PORT ?? "5043";
@@ -25,6 +27,7 @@ test.beforeEach(async ({ request }) => {
   const token = await adminToken(request);
   await ensureProfileType(request, token, PROFILE_TYPE);
   await deleteProfileIfPresent(request, token, ICCID);
+  await deleteProfileIfPresent(request, token, OTHER_ICCID);
 });
 
 test("an admin creates a profile, orders its download, cancels it, and deletes it", async ({
@@ -40,7 +43,7 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
   await dialog.getByRole("textbox", { name: /^IMSI/ }).fill(IMSI);
   await dialog.getByRole("combobox", { name: /^Profile type/ }).click();
   await page.getByRole("option", { name: PROFILE_TYPE }).click();
-  await dialog.getByRole("textbox", { name: /^Ki/ }).fill(PROFILE_KI);
+  await dialog.getByRole("textbox", { name: /^Ki/ }).fill(profileKi(IMSI));
   await dialog.getByRole("textbox", { name: /^OPc/ }).fill(PROFILE_OPC);
   await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
   await dialog.getByRole("textbox", { name: /^MSISDN/ }).fill("15550000001");
@@ -68,6 +71,10 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Reveal codes" }).click();
+  dialog = page.getByRole("dialog", { name: "Reveal Codes" });
+  await dialog.getByLabel(/^Reason/).fill("Unlock the test SIM");
+  await dialog.getByRole("button", { name: "Reveal" }).click();
+  await expect(dialog).toBeHidden();
   await expect(
     page
       .getByText("PIN1", { exact: true })
@@ -91,7 +98,7 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
   const order = await json<{ matching_id: string; activation_code: string }>(
     request,
     "get",
-    `${profilePath(ICCID)}/order/activation-code`,
+    `${profilePath(ICCID)}/order/activation-code?reason=e2e`,
     { token },
   );
   expect(
@@ -105,6 +112,16 @@ test("an admin creates a profile, orders its download, cancels it, and deletes i
     page.getByRole("img", { name: /^QR code of the activation code/ }),
   ).toBeVisible();
   await expect(page.getByText("Released")).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("img", { name: /^QR code of the activation code/ }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Reveal activation code" }).click();
+  dialog = page.getByRole("dialog", { name: "Reveal Activation Code" });
+  await expect(dialog.getByRole("button", { name: "Reveal" })).toBeDisabled();
+  await dialog.getByLabel(/^Reason/).fill("Print the QR code");
+  await dialog.getByRole("button", { name: "Reveal" }).click();
+  await expect(page.getByText(order.activation_code)).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete" })).toBeDisabled();
   await expect(
     page.getByLabel("The profile has a pending download order."),
@@ -140,7 +157,7 @@ test("the API never returns the subscriber secrets", async ({ request }) => {
       imsi: IMSI,
       mnc_length: 2,
       profile_type: PROFILE_TYPE,
-      ki: PROFILE_KI,
+      ki: profileKi(IMSI),
       opc: PROFILE_OPC,
       msisdn: "15550000001",
       suci: { key_id: 1, public_key: SUCI_PUBLIC_KEY },
@@ -152,11 +169,39 @@ test("the API never returns the subscriber secrets", async ({ request }) => {
   const body = await (
     await send(request, "get", profilePath(ICCID), { token })
   ).text();
-  for (const secret of [PROFILE_KI, PROFILE_OPC, ADM1]) {
+  for (const secret of [profileKi(IMSI), PROFILE_OPC, ADM1]) {
     expect(body).not.toContain(secret);
   }
 
   expect(
-    await json(request, "get", `${profilePath(ICCID)}/codes`, { token }),
+    await json(request, "get", `${profilePath(ICCID)}/codes?reason=e2e`, {
+      token,
+    }),
   ).toMatchObject({ pin1: "0000", adm1: ADM1 });
+});
+
+test("a profile reusing a Ki is refused", async ({ page, request }) => {
+  const token = await adminToken(request);
+  await ensureProfile(request, token, ICCID, IMSI, PROFILE_TYPE);
+
+  await page.goto("/profiles");
+  await page.getByRole("button", { name: "Create" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create Profile" });
+  await dialog.getByRole("textbox", { name: /^ICCID/ }).fill(OTHER_ICCID);
+  await dialog.getByRole("textbox", { name: /^IMSI/ }).fill("001010000000002");
+  await dialog.getByRole("combobox", { name: /^Profile type/ }).click();
+  await page.getByRole("option", { name: PROFILE_TYPE }).click();
+  await dialog.getByRole("textbox", { name: /^Ki/ }).fill(profileKi(IMSI));
+  await dialog.getByRole("textbox", { name: /^OPc/ }).fill(PROFILE_OPC);
+  await dialog.getByRole("textbox", { name: /^MSISDN/ }).fill("15550000002");
+  await dialog.getByLabel("SUCI home network public key").fill(SUCI_PUBLIC_KEY);
+  await dialog.getByLabel("SUCI key identifier").fill("1");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(
+    dialog.getByText(/A profile with this Ki already exists/),
+  ).toBeVisible();
+
+  expect(
+    (await send(request, "get", profilePath(OTHER_ICCID), { token })).status(),
+  ).toBe(404);
 });

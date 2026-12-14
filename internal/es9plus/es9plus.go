@@ -196,12 +196,23 @@ func randomBytes(n int) []byte {
 }
 
 func (s *Server) audit(ctx context.Context, r *http.Request, action, actor, details string) {
-	ip := r.RemoteAddr
-	if host, _, err := net.SplitHostPort(ip); err == nil {
-		ip = host
+	s.auditor.Log(ctx, action, actor, remoteIP(r), details)
+}
+
+func (s *Server) auditing(ctx context.Context, r *http.Request, action, actor, details string) context.Context {
+	return s.auditor.Begin(ctx, action, actor, remoteIP(r), details)
+}
+
+func (s *Server) entry(r *http.Request, action, actor, details string) db.AuditLog {
+	return s.auditor.Entry(action, actor, remoteIP(r), details)
+}
+
+func remoteIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
 	}
 
-	s.auditor.Log(ctx, action, actor, ip, details)
+	return r.RemoteAddr
 }
 
 func (s *Server) addressMatches(address string) bool {

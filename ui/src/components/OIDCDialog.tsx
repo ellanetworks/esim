@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   FormControlLabel,
-  MenuItem,
   Stack,
   Switch,
   TextField,
@@ -13,6 +12,10 @@ import {
 } from "@mui/material";
 import { Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import DurationField, {
+  durationError,
+  useDuration,
+} from "@/components/DurationField";
 import IconAction from "@/components/IconAction";
 import EditDialog from "@/components/EditDialog";
 import PasswordField from "@/components/PasswordField";
@@ -36,19 +39,6 @@ import {
   updateOIDC,
 } from "@/queries/oidc";
 import { RoleID } from "@/queries/users";
-
-const lifetimeUnits = [
-  { label: "days", seconds: 86400 },
-  { label: "hours", seconds: 3600 },
-  { label: "minutes", seconds: 60 },
-  { label: "seconds", seconds: 1 },
-];
-
-const unitsFor = (seconds: number) =>
-  lifetimeUnits.filter((u) => u.seconds >= 60 || seconds % 60 !== 0);
-
-const largestUnit = (seconds: number) =>
-  lifetimeUnits.find((u) => seconds % u.seconds === 0)!.seconds;
 
 interface MappingRow {
   id: number;
@@ -127,18 +117,10 @@ export function OIDCProviderDialog({
   const [clientID, setClientID] = useState(settings.client_id);
   const [clientSecret, setClientSecret] = useState("");
   const [scopes, setScopes] = useState(settings.scopes.join(" "));
-  const [lifetimeUnit, setLifetimeUnit] = useState(() =>
-    largestUnit(settings.session_lifetime_seconds),
-  );
-  const [lifetime, setLifetime] = useState(() =>
-    String(settings.session_lifetime_seconds / lifetimeUnit),
-  );
+  const lifetime = useDuration(settings.session_lifetime_seconds);
   const [caCertificate, setCACertificate] = useState(settings.ca_certificate);
   const [trustEmail, setTrustEmail] = useState(settings.trust_unverified_email);
 
-  const lifetimeSeconds = /^\d+$/.test(lifetime.trim())
-    ? Number(lifetime.trim()) * lifetimeUnit
-    : NaN;
   const scopeList = splitScopes(scopes);
   const identityChanged =
     issuer.trim() !== settings.issuer || clientID.trim() !== settings.client_id;
@@ -172,12 +154,11 @@ export function OIDCProviderDialog({
             ? "Enter the client secret."
             : undefined),
     scopes: scopesError(scopeList),
-    lifetime:
-      !Number.isSafeInteger(lifetimeSeconds) ||
-      lifetimeSeconds < MIN_SESSION_LIFETIME_SECONDS ||
-      lifetimeSeconds > MAX_SESSION_LIFETIME_SECONDS
-        ? "From 5 minutes to 30 days."
-        : undefined,
+    lifetime: durationError(
+      lifetime.seconds,
+      MIN_SESSION_LIFETIME_SECONDS,
+      MAX_SESSION_LIFETIME_SECONDS,
+    ),
     caCertificate: caCertificateError(caCertificate.trim()),
   };
   const valid = Object.values(errors).every((e) => e === undefined);
@@ -196,7 +177,7 @@ export function OIDCProviderDialog({
           client_secret: clientSecret,
           display_name: displayName.trim(),
           scopes: scopeList,
-          session_lifetime_seconds: lifetimeSeconds,
+          session_lifetime_seconds: lifetime.seconds,
           trust_unverified_email: trustEmail,
           ca_certificate: caCertificate.trim(),
         })
@@ -272,34 +253,12 @@ export function OIDCProviderDialog({
         error={errors.scopes !== undefined}
         helperText={errors.scopes ?? "Separated by spaces."}
       />
-      <Stack direction="row" spacing={1} sx={{ alignItems: "start" }}>
-        <TextField
-          label="Session lifetime"
-          type="number"
-          value={lifetime}
-          onChange={(e) => setLifetime(e.target.value)}
-          error={errors.lifetime !== undefined}
-          helperText={
-            errors.lifetime ??
-            "After this, users sign in through the identity provider again."
-          }
-          slotProps={{ htmlInput: { min: 1, step: 1 } }}
-          sx={{ flex: 1 }}
-        />
-        <TextField
-          select
-          label="Unit"
-          value={lifetimeUnit}
-          onChange={(e) => setLifetimeUnit(Number(e.target.value))}
-          sx={{ width: 130 }}
-        >
-          {unitsFor(settings.session_lifetime_seconds).map((u) => (
-            <MenuItem key={u.seconds} value={u.seconds}>
-              {u.label}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Stack>
+      <DurationField
+        label="Session lifetime"
+        help="After this, users sign in through the identity provider again."
+        error={errors.lifetime}
+        duration={lifetime}
+      />
       <Tooltip
         describeChild
         title="Anyone who can set their email address at this provider can log in as the Ella eSIM user with that address, Admins included. Turn this on only if the provider does not say whether addresses are verified, and controls its users' addresses."

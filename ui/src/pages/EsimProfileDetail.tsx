@@ -26,6 +26,7 @@ import { InfoCard, InfoRow } from "@/components/InfoCard";
 import PageHeader from "@/components/PageHeader";
 import QRCode from "@/components/QRCode";
 import QueryAlert from "@/components/QueryAlert";
+import ReasonDialog from "@/components/ReasonDialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -175,12 +176,14 @@ function OrderCard({
   activationReason,
   profile,
   canWrite,
+  onReveal,
   onCreate,
   onCancel,
 }: {
   order: Order | null;
   activation: ActivationCode | undefined;
   activationReason: string | undefined;
+  onReveal: () => void;
   profile: Profile;
   canWrite: boolean;
   onCreate: () => void;
@@ -254,9 +257,15 @@ function OrderCard({
               borderRadius: 1,
             }}
           >
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {activationReason ?? "—"}
-            </Typography>
+            {activationReason ? (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {activationReason}
+              </Typography>
+            ) : (
+              <Button variant="outlined" onClick={onReveal}>
+                Reveal activation code
+              </Button>
+            )}
           </Box>
         )}
       </Box>
@@ -289,15 +298,8 @@ const CODE_ROWS: { key: keyof ProfileCodes; label: string }[] = [
 ];
 
 function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
-  const [revealed, setRevealed] = useState(false);
-  const codes = useQuery({
-    queryKey: ["profiles", "codes", iccid],
-    queryFn: () => getProfileCodes(iccid),
-    enabled: canRead && revealed,
-    gcTime: 0,
-    staleTime: Infinity,
-  });
-  const shown = revealed ? codes.data : undefined;
+  const [shown, setShown] = useState<ProfileCodes>();
+  const [asking, setAsking] = useState(false);
 
   return (
     <InfoCard
@@ -305,11 +307,11 @@ function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
       action={
         <IconAction
           size="small"
-          label={revealed ? "Hide codes" : "Reveal codes"}
+          label={shown ? "Hide codes" : "Reveal codes"}
           reason={canRead ? undefined : NO_PROFILE_CODES}
-          onClick={() => setRevealed(!revealed)}
+          onClick={() => (shown ? setShown(undefined) : setAsking(true))}
         >
-          {revealed ? (
+          {shown ? (
             <VisibilityOffIcon fontSize="small" color="primary" />
           ) : (
             <VisibilityIcon
@@ -320,21 +322,31 @@ function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
         </IconAction>
       }
     >
-      <QueryAlert query={codes} subject="the profile codes" />
       {CODE_ROWS.map(({ key, label }) => (
         <InfoRow key={key} label={label}>
           {shown?.[key] || "—"}
         </InfoRow>
       ))}
+      {asking && (
+        <ReasonDialog
+          title="Reveal Codes"
+          description="Why do you need the PIN, PUK and ADM codes of this profile?"
+          read={(reason) => getProfileCodes(iccid, reason)}
+          onRead={setShown}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </InfoCard>
   );
 }
 
 function OrderDialog({
   iccid,
+  onCreated,
   onClose,
 }: {
   iccid: string;
+  onCreated: (activation: ActivationCode) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -352,7 +364,11 @@ function OrderDialog({
         ...(code ? { confirmation_code: code } : {}),
         ...(expiry ? { expires_at: endOfDay(expiry).toISOString() } : {}),
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      onCreated({
+        matching_id: created.matching_id,
+        activation_code: created.activation_code,
+      });
       void queryClient.invalidateQueries({ queryKey: ["profiles"] });
       showSnackbar("Download order created successfully.", "success");
       onClose();
@@ -402,9 +418,9 @@ export default function EsimProfileDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
-  const [editing, setEditing] = useState<"order" | "cancel" | "delete" | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<
+    "order" | "cancel" | "delete" | "activation" | null
+  >(null);
   const [finalState, setFinalState] = useState<FinalState>("available");
   const canWrite = auth.can("profile:write");
   const canOrder = auth.can("profile:order");
@@ -424,11 +440,7 @@ export default function EsimProfileDetail() {
       ? undefined
       : activationCodeReason(canOrder, order.data);
 
-  const activation = useQuery({
-    queryKey: ["profiles", "activation", iccid],
-    queryFn: () => getActivationCode(iccid),
-    enabled: canOrder && !!order.data,
-  });
+  const [activation, setActivation] = useState<ActivationCode>();
 
   const remove = useMutation({
     mutationFn: () => deleteProfile(iccid),
@@ -448,6 +460,7 @@ export default function EsimProfileDetail() {
     mutationFn: () => cancelOrder(iccid, finalState),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      setActivation(undefined);
       setEditing(null);
       showSnackbar("Download order cancelled successfully.", "success");
     },
@@ -490,8 +503,9 @@ export default function EsimProfileDetail() {
           <ProfileCard p={profile.data} />
           <OrderCard
             order={order.data}
-            activation={order.data ? activation.data : undefined}
+            activation={order.data ? activation : undefined}
             activationReason={activationReason}
+            onReveal={() => setEditing("activation")}
             profile={profile.data}
             canWrite={canWrite}
             onCreate={() => setEditing("order")}
@@ -504,7 +518,20 @@ export default function EsimProfileDetail() {
         !order.isError && <Skeleton variant="rounded" height={240} />
       )}
       {editing === "order" && (
-        <OrderDialog iccid={iccid} onClose={() => setEditing(null)} />
+        <OrderDialog
+          iccid={iccid}
+          onCreated={setActivation}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing === "activation" && (
+        <ReasonDialog
+          title="Reveal Activation Code"
+          description="Why do you need the activation code of this profile?"
+          read={(reason) => getActivationCode(iccid, reason)}
+          onRead={setActivation}
+          onClose={() => setEditing(null)}
+        />
       )}
       {editing === "cancel" && (
         <ConfirmDialog

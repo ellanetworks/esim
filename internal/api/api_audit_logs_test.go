@@ -62,30 +62,56 @@ func TestListAuditLogs(t *testing.T) {
 
 func TestAuditLogRetentionPolicy(t *testing.T) {
 	a := newTestAPI(t)
+	auditor := a.userLogin(t, "auditor@example.com", db.RoleAuditor)
 
 	code, result, msg := a.do(t, http.MethodGet, "/api/v1/logs/audit/retention", "")
 	if code != http.StatusOK || decode[api.GetAuditLogsRetentionPolicyResponse](t, result).Days != 7 {
 		t.Fatalf("GET retention = %d %s %q", code, result, msg)
 	}
 
+	if code, _, _ := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusForbidden {
+		t.Fatalf("PUT retention as admin = %d", code)
+	}
+
 	for _, body := range []string{`{"days": 0}`, `{"days": 3651}`, `{"days": "7"}`} {
-		if code, _, _ := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", body); code != http.StatusBadRequest {
+		if code, _, _ := a.doAs(t, auditor, http.MethodPut, "/api/v1/logs/audit/retention", body); code != http.StatusBadRequest {
 			t.Errorf("PUT retention %s = %d, want %d", body, code, http.StatusBadRequest)
 		}
 	}
 
-	if code, _, msg := a.do(t, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusOK {
+	if code, _, msg := a.doAs(t, auditor, http.MethodPut, "/api/v1/logs/audit/retention", `{"days": 30}`); code != http.StatusOK {
 		t.Fatalf("PUT retention = %d %q", code, msg)
 	}
 
-	code, result, _ = a.do(t, http.MethodGet, "/api/v1/logs/audit/retention", "")
+	code, result, _ = a.doAs(t, auditor, http.MethodGet, "/api/v1/logs/audit/retention", "")
 	if code != http.StatusOK || decode[api.GetAuditLogsRetentionPolicyResponse](t, result).Days != 30 {
 		t.Fatalf("GET retention = %d %s", code, result)
 	}
 
 	if got := a.auditEvents(t, "update_audit_log_retention_policy"); !slices.Equal(got,
-		[]string{testAdmin + ": User updated audit log retention policy to 30 days"}) {
+		[]string{"auditor@example.com: User updated audit log retention policy to 30 days"}) {
 		t.Fatalf("audit = %q", got)
+	}
+}
+
+func TestAuditorReadsOnlyTheAuditLogs(t *testing.T) {
+	a := newTestAPI(t)
+	auditor := a.userLogin(t, "auditor@example.com", db.RoleAuditor)
+
+	for _, path := range []string{"/api/v1/logs/audit", "/api/v1/logs/audit/retention", "/api/v1/users/me"} {
+		if code, _, msg := a.doAs(t, auditor, http.MethodGet, path, ""); code != http.StatusOK {
+			t.Errorf("GET %s as auditor = %d %q", path, code, msg)
+		}
+	}
+
+	for _, path := range []string{"/api/v1/profiles", "/api/v1/profile-types", "/api/v1/users", "/api/v1/oidc"} {
+		if code, _, _ := a.doAs(t, auditor, http.MethodGet, path, ""); code != http.StatusForbidden {
+			t.Errorf("GET %s as auditor = %d, want %d", path, code, http.StatusForbidden)
+		}
+	}
+
+	if rec := serve(a.handler, request(http.MethodPost, "/api/v1/backup", "", auditor)); rec.Code != http.StatusForbidden {
+		t.Errorf("POST /api/v1/backup as auditor = %d", rec.Code)
 	}
 }
 

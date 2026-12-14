@@ -193,11 +193,15 @@ export const getOrder = async (iccid: string): Promise<Order | null> => {
 export const createOrder = (iccid: string, params: CreateOrderParams) =>
   apiFetch<CreatedOrder>(orderPath(iccid), { method: "POST", body: params });
 
-export const getActivationCode = (iccid: string) =>
-  apiFetch<ActivationCode>(`${orderPath(iccid)}/activation-code`);
+export const MAX_REASON_LENGTH = 256;
 
-export const getProfileCodes = (iccid: string) =>
-  apiFetch<ProfileCodes>(`${profilePath(iccid)}/codes`);
+export const getActivationCode = (iccid: string, reason: string) =>
+  apiFetch<ActivationCode>(
+    withQuery(`${orderPath(iccid)}/activation-code`, { reason }),
+  );
+
+export const getProfileCodes = (iccid: string, reason: string) =>
+  apiFetch<ProfileCodes>(withQuery(`${profilePath(iccid)}/codes`, { reason }));
 
 export const cancelOrder = (iccid: string, finalState: FinalState) =>
   apiFetch<void>(withQuery(orderPath(iccid), { final_state: finalState }), {

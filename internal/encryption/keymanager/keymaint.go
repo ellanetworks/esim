@@ -108,11 +108,15 @@ func (m *Manager) pruneTerms(ctx context.Context) error {
 		return err
 	}
 
-	if err := m.db.PruneTerms(ctx, st, sealed, unused); err != nil {
+	actx := m.auditing(ctx, "remove_data_keys", fmt.Sprintf("Data keys of terms %v removed: no stored secret uses them", unused))
+
+	if err := m.db.PruneTerms(actx, st, sealed, unused); err != nil {
 		return err
 	}
 
-	m.audit(ctx, "remove_data_keys", fmt.Sprintf("Data keys of terms %v removed: no stored secret uses them", unused))
+	if err := m.auditor.Commit(actx); err != nil {
+		return err
+	}
 
 	return m.unlock(ctx)
 }

@@ -38,10 +38,17 @@ func createTestProfile(t *testing.T, d *DB, iccid, imsi string) {
 
 	if _, err := d.CreateProfile(ctx, NewProfile{
 		Profile: Profile{ProfileType: "default", ICCID: iccid, IMSI: imsi, MNCLength: 2},
-		Ki:      testKi, OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678", ADM1: "87654321"},
+		Ki:      kiFor(iccid), OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678", ADM1: "87654321"},
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func kiFor(iccid string) []byte {
+	ki := bytes.Clone(testKi)
+	copy(ki[len(ki)-4:], iccid[len(iccid)-4:])
+
+	return ki
 }
 
 func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
@@ -66,7 +73,7 @@ func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
 		name          string
 		stored, plain []byte
 	}{
-		{"ki", ki, testKi},
+		{"ki", ki, kiFor("89000123456789012341")},
 		{"opc", opc, testOPc},
 		{"codes", codes, []byte("87654321")},
 		{"upp", pkg, testUPP},
@@ -79,7 +86,8 @@ func TestProfileSecretsAreEncryptedAtRest(t *testing.T) {
 	}
 
 	secrets, err := d.ProfileSecrets(ctx, "89000123456789012341")
-	if err != nil || !bytes.Equal(secrets.Ki, testKi) || !bytes.Equal(secrets.OPc, testOPc) || secrets.Codes.ADM1 != "87654321" ||
+	if err != nil || !bytes.Equal(secrets.Ki, kiFor("89000123456789012341")) || !bytes.Equal(secrets.OPc, testOPc) ||
+		secrets.Codes.ADM1 != "87654321" ||
 		!bytes.Equal(secrets.UPP, testUPP) {
 		t.Fatalf("ProfileSecrets = %+v, %v", secrets, err)
 	}
@@ -217,7 +225,7 @@ func TestListProfilesByProfileTypeAndCount(t *testing.T) {
 
 	if _, err := d.CreateProfile(ctx, NewProfile{
 		Profile: Profile{ProfileType: "other", ICCID: "89000123456789012366", IMSI: "001010123456783", MNCLength: 2},
-		Ki:      testKi, OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678", ADM1: "87654321"},
+		Ki:      kiFor("89000123456789012366"), OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678", ADM1: "87654321"},
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -359,5 +367,34 @@ func TestReencryptStaleScansInChunks(t *testing.T) {
 					chunk, limit, stale, undecryptable, err, want)
 			}
 		}
+	}
+}
+
+func TestCreateProfileRefusesADuplicateKi(t *testing.T) {
+	d := unlockedTestDB(t)
+	ctx := t.Context()
+
+	createTestProfile(t, d, "89000123456789012341", "001010123456781")
+
+	_, err := d.CreateProfile(ctx, NewProfile{
+		Profile: Profile{ProfileType: "default", ICCID: "89000123456789012358", IMSI: "001010123456782", MNCLength: 2},
+		Ki:      kiFor("89000123456789012341"), OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678"},
+	}, time.Now())
+	if !errors.Is(err, ErrDuplicateKi) {
+		t.Fatalf("CreateProfile with a used Ki = %v", err)
+	}
+
+	_, err = d.CreateProfile(ctx, NewProfile{
+		Profile: Profile{ProfileType: "default", ICCID: "89000123456789012358", IMSI: "001010123456781", MNCLength: 2},
+		Ki:      kiFor("89000123456789012358"), OPc: testOPc, UPP: testUPP, Codes: ProfileCodes{PIN1: "0000", PUK1: "12345678"},
+	}, time.Now())
+	if !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("CreateProfile with a used IMSI = %v", err)
+	}
+
+	var hash []byte
+	if err := d.writer.QueryRowContext(ctx, `SELECT ki_hash FROM profiles`).Scan(&hash); err != nil ||
+		bytes.Contains(hash, kiFor("89000123456789012341")) || len(hash) != 32 {
+		t.Fatalf("ki_hash = %x, %v", hash, err)
 	}
 }

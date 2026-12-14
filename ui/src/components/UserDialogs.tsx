@@ -88,7 +88,7 @@ export function CreateUserDialog({ onClose }: { onClose: () => void }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={newPasswordError !== undefined}
-          helperText={newPasswordError ?? "8 to 72 characters."}
+          helperText={newPasswordError ?? "12 to 72 characters."}
           required
           autoComplete="new-password"
         />
@@ -186,7 +186,7 @@ export function PasswordDialog({
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         error={newPasswordError !== undefined}
-        helperText={newPasswordError ?? "8 to 72 characters."}
+        helperText={newPasswordError ?? "12 to 72 characters."}
         required
         autoFocus={email !== undefined}
         autoComplete="new-password"

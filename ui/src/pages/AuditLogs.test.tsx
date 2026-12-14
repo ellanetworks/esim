@@ -3,12 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AuditLogs, { NO_RETENTION_WRITE } from "@/pages/AuditLogs";
 import { page } from "@/test/fixtures";
-import {
-  json,
-  networkManagerAuth,
-  renderWithClient,
-  stubApi,
-} from "@/test/render";
+import { auditorAuth, json, renderWithClient, stubApi } from "@/test/render";
 
 const logs = [
   {
@@ -143,9 +138,9 @@ describe("AuditLogs", () => {
     ).toBeInTheDocument();
   });
 
-  it("updates the retention policy", async () => {
+  it("lets an Auditor update the retention policy", async () => {
     const calls = serve();
-    renderAt("/audit-logs");
+    renderAt("/audit-logs", auditorAuth);
 
     await screen.findByText("7");
     fireEvent.click(
@@ -170,7 +165,7 @@ describe("AuditLogs", () => {
 
   it("does not let other roles edit the retention policy", async () => {
     serve();
-    renderAt("/audit-logs", networkManagerAuth);
+    renderAt("/audit-logs");
 
     await screen.findByText("7");
     const edit = screen.getByRole("button", {
@@ -180,5 +175,20 @@ describe("AuditLogs", () => {
     expect(NO_RETENTION_WRITE).toBe(
       "Your role cannot change the retention policy.",
     );
+  });
+
+  it("shows an Auditor the users as text, without listing users", async () => {
+    serve();
+    renderAt("/audit-logs", auditorAuth);
+
+    expect(await screen.findByText("admin@example.com")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "admin@example.com" }),
+    ).not.toBeInTheDocument();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([input]) => String(input).includes("/api/v1/users")),
+    ).toBe(false);
   });
 });

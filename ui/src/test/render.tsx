@@ -11,6 +11,7 @@ export const networkManagerAuth = authFor(
   "nm@example.com",
   RoleID.NetworkManager,
 );
+export const auditorAuth = authFor("auditor@example.com", RoleID.Auditor);
 
 export const renderWithClient = (ui: ReactElement, auth: Auth = adminAuth) => {
   const client = new QueryClient({

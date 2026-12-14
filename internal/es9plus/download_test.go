@@ -69,6 +69,7 @@ func (c *clock) Advance(d time.Duration) {
 type env struct {
 	t       *testing.T
 	db      *db.DB
+	path    string
 	srv     *httptest.Server
 	clock   *clock
 	rec     *logtest.Recorder
@@ -198,7 +199,7 @@ func newEnv(t *testing.T, opts options) *env {
 	}
 
 	e := &env{
-		t: t, db: database, srv: srv, clock: c, rec: rec, spans: spans, metrics: registry, ci: ci, store: creds.CIs, eid: chain.EID, euicc: euiccDER,
+		t: t, db: database, path: filepath.Join(dir, "esim.db"), srv: srv, clock: c, rec: rec, spans: spans, metrics: registry, ci: ci, store: creds.CIs, eid: chain.EID, euicc: euiccDER,
 		eum: eumDER, euiccSK: euiccSK, creds: creds,
 	}
 	if _, err := e.db.CreateProfileType(ctx, testType(), e.clock.Now()); err != nil {
@@ -221,6 +222,10 @@ func (e *env) createProfile(iccid, imsi string) {
 	ctx := e.t.Context()
 
 	ki, _ := hex.DecodeString(testKi)
+	if iccid != testICCID {
+		copy(ki[len(ki)-4:], iccid[len(iccid)-4:])
+	}
+
 	opc, _ := hex.DecodeString(testOPc)
 	s := upp.Subscriber{
 		ICCID: iccid, IMSI: imsi, MNCLength: 2, Ki: ki, OPc: opc, MSISDN: "15551234", PIN1: "0000", PUK1: "12345678",
@@ -863,4 +868,40 @@ func TestMissingAdminProtocol(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
+}
+
+func TestDownloadFailsWithoutItsAuditLog(t *testing.T) {
+	e := newEnv(t, options{})
+	code := e.order("", "")
+	l := e.lpa(euiccsim.BindingJSON)
+	s := authenticated(t, l, matchingID(t, code))
+
+	dbtest.FailAuditLogs(t, e.path)
+
+	if _, f, err := l.GetBoundProfilePackage(t.Context(), s, ""); err != nil || f == nil || f.HTTP != http.StatusInternalServerError {
+		t.Fatalf("GetBoundProfilePackage = %v, %v", f, err)
+	}
+
+	if e.state() != db.StateReleased {
+		t.Fatalf("state = %s", e.state())
+	}
+
+	if b, err := e.db.GetOrderBinding(t.Context(), mustOrder(t, e).ID); err == nil {
+		t.Fatalf("binding = %+v", b)
+	}
+
+	if _, f, err := l.InitiateAuthentication(t.Context(), smdpAddress); err != nil || f == nil || f.HTTP != http.StatusInternalServerError {
+		t.Fatalf("InitiateAuthentication = %v, %v", f, err)
+	}
+}
+
+func mustOrder(t *testing.T, e *env) db.Order {
+	t.Helper()
+
+	o, err := e.db.GetOrder(t.Context(), testICCID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return o
 }

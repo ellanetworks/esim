@@ -131,7 +131,7 @@ func TestProfilesAndOrders(t *testing.T) {
 		t.Fatalf("the order response contains the matching ID: %s", result)
 	}
 
-	code, result, _ = a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/order/activation-code", "")
+	code, result, _ = a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/order/activation-code?reason=Print+the+QR+code", "")
 	if got := decode[api.ActivationCode](t, result); code != http.StatusOK || got != o.ActivationCode {
 		t.Fatalf("GET activation code = %d %+v, want %+v", code, got, o.ActivationCode)
 	}
@@ -181,7 +181,7 @@ func TestProfilesAndOrders(t *testing.T) {
 func TestProfileCodes(t *testing.T) {
 	a := newTestAPI(t)
 
-	if code, _, _ := a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/codes", ""); code != http.StatusNotFound {
+	if code, _, _ := a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/codes?reason=x", ""); code != http.StatusNotFound {
 		t.Fatalf("GET codes of a missing profile = %d", code)
 	}
 
@@ -193,7 +193,18 @@ func TestProfileCodes(t *testing.T) {
 		t.Fatalf("POST profile = %d %q", code, msg)
 	}
 
-	code, result, _ := a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/codes", "")
+	for _, reason := range []string{"", "?reason=", "?reason=+", "?reason=a%0Ab", "?reason=" + strings.Repeat("a", api.MaxReasonLength+1)} {
+		path := "/api/v1/profiles/89000123456789012341/codes" + reason
+		if code, _, _ := a.do(t, http.MethodGet, path, ""); code != http.StatusBadRequest {
+			t.Fatalf("GET %s = %d", path, code)
+		}
+	}
+
+	if events := a.auditEvents(t, "read_profile_codes"); len(events) != 0 {
+		t.Fatalf("reads refused for their reason are audited: %v", events)
+	}
+
+	code, result, _ := a.do(t, http.MethodGet, "/api/v1/profiles/89000123456789012341/codes?reason=Ticket+42%3A+SIM+locked", "")
 	if code != http.StatusOK {
 		t.Fatalf("GET codes = %d", code)
 	}
@@ -206,6 +217,11 @@ func TestProfileCodes(t *testing.T) {
 	logs := a.logs.String()
 	if !strings.Contains(logs, `"action":"read_profile_codes"`) {
 		t.Fatal("no audit event for the codes")
+	}
+
+	if events := a.auditEvents(t, "read_profile_codes"); len(events) != 1 ||
+		!strings.HasSuffix(events[0], ": Codes of profile 89000123456789012341 read, reason: Ticket 42: SIM locked") {
+		t.Fatalf("audit events = %v", events)
 	}
 
 	for _, v := range []string{codes.PUK1, codes.PUK2, codes.ADM1} {
@@ -236,5 +252,38 @@ func TestProfileValidation(t *testing.T) {
 		if code, _, _ := a.do(t, http.MethodPost, "/api/v1/profiles", body); code != http.StatusBadRequest {
 			t.Errorf("%s: code = %d", tc.name, code)
 		}
+	}
+}
+
+func TestDuplicateProfilesAreRefused(t *testing.T) {
+	a := newTestAPI(t)
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profile-types", defaultProfileType); code != http.StatusCreated {
+		t.Fatalf("POST profile type = %d %q", code, msg)
+	}
+
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profiles", testProfile); code != http.StatusCreated {
+		t.Fatalf("POST profile = %d %q", code, msg)
+	}
+
+	for _, tc := range []struct{ old, new, msg string }{
+		{`"imsi": "001010123456789"`, `"imsi": "001010123456780"`, "A profile with this ICCID or IMSI already exists"},
+		{`"iccid": "89000123456789012341"`, `"iccid": "89000123456789012358"`, "A profile with this ICCID or IMSI already exists"},
+	} {
+		body := strings.Replace(testProfile, tc.old, tc.new, 1)
+		if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profiles", body); code != http.StatusConflict || msg != tc.msg {
+			t.Errorf("POST profile changing %s = %d %q", tc.new, code, msg)
+		}
+	}
+
+	sameKi := strings.NewReplacer(`"iccid": "89000123456789012341"`, `"iccid": "89000123456789012358"`,
+		`"imsi": "001010123456789"`, `"imsi": "001010123456780"`).Replace(testProfile)
+	if code, _, msg := a.do(t, http.MethodPost, "/api/v1/profiles", sameKi); code != http.StatusConflict ||
+		msg != "A profile with this Ki already exists" {
+		t.Fatalf("POST profile with a used Ki = %d %q", code, msg)
+	}
+
+	if events := a.auditEvents(t, "create_profile"); len(events) != 1 {
+		t.Fatalf("audit events = %v", events)
 	}
 }
