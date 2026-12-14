@@ -74,7 +74,7 @@ func TestEIDHasUnreleasedOrder(t *testing.T) {
 		t.Fatalf("released order = %t %v", found, err)
 	}
 
-	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateReleased}, StateLinked, time.Now()); err != nil {
+	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateReleased}, StateLinked, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 

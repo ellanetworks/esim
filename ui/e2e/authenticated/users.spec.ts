@@ -13,6 +13,8 @@ const EMAIL = "e2e-created@ellanetworks.com";
 const PASSWORD = "E2eCreatedPassw0rd!";
 const NEW_PASSWORD = "E2eChangedPassw0rd!";
 
+test.describe.configure({ mode: "serial" });
+
 test.beforeEach(async ({ request }) => {
   await deleteUserIfPresent(request, await adminToken(request), EMAIL);
 });

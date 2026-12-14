@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { ProfileStateChip } from "@/components/chips";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DetailTable from "@/components/DetailTable";
 import { endOfDay, localDate } from "@/components/UserCards";
 import EditDialog from "@/components/EditDialog";
 import { InfoCard, InfoRow } from "@/components/InfoCard";
@@ -29,13 +30,16 @@ import {
   cancelOrder,
   createOrder,
   deleteProfile,
+  deliveryStateLabels,
   eidError,
   getActivationCode,
   getOrder,
   getProfile,
   getProfileCodes,
+  listES2PlusNotifications,
   profileStateLabels,
   type ActivationCode,
+  type ES2PlusNotification,
   type FinalState,
   type Order,
   type Profile,
@@ -59,10 +63,17 @@ const CANCELLABLE: ProfileState[] = [
   "error",
 ];
 
+const PENDING_ORDER = "The profile has a pending download order.";
+
 const UNDELETABLE: Partial<Record<ProfileState, string>> = {
-  released: "The profile has a pending download order.",
+  allocated: PENDING_ORDER,
+  linked: PENDING_ORDER,
+  confirmed: PENDING_ORDER,
+  released: PENDING_ORDER,
   downloaded: "The profile is being downloaded.",
 };
+
+const NO_MATCHING_ID: ProfileState[] = ["allocated", "linked"];
 
 const QR_SIZE = 200;
 
@@ -95,6 +106,8 @@ export const activationCodeReason = (
   order: Order | null,
 ): string | undefined => {
   if (!order) return "The profile has no download order.";
+  if (NO_MATCHING_ID.includes(order.state))
+    return "The download order has no MatchingID.";
   if (!canOrder) return NO_PROFILE_ORDER;
   return undefined;
 };
@@ -266,6 +279,12 @@ function OrderCard({
         </Box>
       </InfoRow>
       <InfoRow label="EID">{order ? (order.eid ?? "Any") : "—"}</InfoRow>
+      <InfoRow label="ES2+ client">{order?.es2plus_client ?? "—"}</InfoRow>
+      <InfoRow label="SM-DS">
+        {order?.smds_address
+          ? `${order.smds_address}, ${order.smds_event_registered ? "registered" : "not registered"}`
+          : "—"}
+      </InfoRow>
       <InfoRow label="Confirmation code">
         {order
           ? order.confirmation_code_required
@@ -371,6 +390,41 @@ function CodesCard({ iccid, canRead }: { iccid: string; canRead: boolean }) {
   );
 }
 
+function NotificationsCard({
+  notifications,
+}: {
+  notifications: ES2PlusNotification[] | undefined;
+}) {
+  return (
+    <InfoCard title="ES2+ Notifications">
+      <DetailTable
+        label="ES2+ notifications"
+        columns={[
+          { header: "Point", cell: (n) => n.notification_point_id },
+          { header: "Status", cell: (n) => n.status || "—" },
+          {
+            header: "Delivery state",
+            cell: (n) => deliveryStateLabels[n.state] ?? n.state,
+          },
+          { header: "Attempts", cell: (n) => n.attempts },
+          {
+            header: "Created at",
+            cell: (n) => (n.created_at ? formatTimestamp(n.created_at) : "—"),
+          },
+          {
+            header: "Delivered at",
+            cell: (n) =>
+              n.delivered_at ? formatTimestamp(n.delivered_at) : "—",
+          },
+        ]}
+        rows={notifications ?? []}
+        rowKey={(n) => `${n.notification_point_id}-${n.created_at ?? ""}`}
+        empty={notifications === undefined ? "—" : "No ES2+ notifications."}
+      />
+    </InfoCard>
+  );
+}
+
 function OrderDialog({
   iccid,
   onCreated,
@@ -466,6 +520,11 @@ export default function EsimProfileDetail() {
     queryFn: () => getOrder(iccid),
   });
 
+  const notifications = useQuery({
+    queryKey: ["profiles", "es2plusNotifications", iccid],
+    queryFn: () => listES2PlusNotifications(iccid),
+  });
+
   const activationReason =
     order.data === undefined
       ? undefined
@@ -523,6 +582,7 @@ export default function EsimProfileDetail() {
       />
       <QueryAlert query={profile} subject="this profile" />
       <QueryAlert query={order} subject="download order" />
+      <QueryAlert query={notifications} subject="ES2+ notifications" />
       {profile.data && order.data !== undefined ? (
         <Box
           sx={{
@@ -547,6 +607,9 @@ export default function EsimProfileDetail() {
             onCancel={() => setEditing("cancel")}
           />
           <CodesCard iccid={iccid} canRead={auth.can("profile:codes")} />
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <NotificationsCard notifications={notifications.data?.items} />
+          </Box>
         </Box>
       ) : (
         !profile.isError &&

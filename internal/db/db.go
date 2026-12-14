@@ -187,21 +187,50 @@ var migrations = []string{
 	);
 	CREATE INDEX profiles_profile_type_id ON profiles (profile_type_id);
 	CREATE INDEX profiles_state ON profiles (state);
+	CREATE TABLE es2plus_clients (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 64),
+		function_requester_identifier TEXT NOT NULL UNIQUE CHECK (function_requester_identifier != ''),
+		trust_anchor TEXT NOT NULL CHECK (trust_anchor != ''),
+		notification_url TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
 	CREATE TABLE download_orders (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		profile_id INTEGER NOT NULL UNIQUE REFERENCES profiles (id) ON DELETE CASCADE,
-		matching_id_hash BLOB NOT NULL UNIQUE,
-		matching_id BLOB NOT NULL,
+		matching_id_hash BLOB UNIQUE,
+		matching_id BLOB,
 		eid TEXT,
 		cc_hash BLOB,
 		cc_attempts INTEGER NOT NULL DEFAULT 0,
 		transaction_id BLOB UNIQUE,
 		bpp BLOB,
 		bpp_euicc_otpk BLOB,
+		es2plus_client_id INTEGER REFERENCES es2plus_clients (id) ON DELETE SET NULL,
+		smds_address TEXT,
+		smds_registered INTEGER NOT NULL DEFAULT 0 CHECK (smds_registered IN (0, 1)),
 		created_at INTEGER NOT NULL,
-		expires_at INTEGER
+		expires_at INTEGER,
+		CHECK ((matching_id IS NULL) = (matching_id_hash IS NULL))
 	);
 	CREATE INDEX download_orders_eid ON download_orders (eid);
+	CREATE INDEX download_orders_es2plus_client_id ON download_orders (es2plus_client_id);
+	CREATE TABLE es2plus_notifications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+		client_id INTEGER NOT NULL REFERENCES es2plus_clients (id) ON DELETE CASCADE,
+		point INTEGER NOT NULL,
+		body TEXT NOT NULL CHECK (json_valid(body)),
+		state TEXT NOT NULL CHECK (state IN ('pending', 'delivered', 'failed')),
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_attempt_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		delivered_at INTEGER
+	);
+	CREATE INDEX es2plus_notifications_state ON es2plus_notifications (state, next_attempt_at);
+	CREATE INDEX es2plus_notifications_profile_id ON es2plus_notifications (profile_id, id);
+	CREATE INDEX es2plus_notifications_client_id ON es2plus_notifications (client_id);
 	CREATE TABLE rsp_sessions (
 		transaction_id BLOB PRIMARY KEY,
 		step TEXT NOT NULL CHECK (step IN ('initiated', 'authenticated')),

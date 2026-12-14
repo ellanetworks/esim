@@ -1,9 +1,14 @@
 package labpki_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"log/slog"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -277,5 +282,51 @@ func TestCRL(t *testing.T) {
 		CI: ov3CI, CIKey: ciKey,
 	}); err == nil || !strings.Contains(err.Error(), "CRL URL") {
 		t.Fatalf("CI without cRLDistributionPoints = %v", err)
+	}
+}
+
+func TestCRLCoversSGP26V15EUM(t *testing.T) {
+	ciCert, ciKey := ci(t)
+
+	crl, err := pki.ParseCRL(mint(t).CRL, ciCert)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := append(pki.CRLURLs(ciCert), "http://ci.test.example.com/CRL-B.crl"); !slices.Equal(crl.URLs, want) {
+		t.Fatalf("CRL URLs %v, want %v", crl.URLs, want)
+	}
+
+	eumKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: big.NewInt(0x12345678), Subject: pkix.Name{CommonName: "EUM Test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+		CRLDistributionPoints: []string{"http://ci.test.example.com/CRL-B.crl"},
+	}, ciCert, &eumKey.PublicKey, ciKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eum, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !crl.Covers(eum) {
+		t.Fatal("the CRL does not cover an SGP.26 v1.5 EUM")
+	}
+
+	explicit, err := pki.ParseCRL(mint(t, "http://crl.lab.example/ci.crl").CRL, ciCert)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if explicit.Covers(eum) {
+		t.Fatal("a CRL with explicit URLs covers the SGP.26 v1.5 EUM")
 	}
 }

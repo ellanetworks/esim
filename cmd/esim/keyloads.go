@@ -17,6 +17,10 @@ func keyLoads(cfg config.Config, apiTLS *tls.Config, es9 *server.ES9Plus) []stri
 			signingKeyLoad("SK.DPauth", cfg.Signing.DPAuth, es9.Credentials.DPAuth.Certificate),
 			signingKeyLoad("SK.DPpb", cfg.Signing.DPPb, es9.Credentials.DPPb.Certificate),
 			tlsKeyLoad("SK.DP.TLS", cfg.ES9Plus.TLS.Key, es9.TLS))
+
+		if o := es9.ES2Plus; o != nil {
+			out = append(out, tlsKeyLoad("ES2+ TLS key", cfg.ES2Plus.TLS.Key, &tls.Config{Certificates: []tls.Certificate{o.Certificate}}))
+		}
 	}
 
 	if apiTLS != nil && cfg.API.TLS != nil {

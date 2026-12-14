@@ -143,7 +143,7 @@ type Authentication struct {
 }
 
 // SGP.22 v2.5 section 5.6.3
-func (d *DB) CountDownloadAttempt(ctx context.Context, orderID int64, maxAttempts int, now time.Time) (exceeded bool, err error) {
+func (d *DB) CountDownloadAttempt(ctx context.Context, orderID int64, maxAttempts int, now time.Time, progress *Progress) (exceeded bool, err error) {
 	defer d.observe(ctx, "CountDownloadAttempt", poolWrite, &err)()
 
 	err = d.exec(ctx, "count download attempt", func(tx querier) error {
@@ -165,10 +165,14 @@ func (d *DB) CountDownloadAttempt(ctx context.Context, orderID int64, maxAttempt
 
 		exceeded = true
 
-		_, err := tx.ExecContext(ctx, `UPDATE profiles SET state = ? WHERE id = (SELECT profile_id FROM download_orders WHERE id = ?)`,
-			string(StateError), orderID)
+		var profileID int64
 
-		return err
+		if err := tx.QueryRowContext(ctx, `UPDATE profiles SET state = ? WHERE id = (SELECT profile_id FROM download_orders
+			WHERE id = ?) RETURNING id`, string(StateError), orderID).Scan(&profileID); err != nil {
+			return err
+		}
+
+		return queueProgress(ctx, tx, profileID, progress, now)
 	})
 
 	return exceeded, err
@@ -227,7 +231,7 @@ func (d *DB) GetEUICC(ctx context.Context, eid string) (_ EUICC, err error) {
 }
 
 // SGP.22 v2.5 section 3.1.6
-func (d *DB) SetProfileState(ctx context.Context, profileID int64, from []ProfileState, to ProfileState, now time.Time) (err error) {
+func (d *DB) SetProfileState(ctx context.Context, profileID int64, from []ProfileState, to ProfileState, now time.Time, progress *Progress) (err error) {
 	defer d.observe(ctx, "SetProfileState", poolWrite, &err)()
 
 	return d.exec(ctx, "set profile state", func(tx querier) error {
@@ -246,9 +250,12 @@ func (d *DB) SetProfileState(ctx context.Context, profileID int64, from []Profil
 			return ErrProfileState
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(to), now.UnixNano(), profileID)
+		if _, err = tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(to), now.UnixNano(),
+			profileID); err != nil {
+			return err
+		}
 
-		return err
+		return queueProgress(ctx, tx, profileID, progress, now)
 	})
 }
 
@@ -263,7 +270,7 @@ func containsState(states []ProfileState, s ProfileState) bool {
 }
 
 // SGP.22 v2.5 section 5.6.2
-func (d *DB) CountConfirmationCodeAttempt(ctx context.Context, orderID int64, maxAttempts int, now time.Time) (exceeded bool, err error) {
+func (d *DB) CountConfirmationCodeAttempt(ctx context.Context, orderID int64, maxAttempts int, now time.Time, progress *Progress) (exceeded bool, err error) {
 	defer d.observe(ctx, "CountConfirmationCodeAttempt", poolWrite, &err)()
 
 	err = d.exec(ctx, "count confirmation code attempt", func(tx querier) error {
@@ -287,10 +294,12 @@ func (d *DB) CountConfirmationCodeAttempt(ctx context.Context, orderID int64, ma
 
 		exceeded = true
 
-		_, err := tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(StateError),
-			now.UnixNano(), profileID)
+		if _, err := tx.ExecContext(ctx, `UPDATE profiles SET state = ?, updated_at = ? WHERE id = ?`, string(StateError),
+			now.UnixNano(), profileID); err != nil {
+			return err
+		}
 
-		return err
+		return queueProgress(ctx, tx, profileID, progress, now)
 	})
 
 	return exceeded, err
@@ -305,6 +314,7 @@ type Binding struct {
 	ProfileMetadata  []byte
 	EUICCCertificate []byte
 	SessionExpiresAt time.Time
+	Progress         *Progress
 }
 
 type OrderBinding struct {
@@ -368,7 +378,11 @@ func (d *DB) Bind(ctx context.Context, o Order, b Binding, now time.Time) (err e
 			return err
 		}
 
-		return checkAffected(res)
+		if err := checkAffected(res); err != nil {
+			return err
+		}
+
+		return queueProgress(ctx, tx, o.ProfileID, b.Progress, now)
 	})
 }
 
@@ -410,6 +424,7 @@ type InstallationResult struct {
 	From         []ProfileState
 	To           ProfileState
 	Audit        []AuditLog
+	Progress     *Progress
 }
 
 // SGP.22 v2.5 section 3.5
@@ -446,10 +461,12 @@ func (d *DB) RecordInstallationResult(ctx context.Context, r InstallationResult)
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE download_orders SET bpp = NULL, bpp_euicc_otpk = NULL WHERE profile_id = ?`,
-			r.ProfileID)
+		if _, err = tx.ExecContext(ctx, `UPDATE download_orders SET bpp = NULL, bpp_euicc_otpk = NULL WHERE profile_id = ?`,
+			r.ProfileID); err != nil {
+			return err
+		}
 
-		return err
+		return queueProgress(ctx, tx, r.ProfileID, r.Progress, r.Notification.ReceivedAt)
 	})
 	if errors.Is(err, ErrDuplicate) {
 		return true, false, nil

@@ -33,7 +33,9 @@ export type Permission =
   | "oidc:read"
   | "oidc:update"
   | "session_settings:read"
-  | "session_settings:update";
+  | "session_settings:update"
+  | "es2plus_client:read"
+  | "es2plus_client:write";
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -52,8 +54,15 @@ const permissions: Record<RoleID, Permission[]> = {
     "oidc:update",
     "session_settings:read",
     "session_settings:update",
+    "es2plus_client:read",
+    "es2plus_client:write",
   ],
-  [RoleID.ReadOnly]: ["user:self", "profile_type:read", "profile:read"],
+  [RoleID.ReadOnly]: [
+    "user:self",
+    "profile_type:read",
+    "profile:read",
+    "es2plus_client:read",
+  ],
   [RoleID.NetworkManager]: [
     "user:self",
     "profile_type:read",
@@ -61,6 +70,8 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:read",
     "profile:write",
     "profile:order",
+    "es2plus_client:read",
+    "es2plus_client:write",
   ],
   [RoleID.Auditor]: [
     "user:self",

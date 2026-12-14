@@ -120,6 +120,9 @@ type Order struct {
 	DownloadAttempts         int    `json:"download_attempts"`
 	CreatedAt                string `json:"created_at"`
 	ExpiresAt                string `json:"expires_at,omitempty"`
+	ES2PlusClient            string `json:"es2plus_client,omitempty"`
+	SMDSAddress              string `json:"smds_address,omitempty"`
+	SMDSEventRegistered      bool   `json:"smds_event_registered"`
 }
 
 func profileResponse(p db.Profile) Profile {
@@ -394,7 +397,8 @@ func activationCode(address, matchingID string, ccRequired bool) string {
 func orderResponse(o db.Order) Order {
 	out := Order{
 		ICCID: o.ICCID, EID: o.EID, ConfirmationCodeRequired: o.CCRequired, State: string(o.State),
-		DownloadAttempts: o.DownloadAttempts, CreatedAt: formatTime(o.CreatedAt),
+		DownloadAttempts: o.DownloadAttempts, CreatedAt: formatTime(o.CreatedAt), ES2PlusClient: o.ClientName,
+		SMDSAddress: o.SMDSAddress, SMDSEventRegistered: o.SMDSRegistered,
 	}
 
 	if !o.ExpiresAt.IsZero() {
@@ -551,6 +555,11 @@ func GetActivationCode(a *auth) http.Handler {
 			return
 		}
 
+		if o.MatchingID == "" {
+			writeError(ctx, w, http.StatusConflict, "The download order has no MatchingID", nil, cfg.Logger)
+			return
+		}
+
 		p, _ := PrincipalFrom(ctx)
 		if !a.record(r.Context(), w, r, "read_activation_code", p.Email, "Activation code of profile "+iccid+" read, reason: "+reason) {
 			return
@@ -613,10 +622,21 @@ func CancelOrder(a *auth) http.Handler {
 			return
 		}
 
+		order, err := cfg.Profiles.GetOrder(ctx, iccid)
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
+			return
+		}
+
+		if err != nil {
+			writeError(ctx, w, http.StatusInternalServerError, "Failed to cancel download order", err, cfg.Logger)
+			return
+		}
+
 		p, _ := PrincipalFrom(ctx)
 		actx := a.auditing(r.Context(), r, "cancel_download_order", p.Email, "Download order for profile "+iccid+" cancelled, profile "+string(final))
 
-		err := cfg.Profiles.CancelOrder(actx, iccid, final, cfg.Now())
+		err = cfg.Profiles.CancelOrder(actx, iccid, final, cfg.Now())
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(ctx, w, http.StatusNotFound, "Download order not found", nil, cfg.Logger)
 			return
@@ -634,6 +654,10 @@ func CancelOrder(a *auth) http.Handler {
 
 		if !a.audited(actx, w) {
 			return
+		}
+
+		if order.SMDSRegistered && order.SecretsErr == nil && cfg.SMDSEvents != nil {
+			cfg.SMDSEvents.DeleteEvent(ctx, order, clientIP(r))
 		}
 
 		writeResponse(ctx, w, SuccessResponse{Message: "Download order cancelled successfully"}, http.StatusOK, cfg.Logger)

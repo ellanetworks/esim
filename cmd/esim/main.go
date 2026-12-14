@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -113,12 +117,21 @@ func start(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		}
 
 		es9.Listener = listenerES
+
+		if es9.ES2Plus, err = loadES2Plus(ctx, &lc, cfg); err != nil {
+			_ = listenerES.Close()
+			return err
+		}
 	}
 
 	ln, err := lc.Listen(ctx, "tcp", cfg.API.ListenAddress())
 	if err != nil {
 		if listenerES != nil {
 			_ = listenerES.Close()
+		}
+
+		if es9 != nil && es9.ES2Plus != nil {
+			_ = es9.ES2Plus.Listener.Close()
 		}
 
 		return fmt.Errorf("listen api: %w", err)
@@ -171,6 +184,42 @@ func loadES9Plus(cfg config.Config) (*server.ES9Plus, error) {
 	return &server.ES9Plus{
 		TLS: creds.ServerTLS(cert, time.Now), Credentials: creds,
 	}, nil
+}
+
+// SGP.22 v2.5 section 6.1
+func loadES2Plus(ctx context.Context, lc *net.ListenConfig, cfg config.Config) (*server.ES2Plus, error) {
+	e := cfg.ES2Plus
+	if e == nil {
+		return nil, nil //nolint:nilnil
+	}
+
+	cert, err := tls.LoadX509KeyPair(e.TLS.Cert, e.TLS.Key)
+	if err != nil {
+		return nil, fmt.Errorf("load the ES2+ TLS certificate: %w", err)
+	}
+
+	if err := checkES2PlusCertificate(cert.Leaf); err != nil {
+		return nil, err
+	}
+
+	ln, err := lc.Listen(ctx, "tcp", e.ListenAddress())
+	if err != nil {
+		return nil, fmt.Errorf("listen es2plus: %w", err)
+	}
+
+	return &server.ES2Plus{Listener: ln, Certificate: cert}, nil
+}
+
+func checkES2PlusCertificate(c *x509.Certificate) error {
+	if pub, ok := c.PublicKey.(*ecdsa.PublicKey); !ok || pub.Curve != elliptic.P256() {
+		return errors.New("the ES2+ TLS certificate must have a NIST P-256 key")
+	}
+
+	if !slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageServerAuth) || !slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageClientAuth) {
+		return errors.New("the ES2+ TLS certificate must allow both server and client authentication")
+	}
+
+	return nil
 }
 
 // SGP.22 v2.5 section 4.6.1

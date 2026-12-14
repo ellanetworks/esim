@@ -59,6 +59,10 @@ func certificateExpiries(e *ES9Plus) map[string]time.Time {
 		expiries["dptls"] = e.TLS.Certificates[0].Leaf.NotAfter
 	}
 
+	if o := e.ES2Plus; o != nil && o.Certificate.Leaf != nil {
+		expiries["es2plus"] = o.Certificate.Leaf.NotAfter
+	}
+
 	return expiries
 }
 

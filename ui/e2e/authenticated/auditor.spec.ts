@@ -19,7 +19,12 @@ test.describe("Auditor", () => {
       page.getByRole("navigation", { name: "Main" }).getByRole("link"),
     ).toHaveText(["Audit Logs"]);
 
-    for (const path of ["/dashboard", "/profiles", "/users"]) {
+    for (const path of [
+      "/dashboard",
+      "/profiles",
+      "/users",
+      "/es2plus-clients",
+    ]) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/audit-logs$/);
     }

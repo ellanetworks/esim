@@ -30,6 +30,8 @@ jobs:
           - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeCancelSessionResponse }
           - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeRemoteProfileProvisioningRequest }
           - { package: ./internal/signer/, target: FuzzDERToPlain }
+          - { package: ./internal/es2plus/, target: FuzzFunctions }
+          - { package: ./internal/es12/, target: FuzzDecodeResponse }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

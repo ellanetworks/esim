@@ -167,7 +167,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateReleased}, StateDownloaded, time.Now()); err != nil {
+	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateReleased}, StateDownloaded, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,7 +175,7 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatalf("CancelOrder of a downloaded profile = %v", err)
 	}
 
-	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateDownloaded}, StateError, time.Now()); err != nil {
+	if err := d.SetProfileState(ctx, o.ProfileID, []ProfileState{StateDownloaded}, StateError, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -257,7 +257,7 @@ func TestListProfilesByProfileTypeAndCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := d.SetProfileState(ctx, unavailable.ID, []ProfileState{StateAvailable}, StateUnavailable, time.Now()); err != nil {
+	if err := d.SetProfileState(ctx, unavailable.ID, []ProfileState{StateAvailable}, StateUnavailable, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 

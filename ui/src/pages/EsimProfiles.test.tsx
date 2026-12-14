@@ -3,7 +3,12 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import EsimProfileDetail from "@/pages/EsimProfileDetail";
 import EsimProfiles from "@/pages/EsimProfiles";
-import type { ActivationCode, Order, Profile } from "@/queries/profiles";
+import type {
+  ActivationCode,
+  ES2PlusNotification,
+  Order,
+  Profile,
+} from "@/queries/profiles";
 import { page } from "@/test/fixtures";
 import type { Auth } from "@/contexts/AuthContext";
 import {
@@ -47,6 +52,7 @@ const order: Order = {
   state: "released",
   download_attempts: 0,
   created_at: "2026-12-01T12:00:00.000Z",
+  smds_event_registered: false,
 };
 
 const lists: string[] = [];
@@ -54,10 +60,16 @@ const lists: string[] = [];
 const serve = (
   withOrder = false,
   state: Profile["state"] = withOrder ? "released" : "available",
+  extra: {
+    order?: Partial<Order>;
+    notifications?: ES2PlusNotification[];
+  } = {},
 ) => {
   const calls: { method: string; path: string; body?: unknown }[] = [];
   lists.length = 0;
-  let current: Order | null = withOrder ? order : null;
+  let current: Order | null = withOrder
+    ? { ...order, state, ...extra.order }
+    : null;
   const record = (url: URL, init?: RequestInit) =>
     calls.push({
       method: String(init?.method),
@@ -116,6 +128,8 @@ const serve = (
             ? json(200, { result: activation })
             : json(404, { error: "Download order not found" });
         },
+        [`/api/v1/profiles/${ICCID}/es2plus-notifications`]: () =>
+          json(200, { result: { items: extra.notifications ?? [] } }),
         [`/api/v1/profiles/${ICCID}/codes`]: (url, init) => {
           record(url, init);
           return json(200, { result: codes });
@@ -479,6 +493,8 @@ describe("EsimProfiles", () => {
       "Matching ID",
       "Activation code",
       "EID",
+      "ES2+ client",
+      "SM-DS",
       "Confirmation code",
       "Download attempts",
       "Created",
@@ -541,6 +557,182 @@ describe("EsimProfiles", () => {
       "aria-label",
       "The profile has a pending download order.",
     );
+  });
+
+  it("shows the ES2+ client and the SM-DS of an ES2+ download order", async () => {
+    serve(true, "allocated", {
+      order: {
+        es2plus_client: "operator-bss",
+        smds_address: "smds.example.com",
+        smds_event_registered: true,
+      },
+    });
+    renderAt(`/profiles/${ICCID}`);
+
+    const reveal = await screen.findByRole("button", {
+      name: "Reveal activation code",
+    });
+    expect(
+      screen.getByText("ES2+ client").nextElementSibling,
+    ).toHaveTextContent(/^operator-bss$/);
+    expect(screen.getByText("SM-DS").nextElementSibling).toHaveTextContent(
+      /^smds\.example\.com, registered$/,
+    );
+    expect(reveal).toBeDisabled();
+    expect(reveal.parentElement).toHaveAttribute(
+      "aria-label",
+      "The download order has no MatchingID.",
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("shows an SM-DS address not registered yet", async () => {
+    serve(true, "released", {
+      order: { smds_address: "smds.example.com" },
+    });
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    ).toBeEnabled();
+    expect(screen.getByText("SM-DS").nextElementSibling).toHaveTextContent(
+      /^smds\.example\.com, not registered$/,
+    );
+    expect(
+      screen.getByText("ES2+ client").nextElementSibling,
+    ).toHaveTextContent(/^—$/);
+  });
+
+  it("disables the activation code of a linked order, with the reason", async () => {
+    serve(true, "linked", { order: { es2plus_client: "operator-bss" } });
+    renderAt(`/profiles/${ICCID}`, networkManagerAuth);
+
+    const reveal = await screen.findByRole("button", {
+      name: "Reveal activation code",
+    });
+    expect(reveal).toBeDisabled();
+    expect(reveal.parentElement).toHaveAttribute(
+      "aria-label",
+      "The download order has no MatchingID.",
+    );
+  });
+
+  it("shows the error when the download order has no MatchingID", async () => {
+    serve(true, "confirmed", { order: { es2plus_client: "operator-bss" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        stubApi({
+          [`/api/v1/profiles/${ICCID}`]: () =>
+            json(200, { result: { ...profile, state: "confirmed" } }),
+          [`/api/v1/profiles/${ICCID}/order`]: () =>
+            json(200, { result: { ...order, state: "confirmed" } }),
+          [`/api/v1/profiles/${ICCID}/order/activation-code`]: () =>
+            json(409, { error: "The download order has no MatchingID" }),
+          [`/api/v1/profiles/${ICCID}/es2plus-notifications`]: () =>
+            json(200, { result: { items: [] } }),
+        }),
+      ),
+    );
+    renderAt(`/profiles/${ICCID}`);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reveal activation code" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Reveal Activation Code",
+    });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
+      target: { value: "Print the QR code" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reveal" }));
+    expect(
+      await within(dialog).findByText(/The download order has no MatchingID/),
+    ).toBeInTheDocument();
+  });
+
+  it("disables Delete while an ES2+ download order is in progress", async () => {
+    for (const state of ["allocated", "linked", "confirmed"] as const) {
+      serve(true, state);
+      const { unmount } = renderAt(`/profiles/${ICCID}`);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Delete" }).parentElement,
+        ).toHaveAttribute(
+          "aria-label",
+          "The profile has a pending download order.",
+        ),
+      );
+      expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("lists the ES2+ notifications of the profile", async () => {
+    serve(true, "installed", {
+      order: { es2plus_client: "operator-bss" },
+      notifications: [
+        {
+          notification_point_id: 1,
+          status: "Executed-Success",
+          state: "delivered",
+          attempts: 1,
+          created_at: "2026-12-01T12:00:00.000Z",
+          delivered_at: "2026-12-01T12:00:05.000Z",
+        },
+        {
+          notification_point_id: 3,
+          status: "Failed",
+          state: "pending",
+          attempts: 2,
+          created_at: "2026-12-01T12:01:00.000Z",
+        },
+      ],
+    });
+    renderAt(`/profiles/${ICCID}`);
+
+    const table = await screen.findByRole("table", {
+      name: "ES2+ notifications",
+    });
+    await waitFor(() =>
+      expect(within(table).getAllByRole("row")).toHaveLength(3),
+    );
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual([
+      "Point",
+      "Status",
+      "Delivery state",
+      "Attempts",
+      "Created at",
+      "Delivered at",
+    ]);
+    const [, delivered, pending] = within(table).getAllByRole("row");
+    expect(delivered).toHaveTextContent("Executed-Success");
+    expect(delivered).toHaveTextContent("Delivered");
+    expect(pending).toHaveTextContent("Pending");
+    expect(within(pending).getAllByRole("cell").at(-1)).toHaveTextContent(
+      /^—$/,
+    );
+  });
+
+  it("shows an empty ES2+ notifications card", async () => {
+    serve();
+    renderAt(`/profiles/${ICCID}`);
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 2,
+        name: "ES2+ Notifications",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("No ES2+ notifications."),
+    ).toBeInTheDocument();
   });
 
   it("links the profile type and shows the state as a chip", async () => {

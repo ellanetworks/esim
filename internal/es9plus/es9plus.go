@@ -14,6 +14,7 @@ import (
 
 	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -55,6 +56,23 @@ type Config struct {
 	MaxInitiatedPerSource       int
 	RateLimit                   float64
 	RateBurst                   int
+	ES2Plus                     ES2Plus
+}
+
+// SGP.22 v2.5 section 5.3.5
+type ProgressPoint struct {
+	Point      int
+	Failed     bool
+	Subject    string
+	Reason     string
+	ResultData []byte
+}
+
+// SGP.22 v2.5 section 3.1.3
+// SGP.22 v2.5 section 3.6.3
+type ES2Plus interface {
+	Progress(o db.Order, eid string, p ProgressPoint) *db.Progress
+	DeleteEvent(ctx context.Context, o db.Order, ip string)
 }
 
 type Server struct {
@@ -147,6 +165,7 @@ func status(subject, reason, format string, args ...any) *Status {
 
 // SGP.22 v2.5 section 5.2.6
 const (
+	subjectRSP             = "8"
 	subjectEUICC           = "8.1"
 	subjectEID             = "8.1.1"
 	subjectEUMCertificate  = "8.1.2"
@@ -155,6 +174,9 @@ const (
 	subjectProfileType     = "8.2.5"
 	subjectMatchingID      = "8.2.6"
 	subjectCC              = "8.2.7"
+	subjectPPR             = "8.2.8"
+	subjectMetadata        = "8.2.9"
+	subjectBPP             = "8.2.10"
 	subjectSMDP            = "8.8"
 	subjectSMDPAddress     = "8.8.1"
 	subjectSecurityConfig  = "8.8.2"
@@ -174,6 +196,8 @@ const (
 	reasonRefused           = "3.8"
 	reasonUnknown           = "3.9"
 	reasonInvalidAssoc      = "3.10"
+	reasonValueChanged      = "3.11"
+	reasonExecution         = "4.2"
 	reasonStoppedOnWarning  = "4.3"
 	reasonInsufficientMem   = "4.8"
 	reasonVerification      = "6.1"
@@ -205,6 +229,45 @@ func (s *Server) auditing(ctx context.Context, r *http.Request, action, actor, d
 
 func (s *Server) entry(r *http.Request, action, actor, details string) db.AuditLog {
 	return s.auditor.Entry(action, actor, remoteIP(r), details)
+}
+
+const (
+	pointEligibility  = 1
+	pointConfirmation = 2
+	pointDownload     = 3
+	pointInstallation = 4
+)
+
+func (s *Server) progress(o db.Order, eid string, p ProgressPoint) *db.Progress {
+	if s.cfg.ES2Plus == nil || o.ClientID == 0 {
+		return nil
+	}
+
+	return s.cfg.ES2Plus.Progress(o, eid, p)
+}
+
+func (s *Server) deleteEvent(ctx context.Context, r *http.Request, o db.Order) {
+	if s.cfg.ES2Plus == nil || !o.SMDSRegistered {
+		return
+	}
+
+	s.cfg.ES2Plus.DeleteEvent(ctx, o, remoteIP(r))
+}
+
+// SGP.22 v2.5 section 5.3.5
+func cancelProgress(reason int64) (subject, code string) {
+	switch reason {
+	case rspasn1.CancelReasonEndUserRejection:
+		return subjectDownloadOrder, reasonRefused
+	case rspasn1.CancelReasonPPRNotAllowed:
+		return subjectPPR, reasonNotAllowed
+	case rspasn1.CancelReasonMetadataMismatch:
+		return subjectMetadata, reasonValueChanged
+	case rspasn1.CancelReasonLoadBPPExecutionError:
+		return subjectBPP, reasonExecution
+	default:
+		return subjectRSP, reasonExecution
+	}
 }
 
 func remoteIP(r *http.Request) string {

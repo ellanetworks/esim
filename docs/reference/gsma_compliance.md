@@ -16,7 +16,7 @@ The interfaces, functions, and test options of the SM-DP+ role.
 
 ### Protocol versions (SGP.22 §6.2)
 
-The version in the `X-Admin-Protocol` header of each ES9+ request selects the behaviour of the response.
+The version in the `X-Admin-Protocol` header of each ES9+ and ES2+ request selects the behaviour of the response.
 
 | Request header | Response header | Behaviour |
 | -------------- | --------------- | --------- |
@@ -39,6 +39,23 @@ The functions LPAs call to download a profile, over HTTPS with the JSON binding 
 - **GetBoundProfilePackage.** Protected profile packages with PPK-ENC and PPK-MAC per profile.
 - **HandleNotification.** Profile installation results, and install, enable, disable, and delete notifications.
 - **CancelSession.** All reasons.
+
+### ES2+ (SGP.22 §5.3)
+
+The functions operators call to manage download orders, over HTTPS with mutual TLS and the JSON binding (§6.5). See [ES2+](es2plus.md).
+
+- **DownloadOrder.** By ICCID or by profile type, with or without an EID.
+- **ConfirmOrder.** With a MatchingID, a generated MatchingID, or an empty MatchingID; with or without a confirmation code and an SM-DS address.
+- **CancelOrder.** Final status `Available` or `Unavailable`.
+- **ReleaseProfile.**
+- **HandleDownloadProgressInfo.** Notification points 1 to 4, sent to the ES2+ client that confirmed the order.
+
+### ES12 (SGP.22 §5.9)
+
+The functions the SM-DP+ calls on an SM-DS, over HTTPS with mutual TLS and the JSON binding (§6.5).
+
+- **RegisterEvent.** When an order with an SM-DS address is released.
+- **DeleteEvent.** When the order is cancelled, on a CancelSession that ends the order, and on the profile installation result.
 
 ### ES8+ (SGP.22 §5.5)
 
@@ -71,6 +88,7 @@ The certificates and TLS settings of the SM-DP+.
 | Curve | NIST P-256 |
 | TLS versions | 1.2 and 1.3 |
 | TLS 1.2 cipher suites | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256` |
+| TLS 1.2 cipher suites as a client, to SM-DSs and operators | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` |
 | TLS 1.3 cipher suites | `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` |
 | TLS groups | `secp256r1` |
 | Revocation | CRLs of each CI, downloaded from the distribution points or read from files |
@@ -82,11 +100,10 @@ The SM-DP+ options declared for the SGP.23 v1.16 test cases.
 | Option | Description |
 | ------ | ----------- |
 | `O_P_REUSE_OTPK` | Reuse of otPK.eUICC.ECKA from a previous unsuccessful download attempt |
+| `O_P_ES2+_RETRY` | Two identical ES2+ function calls in succession are accepted |
 
 ## Not supported
 
 Mandatory features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella eSIM does not implement.
 
-- **ES2+.**
-- **ES12 and SM-DS.**
 - **brainpoolP256r1.** For certificates, signatures, and key agreement.

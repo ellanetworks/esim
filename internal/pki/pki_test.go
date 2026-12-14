@@ -271,6 +271,7 @@ func TestVerifyServerCertificatesVariantO(t *testing.T) {
 		"DPauth": {file: "CERT_S_SM_DPauth_VARO_SIG_NIST.der", role: RoleDPAuth},
 		"DPpb":   {file: "CERT_S_SM_DPpb_VARO_SIG_NIST.der", role: RoleDPPb},
 		"DPtls":  {file: "CERT_S_SM_DP_VARO_TLS_NIST.der", role: RoleDPTLS},
+		"DStls":  {file: "CERT_S_SM_DS_VARO_TLS_NIST.der", role: RoleDSTLS},
 	} {
 		chain, err := s.VerifyServerCertificate(readFixture(t, "variant_o", tc.file), tc.role, testNow)
 		if err != nil {
@@ -336,6 +337,13 @@ func TestVerifyServerCertificateSGP26InvalidCases(t *testing.T) {
 		{file: "CERT_S_SM_DP_TLS_INV_CERT_POL_VARO.der", role: RoleDPTLS, want: ErrPolicy, detail: OIDRoleDPAuthV2.String()},
 		{file: "CERT_S_SM_DP_TLS_INV_KEY_USAGE_VARO.der", role: RoleDPTLS, want: ErrKeyUsage, detail: "{keyAgreement}"},
 		{file: "CERT_S_SM_DP_TLS_EXPIRED_VARO.der", role: RoleDPTLS, want: ErrExpired},
+		{file: "CERT_S_SM_DS_TLS_INV_CURVE_VARO.der", role: RoleDSTLS, want: signer.ErrUnsupportedCurve, curve: "P-384"},
+		{file: "CERT_S_SM_DS_TLS_INV_EXT_KEY_USAGE_VARO.der", role: RoleDSTLS, want: ErrExtKeyUsage},
+		{file: "CERT_S_SM_DS_TLS_INV_CRITICAL_EXT_VARO.der", role: RoleDSTLS, want: ErrExtKeyUsage},
+		{file: "CERT_S_SM_DS_TLS_INV_SIGN_NIST_VARO.der", role: RoleDSTLS, want: ErrInvalidSignature},
+		{file: "CERT_S_SM_DS_TLS_INV_CERT_POL_VARO.der", role: RoleDSTLS, want: ErrPolicy, detail: OIDRoleDPAuthV2.String()},
+		{file: "CERT_S_SM_DS_TLS_INV_KEY_USAGE_VARO.der", role: RoleDSTLS, want: ErrKeyUsage, detail: "{keyAgreement}"},
+		{file: "CERT_S_SM_DS_TLS_EXPIRED_VARO.der", role: RoleDSTLS, want: ErrExpired},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			_, err := s.VerifyServerCertificate(readFixture(t, "invalid", tc.file), tc.role, testNow)

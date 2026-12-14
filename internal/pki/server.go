@@ -25,7 +25,7 @@ type ServerChain struct {
 func (s *Store) VerifyServerCertificate(der []byte, role Role, now time.Time) (*ServerChain, error) {
 	p, ok := serverProfiles[role]
 	if !ok {
-		return nil, fmt.Errorf("pki: %s is not an SM-DP+ certificate role", role)
+		return nil, fmt.Errorf("pki: %s is not a server certificate role", role)
 	}
 
 	cert, err := ParseCertificate(der)
@@ -144,6 +144,7 @@ func implicitOID(content []byte) (asn1.ObjectIdentifier, error) {
 	return oid, nil
 }
 
+// SGP.22 v2.5 section 4.5.2.1.0.7
 // SGP.22 v2.5 section 4.5.2.2
 // SGP.22 v3.1 section 4.5.2.1.0.4
 // SGP.22 v3.1 section 4.5.2.1.0.5
@@ -157,7 +158,7 @@ func checkServerAltName(cert *x509.Certificate, role Role) (asn1.ObjectIdentifie
 		return nil, fmt.Errorf("%w: %d registeredID entries, want 1", ErrSubjectAltName, len(names.registeredIDs))
 	}
 
-	if role != RoleDPTLS {
+	if role != RoleDPTLS && role != RoleDSTLS {
 		if len(names.dnsNames) != 0 || names.others != 0 {
 			return nil, fmt.Errorf("%w: entries other than the SM-DP+ OID", ErrSubjectAltName)
 		}

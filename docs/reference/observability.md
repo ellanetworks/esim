@@ -26,6 +26,10 @@ Ella eSIM metrics, with the `ellaesim_` prefix.
 | `ellaesim_crl_next_update_timestamp_seconds` | Expiry time of the CRL held for each distribution point, labeled by `url`. `0` when no CRL is held. | Gauge |
 | `ellaesim_es9plus_requests_total` | ES9+ requests, labeled by `function` and `result`. | Counter |
 | `ellaesim_es9plus_request_duration_seconds` | Duration of ES9+ requests, labeled by `function`. | Histogram |
+| `ellaesim_es2plus_requests_total` | ES2+ requests, labeled by `function` and `result`. | Counter |
+| `ellaesim_es2plus_request_duration_seconds` | Duration of ES2+ requests, labeled by `function`. | Histogram |
+| `ellaesim_es2plus_notifications_total` | ES2+ download progress notification attempts, labeled by `result`: `delivered`, `retried` or `failed`. | Counter |
+| `ellaesim_es12_requests_total` | ES12 requests to SM-DSs, labeled by `function` and `result`: `success`, `failed` or `unreachable`. | Counter |
 | `ellaesim_profile_installations_total` | Profile installations reported by eUICCs, labeled by `result`. | Counter |
 | `ellaesim_api_request_duration_seconds` | Duration of API requests, labeled by `method`, `route` and `code`. | Histogram |
 | `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, or a [login error](api/auth.md#errors). | Counter |
@@ -50,7 +54,7 @@ Each audit record is written to standard output as an `audit event` log line.
 
 ## 3. Traces
 
-Ella eSIM exports [OpenTelemetry](https://opentelemetry.io/) traces over [OTLP (gRPC)](https://opentelemetry.io/docs/specs/otlp/) for API requests, ES9+ functions and database queries. See the [configuration file](config_file.md).
+Ella eSIM exports [OpenTelemetry](https://opentelemetry.io/) traces over [OTLP (gRPC)](https://opentelemetry.io/docs/specs/otlp/) for API requests, ES9+ and ES2+ functions and database queries. See the [configuration file](config_file.md).
 
 ## 4. Profiles
 

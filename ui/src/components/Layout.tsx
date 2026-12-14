@@ -24,6 +24,7 @@ import {
   Brightness6 as ThemeIcon,
   BugReport as BugReportIcon,
   Dashboard as DashboardIcon,
+  Hub as HubIcon,
   Check as CheckIcon,
   DarkMode as DarkModeIcon,
   Info as InfoIcon,
@@ -111,6 +112,12 @@ const navSections: { title?: string; items: NavItem[] }[] = [
   {
     title: "System",
     items: [
+      {
+        to: "/es2plus-clients",
+        label: "ES2+ Clients",
+        icon: <HubIcon color="primary" />,
+        permission: "es2plus_client:read",
+      },
       {
         to: "/users",
         label: "Users",

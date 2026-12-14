@@ -338,7 +338,8 @@ func (d *DB) DeleteProfile(ctx context.Context, iccid string) (err error) {
 			return err
 		}
 
-		if ProfileState(state) == StateReleased || ProfileState(state) == StateDownloaded {
+		switch ProfileState(state) {
+		case StateAllocated, StateLinked, StateConfirmed, StateReleased, StateDownloaded:
 			return ErrProfileState
 		}
 
@@ -440,8 +441,13 @@ type Order struct {
 	ID               int64
 	ProfileID        int64
 	ICCID            string
+	ProfileType      string
 	MatchingID       string
 	EID              string
+	ClientID         int64
+	ClientName       string
+	SMDSAddress      string
+	SMDSRegistered   bool
 	CCRequired       bool
 	CCAttempts       int
 	TransactionID    []byte
@@ -526,23 +532,29 @@ func (d *DB) CreateOrder(ctx context.Context, o NewOrder, now time.Time) (err er
 	})
 }
 
-const orderColumns = `o.id, o.profile_id, p.iccid, o.matching_id, o.eid, o.cc_hash IS NOT NULL, o.cc_attempts, o.transaction_id,
-	o.bpp_euicc_otpk, p.state, p.download_attempts, o.created_at, o.expires_at`
+const orderColumns = `o.id, o.profile_id, p.iccid, t.name, o.matching_id, o.eid, o.es2plus_client_id, c.name, o.smds_address,
+	o.smds_registered, o.cc_hash IS NOT NULL, o.cc_attempts, o.transaction_id, o.bpp_euicc_otpk, p.state, p.download_attempts,
+	o.created_at, o.expires_at`
 
-const orderFrom = ` FROM download_orders o JOIN profiles p ON p.id = o.profile_id`
+const orderFrom = ` FROM download_orders o JOIN profiles p ON p.id = o.profile_id JOIN profile_types t ON t.id = p.profile_type_id
+	LEFT JOIN es2plus_clients c ON c.id = o.es2plus_client_id`
 
 func (d *DB) scanOrder(s scanner) (Order, error) {
 	var (
 		o         Order
 		mid       []byte
 		eid       sql.NullString
+		clientID  sql.NullInt64
+		client    sql.NullString
+		smds      sql.NullString
 		state     string
 		createdAt int64
 		expiresAt sql.NullInt64
 	)
 
-	if err := s.Scan(&o.ID, &o.ProfileID, &o.ICCID, &mid, &eid, &o.CCRequired, &o.CCAttempts, &o.TransactionID,
-		&o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt, &expiresAt); err != nil {
+	if err := s.Scan(&o.ID, &o.ProfileID, &o.ICCID, &o.ProfileType, &mid, &eid, &clientID, &client, &smds, &o.SMDSRegistered,
+		&o.CCRequired, &o.CCAttempts, &o.TransactionID, &o.BPPEUICCOtpk, &state, &o.DownloadAttempts, &createdAt,
+		&expiresAt); err != nil {
 		return Order{}, err
 	}
 
@@ -552,6 +564,7 @@ func (d *DB) scanOrder(s scanner) (Order, error) {
 	}
 
 	o.MatchingID, o.EID, o.State = string(plain), eid.String, ProfileState(state)
+	o.ClientID, o.ClientName, o.SMDSAddress = clientID.Int64, client.String, smds.String
 	o.CreatedAt = time.Unix(0, createdAt).UTC()
 
 	if expiresAt.Valid {

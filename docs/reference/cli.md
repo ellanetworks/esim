@@ -23,7 +23,7 @@ Issues CERT.DPauth, CERT.DPpb, CERT.DP.TLS and an empty CRL under a test CI. Lab
 - `-days` (int, optional): The validity in days. Default `365`.
 - `-organization` (string, optional): The organization in the certificate subjects. Default `Ella Networks`.
 - `-oid` (string, optional): The SM-DP+ OID. Default `2.999.10`.
-- `-crl-url` (string, optional, repeatable): A URL set in the `cRLDistributionPoints` of the certificates and in the CRL. Default: the HTTP `cRLDistributionPoints` of the CI certificate.
+- `-crl-url` (string, optional, repeatable): A URL set in the `cRLDistributionPoints` of the certificates and in the CRL. Default: the HTTP `cRLDistributionPoints` of the CI certificate; for the SGP.26 test CI, the CRL also lists `http://ci.test.example.com/CRL-B.crl`, the distribution point of SGP.26 v1.5 EUM certificates.
 - `-force` (bool, optional): Overwrite existing files. Default `false`.
 - `-dppb-public-key` (string, optional): The path to the public key, PEM or DER, of an SK.DPpb.ECDSA on an [HSM](../how_to/use_an_hsm.md). No `dppb.key` is written.
 

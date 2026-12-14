@@ -37,6 +37,11 @@ const ROUTES = [
   },
   { label: "Profiles", route: "/profiles", heading: /^Profiles/ },
   {
+    label: "ES2+ Clients",
+    route: "/es2plus-clients",
+    heading: /^ES2\+ Clients/,
+  },
+  {
     label: "eSIM Profile",
     route: `/profiles/${ICCID}`,
     heading: new RegExp(`^Profiles\\s*/\\s*${ICCID}$`),

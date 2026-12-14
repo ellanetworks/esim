@@ -1,6 +1,7 @@
 package labpki
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/pki"
@@ -36,6 +38,13 @@ var (
 	oidServerAuth        = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 1}
 	oidClientAuth        = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 2}
 	DefaultSMDPOID       = asn1.ObjectIdentifier{2, 999, 10}
+)
+
+// SGP.26 v1.5 section 3.1.1
+// SGP.26 v1.5 section 3.3.1
+var (
+	sgp26CISubjectKeyID = []byte{0xF5, 0x41, 0x72, 0xBD, 0xF9, 0x8A, 0x95, 0xD6, 0x5C, 0xBE, 0xB8, 0x8A, 0x38, 0xA1, 0xC1, 0x1D, 0x80, 0x0A, 0x85, 0xC3}
+	sgp26V15EUMCRLURL   = "http://ci.test.example.com/CRL-B.crl"
 )
 
 type Request struct {
@@ -72,8 +81,15 @@ func Mint(r Request) (*Set, error) {
 		return nil, errors.New("labpki: validity ends before it starts")
 	}
 
+	crlURLs := r.CRLURLs
+
 	if len(r.CRLURLs) == 0 {
 		r.CRLURLs = pki.CRLURLs(r.CI)
+		crlURLs = r.CRLURLs
+
+		if bytes.Equal(r.CI.SubjectKeyId, sgp26CISubjectKeyID) && !slices.Contains(crlURLs, sgp26V15EUMCRLURL) {
+			crlURLs = append(slices.Clone(crlURLs), sgp26V15EUMCRLURL)
+		}
 	}
 
 	if len(r.CRLURLs) == 0 {
@@ -107,7 +123,7 @@ func Mint(r Request) (*Set, error) {
 	}
 
 	set.CRL, err = pki.CreateCRL(pki.CRLTemplate{
-		URLs: r.CRLURLs, Number: big.NewInt(time.Now().Unix()), ThisUpdate: r.NotBefore, NextUpdate: r.NotAfter,
+		URLs: crlURLs, Number: big.NewInt(time.Now().Unix()), ThisUpdate: r.NotBefore, NextUpdate: r.NotAfter,
 	}, r.CI, r.CIKey)
 	if err != nil {
 		return nil, fmt.Errorf("labpki: issue the CRL: %w", err)

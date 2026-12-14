@@ -1,18 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { adminToken, ensureProfile, iccidWithCheckDigit } from "../api";
+import {
+  adminToken,
+  ensureES2PlusClient,
+  ensureProfile,
+  iccidWithCheckDigit,
+} from "../api";
 import { ROLES } from "../roles";
 
 const PROFILE_TYPE = "e2e-roles-type";
 const ICCID = iccidWithCheckDigit("8900010000000000003");
+const CLIENT = "e2e-roles-client";
 
 test.beforeAll(async ({ request }) => {
-  await ensureProfile(
-    request,
-    await adminToken(request),
-    ICCID,
-    "001010000000003",
-    PROFILE_TYPE,
-  );
+  const token = await adminToken(request);
+  await ensureProfile(request, token, ICCID, "001010000000003", PROFILE_TYPE);
+  await ensureES2PlusClient(request, token, CLIENT, "1.3.6.1.4.1.99999.102");
 });
 
 for (const [name, role] of Object.entries(ROLES)) {
@@ -35,6 +37,7 @@ for (const [name, role] of Object.entries(ROLES)) {
         "Dashboard",
         "Profiles",
         "Profile Types",
+        "ES2+ Clients",
       ]);
 
       await page.goto("/users");
@@ -117,6 +120,34 @@ for (const [name, role] of Object.entries(ROLES)) {
       await expect(
         page.getByRole("button", { name: "Cancel", exact: true }),
       ).toBeDisabled();
+    });
+
+    test(`${role.roleId === 2 ? "reads" : "changes"} ES2+ clients`, async ({
+      page,
+    }) => {
+      const writes = role.roleId !== 2;
+      const reason = "Your role cannot change ES2+ clients.";
+
+      await page.goto("/es2plus-clients");
+      await expect(
+        page
+          .getByRole("grid", { name: "ES2+ clients" })
+          .getByRole("row")
+          .filter({ hasText: CLIENT }),
+      ).toBeVisible();
+      for (const label of ["Create", `Edit ${CLIENT}`, `Delete ${CLIENT}`]) {
+        const button = page.getByRole("button", { name: label, exact: true });
+        await expect(button).toBeVisible();
+        if (writes) await expect(button).toBeEnabled();
+        else await expect(button).toBeDisabled();
+      }
+      if (!writes) {
+        await page
+          .getByRole("button", { name: "Create", exact: true })
+          .locator("..")
+          .hover();
+        await expect(page.getByRole("tooltip")).toContainText(reason);
+      }
     });
   });
 }

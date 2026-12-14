@@ -11,6 +11,7 @@ const (
 	RoleDPAuth
 	RoleDPPb
 	RoleDPTLS
+	RoleDSTLS
 )
 
 func (r Role) String() string {
@@ -27,6 +28,8 @@ func (r Role) String() string {
 		return "SM-DP+ pb"
 	case RoleDPTLS:
 		return "SM-DP+ TLS"
+	case RoleDSTLS:
+		return "SM-DS TLS"
 	default:
 		return "unknown"
 	}
@@ -61,6 +64,7 @@ var (
 	OIDRoleDPTLSV2   = asn1.ObjectIdentifier{2, 23, 146, 1, 2, 1, 3}
 	OIDRoleDPAuthV2  = asn1.ObjectIdentifier{2, 23, 146, 1, 2, 1, 4}
 	OIDRoleDPPbV2    = asn1.ObjectIdentifier{2, 23, 146, 1, 2, 1, 5}
+	OIDRoleDSTLSV2   = asn1.ObjectIdentifier{2, 23, 146, 1, 2, 1, 6}
 	OIDPermittedEINs = asn1.ObjectIdentifier{2, 23, 146, 1, 2, 2, 0}
 )
 

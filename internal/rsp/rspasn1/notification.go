@@ -57,6 +57,7 @@ type ProfileInstallationResultData struct {
 	SMDPOID              asn1.ObjectIdentifier
 	Success              *SuccessResult
 	Error                *ErrorResult
+	FinalResult          []byte
 	Raw                  []byte
 }
 
@@ -250,6 +251,8 @@ func (v *ProfileInstallationResultData) decodeFinalResult(outer element) error {
 	if err != nil {
 		return err
 	}
+
+	v.FinalResult = outer.raw
 
 	switch el.tag {
 	case ctxCons(0):
