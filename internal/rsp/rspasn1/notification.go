@@ -96,6 +96,12 @@ const (
 	ErrorReasonInstallFailedDueToUnknownErr int64 = 127
 )
 
+// SGP.22 v2.7 section 2.5.6
+const (
+	ErrorReasonInsufficientMinimumSecurityLevel int64 = 31
+	ErrorReasonServerAddressAbsentInAllowList   int64 = 32
+)
+
 // SGP.22 v2.5 section 5.7.10
 type OtherSignedNotification struct {
 	TBSOtherNotification       NotificationMetadata

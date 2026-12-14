@@ -42,3 +42,11 @@ Each audit record contains:
 ### Retention
 
 Audit logs are retained for **7 days** by default. The retention period is configurable through the [Audit Logs API](../reference/api/audit_logs.md).
+
+## Post-Quantum
+
+Ella eSIM supports post-quantum key exchanges:
+
+- **API and UI**: TLS 1.3 uses the hybrid X25519MLKEM768 key exchange when the client supports it.
+- **ES9+**: TLS uses the classical P-256 key exchange.
+- **Profile binding**: the profile is encrypted with keys agreed over P-256 with the eUICC. SGP.22 has no post-quantum alternative.

@@ -578,10 +578,12 @@ func (s *Server) bindSession(ctx context.Context, r *http.Request, req *rspasn1.
 		return nil, nil, err
 	}
 
+	now := s.cfg.Now()
+
 	if err := s.cfg.DB.Bind(ctx, order, db.Binding{
 		OrderID: order.ID, TransactionID: req.TransactionID, EID: sess.EID, BPP: bound, EUICCOtpk: signed.EUICCOtpk,
-		ProfileMetadata: sess.ProfileMetadata, EUICCCertificate: sess.EUICCCertificate,
-	}, s.cfg.Now()); err != nil {
+		ProfileMetadata: sess.ProfileMetadata, EUICCCertificate: sess.EUICCCertificate, SessionExpiresAt: now.Add(s.cfg.BoundSessionTTL),
+	}, now); err != nil {
 		if errors.Is(err, db.ErrProfileState) || errors.Is(err, db.ErrNotFound) {
 			return nil, status(subjectProfile, reasonNotAllowed, "the profile can no longer be downloaded"), nil
 		}

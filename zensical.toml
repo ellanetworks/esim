@@ -51,6 +51,7 @@ nav = [
     { "ES9+" = "reference/es9plus.md" },
     { "GSMA Compliance" = "reference/gsma_compliance.md" },
     { "Observability" = "reference/observability.md" },
+    { "Performance" = "reference/performance.md" },
     { "Production Hardening" = "reference/production_hardening.md" },
     { "System Requirements" = "reference/system_reqs.md" },
   ] },

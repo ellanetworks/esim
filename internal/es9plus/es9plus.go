@@ -20,6 +20,7 @@ import (
 const (
 	DefaultSessionTTL                  = 10 * time.Minute
 	DefaultInitiatedSessionTTL         = time.Minute
+	DefaultBoundSessionTTL             = time.Minute
 	DefaultMaxDownloadAttempts         = 5
 	DefaultMaxCCAttempts               = 5
 	DefaultTransportKeyRenewalAttempts = 3
@@ -46,6 +47,7 @@ type Config struct {
 	TracerProvider              trace.TracerProvider
 	SessionTTL                  time.Duration
 	InitiatedSessionTTL         time.Duration
+	BoundSessionTTL             time.Duration
 	MaxDownloadAttempts         int
 	MaxCCAttempts               int
 	TransportKeyRenewalAttempts int
@@ -72,6 +74,10 @@ func New(cfg Config) *Server {
 
 	if cfg.InitiatedSessionTTL == 0 {
 		cfg.InitiatedSessionTTL = DefaultInitiatedSessionTTL
+	}
+
+	if cfg.BoundSessionTTL == 0 {
+		cfg.BoundSessionTTL = DefaultBoundSessionTTL
 	}
 
 	if cfg.TransportKeyRenewalAttempts == 0 {

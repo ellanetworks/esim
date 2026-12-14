@@ -8,6 +8,7 @@ import (
 )
 
 // SGP.22 v2.5 section 2.6.6
+// SGP.22 v2.7 section 2.6.6
 func TLSConfig(cert tls.Certificate) *tls.Config {
 	cert.SupportedSignatureAlgorithms = []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256}
 

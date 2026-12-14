@@ -209,6 +209,34 @@ func TestExplicitlyTaggedChoices(t *testing.T) {
 	}
 }
 
+func TestAuthenticateClientRequestUseMatchingIDForACR(t *testing.T) {
+	for _, tc := range []struct {
+		hex string
+		acr bool
+	}{
+		{"bf3b11800101bf380bbf3808a106800101020101", false},
+		{"bf3b13800101bf380bbf3808a1068001010201010500", true},
+	} {
+		req, err := DecodeAuthenticateClientRequest(unhex(t, tc.hex))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if req.UseMatchingIDForACR != tc.acr {
+			t.Fatalf("%s: useMatchingIdForAcr = %t", tc.hex, req.UseMatchingIDForACR)
+		}
+
+		out, err := req.Encode()
+		if err != nil || !bytes.Equal(out, unhex(t, tc.hex)) {
+			t.Fatalf("encode = %x, %v", out, err)
+		}
+	}
+
+	if _, err := DecodeAuthenticateClientRequest(unhex(t, "bf3b14800101bf380bbf3808a106800101020101050100")); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("non-empty NULL: %v", err)
+	}
+}
+
 func TestMessageRejections(t *testing.T) {
 	for _, tc := range []struct{ name, typ, hex string }{
 		{"hashCc too short", "EUICCSigned2", "30098001015f490104040100"},

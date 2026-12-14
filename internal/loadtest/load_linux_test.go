@@ -34,6 +34,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/api"
 	"github.com/ellanetworks/esim/internal/euiccsim"
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
@@ -53,6 +54,8 @@ var (
 	password  = flag.String("password", "loadtest-password", "the password of the admin user")
 
 	profiles      = flag.Int("profiles", 1000, "the profiles to create, each with a download order")
+	first         = flag.Int("first", 0, "the index of the first profile")
+	createProfile = flag.Bool("create-profiles", true, "create the profiles, else only their download orders")
 	createWorkers = flag.Int("create-workers", 8, "the concurrent profile and order creations")
 	rateSteps     = flag.String("rates", "", "the downloads per second to measure, each for -step")
 	step          = flag.Duration("step", time.Minute, "how long each download rate lasts")
@@ -145,7 +148,7 @@ func TestLoad(t *testing.T) {
 		m["process_resident_memory_bytes"]/(1<<20), int(m["go_goroutines"]), m[`ellaesim_profiles{state="installed"}`])
 }
 
-func authenticate(t *testing.T, api string) string {
+func authenticate(t *testing.T, apiURL string) string {
 	t.Helper()
 
 	var login struct {
@@ -156,8 +159,8 @@ func authenticate(t *testing.T, api string) string {
 
 	creds := map[string]string{"email": *email, "password": *password}
 
-	if code := post(t, api+"/init", "", creds, &login); code != http.StatusCreated {
-		if code := post(t, api+"/auth/login", "", creds, &login); code != http.StatusOK {
+	if code := post(t, apiURL+"/init", "", creds, &login); code != http.StatusCreated {
+		if code := post(t, apiURL+"/auth/login", "", creds, &login); code != http.StatusOK {
 			t.Fatalf("login: %d", code)
 		}
 	}
@@ -169,9 +172,36 @@ func authenticate(t *testing.T, api string) string {
 	}
 
 	name := fmt.Sprintf("load-%d", time.Now().UnixNano())
-	if code := post(t, api+"/users/me/api-tokens", login.Result.Token, map[string]string{"name": name}, &created); code != http.StatusCreated {
+	if code := post(t, apiURL+"/users/me/api-tokens", login.Result.Token, map[string]string{"name": name}, &created); code != http.StatusCreated {
 		t.Fatalf("create API token: %d", code)
 	}
+
+	id, _, _ := strings.Cut(strings.TrimPrefix(created.Result.Token, api.APITokenPrefix), "_")
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, apiURL+"/users/me/api-tokens/"+id, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+
+		req.Header.Set("Authorization", "Bearer "+login.Result.Token)
+
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+
+		_ = res.Body.Close()
+
+		if res.StatusCode >= http.StatusBadRequest {
+			t.Errorf("delete API token: %d", res.StatusCode)
+		}
+	})
 
 	return created.Result.Token
 }
@@ -188,13 +218,50 @@ func provision(t *testing.T, api, token string) []string {
 	}
 
 	var (
-		creates, orders latencies
-		codes           = make([]string, *profiles)
+		orders latencies
+		codes  = make([]string, *profiles)
 	)
+
+	if *createProfile {
+		createProfiles(t, api, token)
+	}
 
 	began := time.Now()
 
 	parallel(*profiles, *createWorkers, func(i int) {
+		var created struct {
+			Result struct {
+				ActivationCode string `json:"activation_code"`
+			} `json:"result"`
+		}
+
+		at := time.Now()
+		k := i + *first
+
+		if code := post(t, api+"/profiles/"+iccid(k)+"/order", token, map[string]any{}, &created); code != http.StatusCreated {
+			orders.fail(fmt.Errorf("HTTP %d", code))
+			return
+		}
+
+		orders.add(time.Since(at))
+
+		codes[i] = created.Result.ActivationCode
+	})
+
+	orders.report(t, "orders", *profiles, time.Since(began))
+
+	return slices.DeleteFunc(codes, func(c string) bool { return c == "" })
+}
+
+func createProfiles(t *testing.T, api, token string) {
+	t.Helper()
+
+	var creates latencies
+
+	began := time.Now()
+
+	parallel(*profiles, *createWorkers, func(i int) {
+		i += *first
 		at := time.Now()
 
 		if code := post(t, api+"/profiles", token, map[string]any{
@@ -209,36 +276,10 @@ func provision(t *testing.T, api, token string) []string {
 		creates.add(time.Since(at))
 	})
 
-	elapsed := time.Since(began)
-	creates.report(t, "profiles", *profiles, elapsed)
+	creates.report(t, "profiles", *profiles, time.Since(began))
 
 	m := scrape(t, api)
 	t.Logf("  %.1f MiB resident", m["process_resident_memory_bytes"]/(1<<20))
-
-	began = time.Now()
-
-	parallel(*profiles, *createWorkers, func(i int) {
-		var created struct {
-			Result struct {
-				ActivationCode string `json:"activation_code"`
-			} `json:"result"`
-		}
-
-		at := time.Now()
-
-		if code := post(t, api+"/profiles/"+iccid(i)+"/order", token, map[string]any{}, &created); code != http.StatusCreated {
-			orders.fail(fmt.Errorf("HTTP %d", code))
-			return
-		}
-
-		orders.add(time.Since(at))
-
-		codes[i] = created.Result.ActivationCode
-	})
-
-	orders.report(t, "orders", *profiles, time.Since(began))
-
-	return slices.DeleteFunc(codes, func(c string) bool { return c == "" })
 }
 
 func iccid(i int) string {

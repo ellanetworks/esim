@@ -16,6 +16,7 @@ const maxProfileTypeBody = 64 << 10
 type ProfileTypeStore interface {
 	CreateProfileType(ctx context.Context, t upp.Type, now time.Time) (int64, error)
 	GetProfileType(ctx context.Context, name string) (db.ProfileType, error)
+	GetProfileTypeSettings(ctx context.Context, name string) (upp.Type, error)
 	ListProfileTypes(ctx context.Context, page, perPage int) ([]db.ProfileType, int, error)
 	UpdateProfileType(ctx context.Context, t upp.Type, now time.Time) error
 	DeleteProfileType(ctx context.Context, name string) error

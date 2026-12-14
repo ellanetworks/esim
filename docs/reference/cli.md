@@ -36,6 +36,6 @@ Issues CERT.DPauth, CERT.DPpb, CERT.DP.TLS and an empty CRL under a test CI. Lab
 | `dpauth.pem`, `dpauth.key` | CERT.DPauth.ECDSA and its private key. |
 | `dppb.pem`, `dppb.key` | CERT.DPpb.ECDSA and its private key. |
 | `dptls.pem`, `dptls.key` | CERT.DP.TLS and its private key. |
-| `ci.crl` | A CRL signed by the CI that lists no certificate, and expires with the certificates. |
+| `ci.crl` | A CRL signed by the CI that lists no certificate, expires with the certificates, and has a non-critical authority key identifier extension. |
 
 Private keys are readable only by their owner.

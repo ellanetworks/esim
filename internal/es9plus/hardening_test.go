@@ -395,6 +395,36 @@ func TestLiveSessionCap(t *testing.T) {
 	}
 }
 
+func TestAbandonedDownloadFreesItsSessionAfterTheBoundPackage(t *testing.T) {
+	e := newEnv(t, options{maxSessions: 1})
+	mid := matchingID(t, e.order("", ""))
+	l := e.lpa(euiccsim.BindingJSON)
+	ctx := t.Context()
+
+	s, f, err := l.InitiateAuthentication(ctx, smdpAddress)
+	if f != nil || err != nil {
+		t.Fatal(f, err)
+	}
+
+	if f, err := l.AuthenticateClient(ctx, s, mid); f != nil || err != nil {
+		t.Fatal(f, err)
+	}
+
+	if _, f, err := l.GetBoundProfilePackage(ctx, s, ""); f != nil || err != nil {
+		t.Fatal(f, err)
+	}
+
+	if _, f, err := l.InitiateAuthentication(ctx, smdpAddress); err != nil || f == nil || f.HTTP != http.StatusServiceUnavailable {
+		t.Fatalf("second session = %v %v, want HTTP 503", f, err)
+	}
+
+	e.clock.Advance(es9plus.DefaultBoundSessionTTL + 1)
+
+	if _, f, err := l.InitiateAuthentication(ctx, smdpAddress); f != nil || err != nil {
+		t.Fatalf("after the bound session expired: %v %v", f, err)
+	}
+}
+
 func TestHTTPServerTimeouts(t *testing.T) {
 	srv := es9plus.New(es9plus.Config{}).HTTPServer(nil)
 

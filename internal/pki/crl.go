@@ -536,8 +536,12 @@ type CRLTemplate struct {
 	ExtraExtensions []pkix.Extension
 }
 
-// SGP.22 v2.5 section 4.6
+// SGP.22 v2.7 section 4.6
 func CreateCRL(t CRLTemplate, issuer *x509.Certificate, key crypto.Signer) ([]byte, error) {
+	return createCRL(t, issuer, key, false)
+}
+
+func createCRL(t CRLTemplate, issuer *x509.Certificate, key crypto.Signer, akiCritical bool) ([]byte, error) {
 	if len(t.URLs) == 0 || t.Number == nil {
 		return nil, errors.New("pki: a CRL needs at least one URL and a number")
 	}
@@ -547,7 +551,7 @@ func CreateCRL(t CRLTemplate, issuer *x509.Certificate, key crypto.Signer) ([]by
 		return nil, err
 	}
 
-	exts, err := crlExtensions(t, issuer)
+	exts, err := crlExtensions(t, issuer, akiCritical)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +609,7 @@ func CreateCRL(t CRLTemplate, issuer *x509.Certificate, key crypto.Signer) ([]by
 	return out.Bytes()
 }
 
-func crlExtensions(t CRLTemplate, issuer *x509.Certificate) ([]pkix.Extension, error) {
+func crlExtensions(t CRLTemplate, issuer *x509.Certificate, akiCritical bool) ([]pkix.Extension, error) {
 	var aki, idp cryptobyte.Builder
 
 	aki.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
@@ -638,7 +642,7 @@ func crlExtensions(t CRLTemplate, issuer *x509.Certificate) ([]pkix.Extension, e
 	}
 
 	return append([]pkix.Extension{
-		{Id: oidExtAuthorityKeyID, Critical: true, Value: akiDER},
+		{Id: oidExtAuthorityKeyID, Critical: akiCritical, Value: akiDER},
 		{Id: oidExtCRLNumber, Value: number},
 		{Id: oidExtIssuingDP, Critical: true, Value: idpDER},
 	}, t.ExtraExtensions...), nil

@@ -85,11 +85,22 @@ func (f *Failure) Error() string {
 }
 
 type LPA struct {
-	BaseURL         string
-	Client          *http.Client
-	Binding         Binding
-	EUICC           *EUICC
-	EmptyMatchingID bool
+	BaseURL               string
+	Client                *http.Client
+	Binding               Binding
+	EUICC                 *EUICC
+	EmptyMatchingID       bool
+	AdminProtocol         string
+	UseMatchingIDForACR   bool
+	ResponseAdminProtocol string
+}
+
+func (l *LPA) adminProtocol() string {
+	if l.AdminProtocol != "" {
+		return l.AdminProtocol
+	}
+
+	return adminProtocol
 }
 
 type Session struct {
@@ -225,13 +236,15 @@ func (l *LPA) post(ctx context.Context, function string, in, out any) (*Failure,
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Admin-Protocol", adminProtocol)
+	req.Header.Set("X-Admin-Protocol", l.adminProtocol())
 
 	resp, err := l.Client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	l.ResponseAdminProtocol = resp.Header.Get("X-Admin-Protocol")
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -286,13 +299,15 @@ func (l *LPA) postASN1(ctx context.Context, req *rspasn1.RemoteProfileProvisioni
 	}
 
 	hr.Header.Set("Content-Type", contentTypeASN1)
-	hr.Header.Set("X-Admin-Protocol", adminProtocol)
+	hr.Header.Set("X-Admin-Protocol", l.adminProtocol())
 
 	resp, err := l.Client.Do(hr)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	l.ResponseAdminProtocol = resp.Header.Get("X-Admin-Protocol")
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -496,9 +511,12 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 			SmdpCertificate string `json:"smdpCertificate"`
 		}
 
-		f, err := l.post(ctx, "authenticateClient", map[string]string{
-			"transactionId": fmt.Sprintf("%X", s.TransactionID), "authenticateServerResponse": b64(asrDER),
-		}, &out)
+		in := map[string]any{"transactionId": fmt.Sprintf("%X", s.TransactionID), "authenticateServerResponse": b64(asrDER)}
+		if l.UseMatchingIDForACR {
+			in["useMatchingIdForAcr"] = true
+		}
+
+		f, err := l.post(ctx, "authenticateClient", in, &out)
 		if f != nil || err != nil {
 			return f, err
 		}
@@ -526,7 +544,9 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 		}
 	} else {
 		resp, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-			AuthenticateClient: &rspasn1.AuthenticateClientRequest{TransactionID: s.TransactionID, AuthenticateServerResponse: asrDER},
+			AuthenticateClient: &rspasn1.AuthenticateClientRequest{
+				TransactionID: s.TransactionID, AuthenticateServerResponse: asrDER, UseMatchingIDForACR: l.UseMatchingIDForACR,
+			},
 		})
 		if f != nil || err != nil {
 			return f, err

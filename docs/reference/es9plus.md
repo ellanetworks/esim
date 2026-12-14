@@ -26,3 +26,4 @@ Ella eSIM ends an RSP session when its lifetime passes.
 | ----------- | -------- |
 | Before AuthenticateClient | 1 minute from InitiateAuthentication |
 | After AuthenticateClient | 10 minutes from AuthenticateClient |
+| After GetBoundProfilePackage | 1 minute from GetBoundProfilePackage, within the 10 minutes from AuthenticateClient |

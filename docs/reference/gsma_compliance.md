@@ -4,7 +4,7 @@ description: The GSMA specifications, interfaces, and test options Ella eSIM imp
 
 # GSMA Compliance
 
-Ella eSIM implements the SM-DP+ of GSMA SGP.22 v2.5 consumer Remote SIM Provisioning.
+Ella eSIM implements the SM-DP+ of GSMA SGP.22 v2.5 and v2.7 consumer Remote SIM Provisioning.
 
 !!! note
 
@@ -13,6 +13,22 @@ Ella eSIM implements the SM-DP+ of GSMA SGP.22 v2.5 consumer Remote SIM Provisio
 ## Supported
 
 The interfaces, functions, and test options of the SM-DP+ role.
+
+### Protocol versions (SGP.22 §6.2)
+
+The version in the `X-Admin-Protocol` header of each ES9+ request selects the behaviour of the response.
+
+| Request header | Response header | Behaviour |
+| -------------- | --------------- | --------- |
+| `gsma/rsp/v2.0.0` to `gsma/rsp/v2.5.x`, `gsma/rsp/v3.x.y` | `gsma/rsp/v2.5.0` | SGP.22 v2.5 |
+| `gsma/rsp/v2.6.0` and later v2 versions | `gsma/rsp/v2.7.0` | SGP.22 v2.7 |
+
+Error codes of the ASN.1 binding per behaviour:
+
+| Case | SGP.22 v2.5 | SGP.22 v2.7 |
+| ---- | ----------- | ----------- |
+| Expired download order at AuthenticateClient | `undefinedError(127)` | `downloadOrderExpired(18)` |
+| Expired download order at GetBoundProfilePackage | `downloadOrderExpired(6)` | `undefinedError(127)` |
 
 ### ES9+ (SGP.22 §5.6)
 
@@ -38,7 +54,8 @@ The functions of the bound profile package, which the eUICC runs.
 The life of a profile download order at the SM-DP+.
 
 - **MatchingID.** Unique, from `0`–`9`, `A`–`Z`, and `-` (§4.1.1).
-- **Expiry.** A download order past its expiry is refused with `8.8.5` `4.10`.
+- **Expiry.** A download order past its expiry is refused with `8.8.5` `4.10`. The ASN.1 binding code depends on the protocol version.
+- **Installation errors.** A profile installation result with an error moves the profile to `error`, for every ErrorReason, including `31` and `32`.
 - **Retry limits.** See [ES9+](es9plus.md#limits).
 - **Field-Test eUICCs.** Downloads to eUICCs with ppVersion `255.255.255` are refused with `8.2.5` `4.3` for profile types with `refuse_field_test_euiccs`. See [Profile Types](api/profile_types.md).
 
@@ -52,6 +69,8 @@ The certificates and TLS settings of the SM-DP+.
 | Curve | NIST P-256 |
 | TLS versions | 1.2 and 1.3 |
 | TLS 1.2 cipher suites | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256` |
+| TLS 1.3 cipher suites | `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` |
+| TLS groups | `secp256r1` |
 | Revocation | CRLs of each CI, downloaded from the distribution points or read from files |
 
 ### Test options (SGP.23 v1.16 §2.1.4)
@@ -65,10 +84,11 @@ The SM-DP+ options declared for the SGP.23 v1.16 test cases.
 
 ## Not supported
 
-Features of the SM-DP+ role of SGP.22 v2.5 that Ella eSIM does not implement.
+Features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella eSIM does not implement.
 
 - **ES2+.** Operators order profiles through the [API](api/profiles.md).
 - **ES12 and SM-DS.** Events are not registered on an SM-DS.
+- **Activation Code Retrieval.** An AuthenticateClient request with `useMatchingIdForAcr` is processed as a profile download, and an `ACR-` MatchingID is refused with `8.2.6` `3.8`.
 - **Protected profile packages.** PPK-ENC and PPK-MAC, and the ReplaceSessionKeys function of ES8+.
 - **brainpoolP256r1 and FRP256V1.** For certificates, signatures, key agreement, and TLS.
 - **Profile metadata.** Icons, profile owner, profile policy rules, and the test and provisioning profile classes. The notification configuration is fixed.

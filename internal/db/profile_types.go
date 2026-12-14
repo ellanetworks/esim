@@ -99,6 +99,22 @@ func (d *DB) GetProfileType(ctx context.Context, name string) (_ ProfileType, er
 	return p, nil
 }
 
+func (d *DB) GetProfileTypeSettings(ctx context.Context, name string) (_ upp.Type, err error) {
+	defer d.observe(ctx, "GetProfileTypeSettings", poolRead, &err)()
+
+	p, err := scanProfileType(d.reader().QueryRowContext(ctx, `SELECT `+profileTypeSettingsColumns+`, 0, created_at, updated_at
+		FROM profile_types WHERE name = ?`, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return upp.Type{}, ErrNotFound
+	}
+
+	if err != nil {
+		return upp.Type{}, fmt.Errorf("get profile type settings: %w", err)
+	}
+
+	return p.Type, nil
+}
+
 func (d *DB) ListProfileTypes(ctx context.Context, page, perPage int) (_ []ProfileType, _ int, err error) {
 	defer d.observe(ctx, "ListProfileTypes", poolRead, &err)()
 
@@ -172,8 +188,10 @@ func (d *DB) DeleteProfileType(ctx context.Context, name string) (err error) {
 	})
 }
 
-const profileTypeColumns = `id, name, isim, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
-	isim_services, pin1_enabled, pin_attempts, puk_attempts, refuse_field_test_euiccs,
+const profileTypeSettingsColumns = `id, name, isim, suci_scheme, spn, smsc_address, hplmnwact, oplmnwact, fplmn, usim_services,
+	isim_services, pin1_enabled, pin_attempts, puk_attempts, refuse_field_test_euiccs`
+
+const profileTypeColumns = profileTypeSettingsColumns + `,
 	(SELECT COUNT(*) FROM profiles WHERE profiles.profile_type_id = profile_types.id), created_at, updated_at`
 
 func scanProfileType(s scanner) (ProfileType, error) {

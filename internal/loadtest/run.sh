@@ -107,7 +107,7 @@ done
 on "$load_vm" 30 cat /home/ubuntu/run.log | grep -E 'load_linux_test|^(--- |PASS|FAIL|panic)' || true
 
 echo "--- SM-DP+"
-on "$esim_vm" 15 stat -c 'database: %s bytes' /home/ubuntu/data/esim.db
+on "$esim_vm" 15 stat -c '%n: %s bytes' /home/ubuntu/data/esim.db /home/ubuntu/data/esim.db-wal
 on "$esim_vm" 15 cat /sys/fs/cgroup/system.slice/esim.service/io.stat
 on "$esim_vm" 15 curl -s -m5 localhost:5040/api/v1/metrics | python3 -c '
 import sys

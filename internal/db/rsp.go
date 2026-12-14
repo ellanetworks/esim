@@ -304,6 +304,7 @@ type Binding struct {
 	EUICCOtpk        []byte
 	ProfileMetadata  []byte
 	EUICCCertificate []byte
+	SessionExpiresAt time.Time
 }
 
 type OrderBinding struct {
@@ -353,6 +354,11 @@ func (d *DB) Bind(ctx context.Context, o Order, b Binding, now time.Time) (err e
 			ON CONFLICT (order_id) DO UPDATE SET profile_metadata = excluded.profile_metadata,
 			euicc_certificate = excluded.euicc_certificate`, b.OrderID, b.ProfileMetadata,
 			b.EUICCCertificate); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `UPDATE rsp_sessions SET expires_at = min(expires_at, ?) WHERE transaction_id = ?`,
+			b.SessionExpiresAt.UnixNano(), b.TransactionID); err != nil {
 			return err
 		}
 
