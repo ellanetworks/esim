@@ -111,7 +111,7 @@ sudo snap start --enable ella-esim.esimd
 
 Open your browser and navigate to `http://10.0.0.10:5040/`. The **Initialize Ella eSIM** page opens.
 
-Enter an email and a password of at least 12 characters, and click **Create**. You should see the **Dashboard**, with the SM-DP+ address `smdp.example.com`.
+Enter an email and a password, and click **Create**. You should see the **Dashboard**, with the SM-DP+ address `smdp.example.com`.
 
 ## 5. Create a profile type
 
