@@ -24,6 +24,8 @@ apps:
     restart-condition: on-failure
     plugs:
       - network-bind
+  esim:
+    command: bin/esim
 
 parts:
   esim:

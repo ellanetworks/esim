@@ -1,0 +1,42 @@
+name: Go Fuzz
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  go-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: ./internal/upp/, target: FuzzDecode }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeEUICCInfo1 }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeEUICCInfo2 }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeDeviceInfo }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeServerSigned1 }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeCtxParams1 }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeEUICCSigned1 }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeAuthenticateServerRequest }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeAuthenticateServerResponse }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodePrepareDownloadResponse }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeStoreMetadataRequest }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodePendingNotification }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeBoundProfilePackage }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeCancelSessionResponse }
+          - { package: ./internal/rsp/rspasn1/, target: FuzzDecodeRemoteProfileProvisioningRequest }
+          - { package: ./internal/signer/, target: FuzzDERToPlain }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+
+      - name: Fuzz ${{ matrix.package }} ${{ matrix.target }}
+        run: go test -run='^$' -fuzz='^${{ matrix.target }}$' -fuzztime=60s ${{ matrix.package }}

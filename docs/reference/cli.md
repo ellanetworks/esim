@@ -4,7 +4,7 @@ description: Reference of the commands and flags of the esim binary.
 
 # CLI
 
-The commands of the `esim` binary.
+The commands of the `esim` binary. The snap installs it as `ella-esim.esim`.
 
 ## `esim`
 

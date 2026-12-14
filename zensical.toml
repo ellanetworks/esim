@@ -14,7 +14,7 @@ nav = [
   { "Home" = "index.md" },
   { "Tutorials" = [
     "tutorials/index.md",
-    { "Run Ella eSIM for the First Time" = "tutorials/first_run.md" },
+    { "Provision Your First eSIM (with a Simulated eUICC)" = "tutorials/first_esim_simulated.md" },
   ] },
   { "How-to Guides" = [
     "how_to/index.md",
