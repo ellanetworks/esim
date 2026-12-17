@@ -30,16 +30,16 @@ func fuzzSGP32(f *testing.F, typ string, seeds ...string) {
 			t.Fatalf("decode of re-encoded %x (from %x): %v", out, b, err)
 		}
 
+		out2, err := c.encode(again)
+		if err != nil || string(out2) != string(out) {
+			t.Fatalf("encoding is not stable: %x, then %x, %v", out, out2, err)
+		}
+
 		zeroRaw(v)
 		zeroRaw(again)
 
 		if !reflect.DeepEqual(v, again) {
 			t.Fatalf("round trip of %x:\n got %+v\nwant %+v", b, again, v)
-		}
-
-		out2, err := c.encode(again)
-		if err != nil || string(out2) != string(out) {
-			t.Fatalf("encoding is not stable: %x, then %x, %v", out, out2, err)
 		}
 	})
 }

@@ -380,10 +380,10 @@ func TestSGP32TolerantForms(t *testing.T) {
 		{"ipa euicc data response explicit", "IpaEuiccDataResponse", tlv("bf52", ipaEuiccDataErrorHex()), ipaEuiccDataErrorHex()},
 		{"profile info list response explicit", "ProfileInfoListResponse", tlv("bf2d", "bf2d0381010b"), "bf2d0381010b"},
 		{"smds address untagged", "ProfileDownloadTriggerRequest", tlv("bf54", tlv("a0", tlv("a2", tlv("0c", utf8Hex("x"))))), tlv("bf54", tlv("a0", tlv("a2", tlv("80", utf8Hex("x")))))},
-		{"set default dp address untagged", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", tlv("bf65", tlv("0c", utf8Hex("x"))))), euiccPackageSignedHex(tlv("a0", tlv("bf65", tlv("80", utf8Hex("x")))))},
-		{"set default dp address result untagged", "EuiccPackageResult", tlv("bf51", tlv("a0", tlv("30", eimIDHex(), "810101", "830101", tlv("30", tlv("bf65", "020100"))), sigHex())), tlv("bf51", tlv("a0", tlv("30", eimIDHex(), "810101", "830101", tlv("30", tlv("bf65", "800100"))), sigHex()))},
+		{"set default dp address untagged", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", tlv("bf65", tlv("0c", utf8Hex("x"))))), ""},
+		{"set default dp address result untagged", "EuiccPackageResult", tlv("bf51", tlv("a0", tlv("30", eimIDHex(), "810101", "830101", tlv("30", tlv("bf65", "020100"))), sigHex())), ""},
 		{"correlation id untagged", "EsipaMessageFromIpaToEim", tlv("bf4e", tlv("bf61", tlv("5a", eidHex), "020102")), tlv("bf4e", tlv("bf61", tlv("a0", tlv("5a", eidHex)), "810102"))},
-		{"get rat with content", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", "a603800100")), euiccPackageSignedHex(tlv("a0", "a600"))},
+		{"get rat with content", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", "a603800100")), ""},
 	}
 
 	for _, tc := range tests {
@@ -395,9 +395,14 @@ func TestSGP32TolerantForms(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 
+			want := tc.canonical
+			if want == "" {
+				want = tc.hex
+			}
+
 			out, err := c.encode(got)
-			if err != nil || !bytes.Equal(out, unhex(t, tc.canonical)) {
-				t.Fatalf("encode = %x, %v\nwant %s", out, err, tc.canonical)
+			if err != nil || !bytes.Equal(out, unhex(t, want)) {
+				t.Fatalf("encode = %x, %v\nwant %s", out, err, want)
 			}
 		})
 	}
@@ -412,9 +417,9 @@ func TestSGP32ToleratesExtensions(t *testing.T) {
 		hex       string
 		canonical string
 	}{
-		{"euicc package signed", "EuiccPackageSigned", euiccPackageSignedHex(psmoListHex(), ext), euiccPackageSignedHex(psmoListHex())},
+		{"euicc package signed", "EuiccPackageSigned", euiccPackageSignedHex(psmoListHex(), ext), ""},
 		{"eim configuration data", "EimConfigurationData", tlv("30", append(eimConfigParts(), ext)...), eimConfigHex()},
-		{"result data", "EuiccPackageResult", tlv("bf51", tlv("a0", euiccPackageResultDataHex(ext), sigHex())), euiccPackageResultSignedHex()},
+		{"result data", "EuiccPackageResult", tlv("bf51", tlv("a0", euiccPackageResultDataHex(ext), sigHex())), ""},
 		{"ipa capabilities", "IpaCapabilities", tlv("30", append(ipaCapabilitiesParts(), ext)...), tlv("30", ipaCapabilitiesParts()...)},
 		{"get eim package", "EsipaMessageFromIpaToEim", tlv("bf4f", tlv("5a", eidHex), ext), tlv("bf4f", tlv("5a", eidHex))},
 		{"ipa euicc data request", "IpaEuiccDataRequest", tlv("bf52", tlv("5c", "bf20"), ext), tlv("bf52", tlv("5c", "bf20"))},
@@ -430,9 +435,14 @@ func TestSGP32ToleratesExtensions(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 
+			want := tc.canonical
+			if want == "" {
+				want = tc.hex
+			}
+
 			out, err := c.encode(got)
-			if err != nil || !bytes.Equal(out, unhex(t, tc.canonical)) {
-				t.Fatalf("encode = %x, %v\nwant %s", out, err, tc.canonical)
+			if err != nil || !bytes.Equal(out, unhex(t, want)) {
+				t.Fatalf("encode = %x, %v\nwant %s", out, err, want)
 			}
 		})
 	}
@@ -452,16 +462,11 @@ func TestSGP32Rejections(t *testing.T) {
 		{"long eim id", "EuiccPackageSigned", tlv("30", tlv("80", utf8Hex(strings.Repeat("e", 129))), tlv("5a", eidHex), "810101", "a000")},
 		{"short eid", "EuiccPackageSigned", tlv("30", eimIDHex(), tlv("5a", eidHex[2:]), "810101", "a000")},
 		{"both package kinds", "EuiccPackageSigned", tlv("30", eimIDHex(), tlv("5a", eidHex), "810101", "a000", "a100")},
-		{"unknown psmo", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", "ac00"))},
-		{"unknown eco", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a1", "a300"))},
-		{"bad iccid", "EuiccPackageSigned", euiccPackageSignedHex(tlv("a0", tlv("a4", tlv("5a", "9800"))))},
 		{"eim public key data with two keys", "EimConfigurationData", tlv("30", tlv("80", "41"), tlv("a5", "a000", "a100"))},
 		{"unknown result alternative", "EuiccPackageResult", tlv("bf51", "a300")},
 		{"result with two alternatives", "EuiccPackageResult", tlv("bf51", tlv("a2", eimIDHex()), tlv("a2", eimIDHex()))},
 		{"missing tag list", "IpaEuiccDataRequest", tlv("bf52", tlv("83", eimTxHex))},
-		{"notification list item", "IpaEuiccDataResponse", tlv("bf52", tlv("a0", tlv("a0", "0400")))},
 		{"activation code too long", "ProfileDownloadTriggerRequest", tlv("bf54", tlv("a0", tlv("80", strings.Repeat("41", 256))))},
-		{"acknowledgement tag", "EimAcknowledgements", tlv("bf53", "020101")},
 		{"unknown ipa to eim message", "EsipaMessageFromIpaToEim", "bf5100"},
 		{"unknown eim to ipa message", "EsipaMessageFromEimToIpa", tlv("bf3d", tlv("a0", pirSuccessHex))},
 		{"cancel session unknown alternative", "EsipaMessageFromIpaToEim", tlv("bf41", "800101", tlv("a1", "830105"))},
@@ -737,4 +742,124 @@ func must[T any](v T, err error) T {
 	}
 
 	return v
+}
+
+func TestSGP32UnrecognisedCommands(t *testing.T) {
+	tests := []struct {
+		name, list, item string
+	}{
+		{"unknown psmo", "a0", "ac00"},
+		{"unknown eco", "a1", "a300"},
+		{"damaged psmo", "a0", tlv("a4", tlv("5a", "9800"))},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := unhex(t, euiccPackageSignedHex(tlv(tc.list, "ab00", tc.item)))
+
+			if tc.list == "a0" {
+				in = unhex(t, euiccPackageSignedHex(tlv(tc.list, tlv("a4", tlv("5a", iccidHex)), tc.item)))
+			}
+
+			v, err := DecodeEuiccPackageSigned(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var unrecognised []byte
+
+			if tc.list == "a0" {
+				if len(v.Psmos) != 2 || v.Psmos[0].Disable == nil {
+					t.Fatalf("psmos = %+v", v.Psmos)
+				}
+
+				unrecognised = v.Psmos[1].Unrecognised
+			} else {
+				if len(v.Ecos) != 2 || !v.Ecos[0].ListEim {
+					t.Fatalf("ecos = %+v", v.Ecos)
+				}
+
+				unrecognised = v.Ecos[1].Unrecognised
+			}
+
+			if !bytes.Equal(unrecognised, unhex(t, tc.item)) {
+				t.Fatalf("unrecognised = %x, want %s", unrecognised, tc.item)
+			}
+
+			v.Raw = nil
+
+			out, err := v.Encode()
+			if err != nil || !bytes.Equal(out, in) {
+				t.Fatalf("encode = %x, %v\nwant %x", out, err, in)
+			}
+		})
+	}
+}
+
+func TestSGP32ProfileInfoKeepsUnmodelledMembers(t *testing.T) {
+	in := unhex(t, tlv("bf2d", tlv("a0", tlv("e3", tlv("5a", iccidHex), tlv("b6", "3000"), "b703800101", tlv("b8", "800101"),
+		tlv("bf22", "800101"), tlv("bf64", "")))))
+
+	v, err := DecodeProfileInfoListResponse(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := v.Encode()
+	if err != nil || !bytes.Equal(out, in) {
+		t.Fatalf("encode = %x, %v\nwant %x", out, err, in)
+	}
+}
+
+func TestSGP32EimIDLengthInBytes(t *testing.T) {
+	v := &EuiccPackageSigned{EimID: strings.Repeat("\u00e9", 65), CounterValue: 1, Ecos: []Eco{{ListEim: true}}}
+	if _, err := v.Encode(); err == nil {
+		t.Fatal("a 130-byte eimId encoded")
+	}
+
+	v.EimID = strings.Repeat("\u00e9", 64)
+	if _, err := v.Encode(); err != nil {
+		t.Fatalf("a 128-byte eimId: %v", err)
+	}
+}
+
+func TestSGP32SignedDataSurvivesReencode(t *testing.T) {
+	in := unhex(t, tlv("bf51", euiccPackageSignedHex(psmoListHex(), "9f7f0101"), sigHex()))
+
+	v, err := DecodeEuiccPackageRequest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want, err := v.Signed.SignedData(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := v.Encode()
+	if err != nil || !bytes.Equal(out, in) {
+		t.Fatalf("encode = %x, %v\nwant %x", out, err, in)
+	}
+
+	again, err := DecodeEuiccPackageRequest(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := again.Signed.SignedData(nil)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("signed data = %x, %v\nwant %x", got, err, want)
+	}
+}
+
+func TestSGP32SkipsUnknownListItems(t *testing.T) {
+	notifications, err := DecodeIpaEuiccDataResponse(unhex(t, tlv("bf52", tlv("a0", tlv("a0", "0400")))))
+	if err != nil || notifications.Data == nil || len(notifications.Data.Notifications) != 0 {
+		t.Fatalf("notifications = %+v, %v", notifications, err)
+	}
+
+	acks, err := DecodeEimAcknowledgements(unhex(t, tlv("bf53", "020101", "800102")))
+	if err != nil || len(acks.SeqNumbers) != 1 || acks.SeqNumbers[0] != 2 {
+		t.Fatalf("acknowledgements = %+v, %v", acks, err)
+	}
 }

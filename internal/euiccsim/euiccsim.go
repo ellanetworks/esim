@@ -130,6 +130,20 @@ func (e *EUICC) sign(step string, message []byte) ([]byte, error) {
 	return sig, nil
 }
 
+func (e *EUICC) Sign(message []byte) ([]byte, error) {
+	return signer.SignPlain(e.Key, message)
+}
+
+func (e *EUICC) NextSeqNumber() int64 {
+	e.seqNumber++
+
+	return e.seqNumber
+}
+
+func (e *EUICC) Info1() rspasn1.EUICCInfo1 { return e.info1() }
+
+func (e *EUICC) Info2() rspasn1.EUICCInfo2 { return e.info2() }
+
 func (e *EUICC) signedTransactionID(txid []byte) []byte {
 	if e.SignedTransactionID != nil {
 		return e.SignedTransactionID

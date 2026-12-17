@@ -84,10 +84,15 @@ type ProfileInfo struct {
 	IconType            *int64
 	Icon                []byte
 	ProfileClass        *int64
+	NotificationConfig  []byte
+	ProfileOwner        []byte
+	DPProprietaryData   []byte
 	ProfilePolicyRules  *asn1.BitString
+	ServiceSpecificData []byte
 	EcallIndication     *bool
 	FallbackAttribute   bool
 	FallbackAllowed     *bool
+	IoTSpecificInfo     []byte
 }
 
 // SGP.32 v1.3 section 2.11.2.1
@@ -290,6 +295,11 @@ func decodeEuiccPackageResultDataSigned(el element) (*EuiccPackageResultDataSign
 }
 
 func (v *EuiccPackageResultDataSigned) add(b *cryptobyte.Builder) {
+	if v.Raw != nil {
+		b.AddBytes(v.Raw)
+		return
+	}
+
 	addTLV(b, tagSequence, func(b *cryptobyte.Builder) {
 		addEimID(b, ctx(0), v.EimID)
 		addInt(b, ctx(1), v.CounterValue)
@@ -334,6 +344,11 @@ func decodeEuiccPackageErrorDataSigned(el element) (*EuiccPackageErrorDataSigned
 }
 
 func (v *EuiccPackageErrorDataSigned) add(b *cryptobyte.Builder) {
+	if v.Raw != nil {
+		b.AddBytes(v.Raw)
+		return
+	}
+
 	addTLV(b, tagSequence, func(b *cryptobyte.Builder) {
 		addEimID(b, ctx(0), v.EimID)
 		addInt(b, ctx(1), v.CounterValue)
@@ -516,7 +531,7 @@ func decodeListEimResult(outer element) (*ListEimResult, error) {
 			}
 
 			if item.tag != tagSequence {
-				return nil, malformed("eimIdList: item tag %s, want %s", item.tag, tagSequence)
+				continue
 			}
 
 			info := EimIDInfo{}
@@ -591,7 +606,7 @@ func decodeProfileInfoListResponse(outer element) (*ProfileInfoListResponse, err
 			}
 
 			if item.tag != tagProfileInfo {
-				return nil, malformed("profileInfoListOk: item tag %s, want %s", item.tag, tagProfileInfo)
+				continue
 			}
 
 			info, err := decodeProfileInfo(item)
@@ -674,15 +689,20 @@ func decodeProfileInfo(el element) (*ProfileInfo, error) {
 		{name: "iconType", tag: tagIconType, optional: true, decode: intPtr(&v.IconType)},
 		{name: "icon", tag: tagIcon, optional: true, decode: func(el element) (err error) { v.Icon, err = octets(el, 0, maxIconLen); return }},
 		{name: "profileClass", tag: tagProfileClass, optional: true, decode: intPtr(&v.ProfileClass)},
+		{name: "notificationConfigurationInfo", tag: ctxCons(22), optional: true, decode: rawTLVInto(&v.NotificationConfig)},
+		{name: "profileOwner", tag: ctxCons(23), optional: true, decode: rawTLVInto(&v.ProfileOwner)},
+		{name: "dpProprietaryData", tag: ctxCons(24), optional: true, decode: rawTLVInto(&v.DPProprietaryData)},
 		{name: "profilePolicyRules", tag: tagProfilePolicyRules, optional: true, decode: func(el element) error {
 			bs, err := namedBits(el)
 			v.ProfilePolicyRules = &bs
 
 			return err
 		}},
+		{name: "serviceSpecificDataStoredInEuicc", tag: tagServiceSpecificData, optional: true, decode: rawTLVInto(&v.ServiceSpecificData)},
 		{name: "ecallIndication", tag: tagEcallIndication, optional: true, decode: boolPtr(&v.EcallIndication)},
 		{name: "fallbackAttribute", tag: tagFallbackAttribute, optional: true, decode: func(el element) (err error) { v.FallbackAttribute, err = boolean(el); return }},
 		{name: "fallbackAllowed", tag: tagFallbackAllowed, optional: true, decode: boolPtr(&v.FallbackAllowed)},
+		{name: "iotSpecificProfileInfo", tag: tagIoTSpecificProfileInfo, optional: true, decode: rawTLVInto(&v.IoTSpecificInfo)},
 	})
 	if err != nil {
 		return nil, err
@@ -724,10 +744,15 @@ func (v *ProfileInfo) add(b *cryptobyte.Builder) {
 		}
 
 		addOptInt(b, tagProfileClass, v.ProfileClass)
+		addRawTLV(b, ctxCons(22), "notificationConfigurationInfo", v.NotificationConfig)
+		addRawTLV(b, ctxCons(23), "profileOwner", v.ProfileOwner)
+		addRawTLV(b, ctxCons(24), "dpProprietaryData", v.DPProprietaryData)
 
 		if v.ProfilePolicyRules != nil {
 			addNamedBits(b, tagProfilePolicyRules, "profilePolicyRules", *v.ProfilePolicyRules)
 		}
+
+		addRawTLV(b, tagServiceSpecificData, "serviceSpecificDataStoredInEuicc", v.ServiceSpecificData)
 
 		if v.EcallIndication != nil {
 			addBool(b, tagEcallIndication, *v.EcallIndication)
@@ -740,5 +765,7 @@ func (v *ProfileInfo) add(b *cryptobyte.Builder) {
 		if v.FallbackAllowed != nil {
 			addBool(b, tagFallbackAllowed, *v.FallbackAllowed)
 		}
+
+		addRawTLV(b, tagIoTSpecificProfileInfo, "iotSpecificProfileInfo", v.IoTSpecificInfo)
 	})
 }

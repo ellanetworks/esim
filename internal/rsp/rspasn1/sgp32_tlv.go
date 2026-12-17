@@ -27,6 +27,8 @@ const (
 	tagEcallIndication           Tag = 0x9F7B
 	tagFallbackAttribute         Tag = 0x9F26
 	tagFallbackAllowed           Tag = 0x9F67
+	tagServiceSpecificData       Tag = 0xBF22
+	tagIoTSpecificProfileInfo    Tag = 0xBF64
 )
 
 const (
@@ -58,6 +60,11 @@ func addEimID(b *cryptobyte.Builder, tag Tag, v string) {
 		return
 	}
 
+	if len(v) > maxEimIDLen {
+		b.SetError(fmt.Errorf("rspasn1: eimId is %d bytes, more than %d", len(v), maxEimIDLen))
+		return
+	}
+
 	addSizedUTF8(b, tag, "eimId", v, maxEimIDLen)
 }
 
@@ -69,6 +76,10 @@ func eimID(el element) (string, error) {
 
 	if s == "" {
 		return "", malformed("empty eimId")
+	}
+
+	if len(s) > maxEimIDLen {
+		return "", malformed("eimId longer than 128 bytes")
 	}
 
 	return s, nil
@@ -224,7 +235,7 @@ func sequenceOfTLVs(el element, allowed []Tag) ([][]byte, error) {
 		}
 
 		if !tagIn(item.tag, allowed) {
-			return nil, malformed("unexpected item tag %s", item.tag)
+			continue
 		}
 
 		out = append(out, append([]byte{}, item.raw...))
@@ -326,4 +337,39 @@ func taggedChoice(el element, name string, alternatives []Tag) ([]byte, error) {
 	}
 
 	return append([]byte{}, el.raw...), nil
+}
+
+func rawTLVInto(dst *[]byte) func(element) error {
+	return func(el element) error {
+		*dst = append([]byte{}, el.raw...)
+		return nil
+	}
+}
+
+func addRawTLV(b *cryptobyte.Builder, tag Tag, name string, raw []byte) {
+	if raw == nil {
+		return
+	}
+
+	el, err := decodeOne(raw, name)
+	if err != nil {
+		b.SetError(err)
+		return
+	}
+
+	if el.tag != tag {
+		b.SetError(fmt.Errorf("rspasn1: %s has the tag %s, want %s", name, el.tag, tag))
+		return
+	}
+
+	b.AddBytes(raw)
+}
+
+func addUnrecognised(b *cryptobyte.Builder, name string, raw []byte) {
+	if _, err := decodeOne(raw, name); err != nil {
+		b.SetError(err)
+		return
+	}
+
+	b.AddBytes(raw)
 }

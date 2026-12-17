@@ -34,6 +34,7 @@ type Psmo struct {
 	SetFallbackAttribute     *ICCID
 	UnsetFallbackAttribute   bool
 	SetDefaultDpAddress      *string
+	Unrecognised             []byte
 }
 
 // SGP.32 v1.3 section 2.11.1.1.3
@@ -59,10 +60,11 @@ type ProfileInfoListRequest struct {
 
 // SGP.32 v1.3 section 2.11.1.1.2
 type Eco struct {
-	AddEim    *EimConfigurationData
-	DeleteEim *string
-	UpdateEim *EimConfigurationData
-	ListEim   bool
+	AddEim       *EimConfigurationData
+	DeleteEim    *string
+	UpdateEim    *EimConfigurationData
+	ListEim      bool
+	Unrecognised []byte
 }
 
 // SGP.32 v1.3 section 2.11.1.1.1
@@ -188,7 +190,7 @@ func (v *EuiccPackageSigned) decodePackage(el element) error {
 		if el.tag == ctxCons(1) {
 			eco, err := decodeEco(item)
 			if err != nil {
-				return err
+				eco = &Eco{Unrecognised: append([]byte{}, item.raw...)}
 			}
 
 			v.Ecos = append(v.Ecos, *eco)
@@ -198,7 +200,7 @@ func (v *EuiccPackageSigned) decodePackage(el element) error {
 
 		psmo, err := decodePsmo(item)
 		if err != nil {
-			return err
+			psmo = &Psmo{Unrecognised: append([]byte{}, item.raw...)}
 		}
 
 		v.Psmos = append(v.Psmos, *psmo)
@@ -212,6 +214,11 @@ func (v *EuiccPackageSigned) Encode() ([]byte, error) {
 }
 
 func (v *EuiccPackageSigned) add(b *cryptobyte.Builder) {
+	if v.Raw != nil {
+		b.AddBytes(v.Raw)
+		return
+	}
+
 	addTLV(b, tagSequence, func(b *cryptobyte.Builder) {
 		addEimID(b, ctx(0), v.EimID)
 		addOctets(b, tagEIDValue, v.EID[:])
@@ -302,9 +309,15 @@ func decodePsmo(el element) (*Psmo, error) {
 
 func (v *Psmo) add(b *cryptobyte.Builder) {
 	err := exactlyOne("Psmo", v.Enable != nil, v.Disable != nil, v.Delete != nil, v.ListProfileInfo != nil, v.GetRAT,
-		v.ConfigureImmediateEnable != nil, v.SetFallbackAttribute != nil, v.UnsetFallbackAttribute, v.SetDefaultDpAddress != nil)
+		v.ConfigureImmediateEnable != nil, v.SetFallbackAttribute != nil, v.UnsetFallbackAttribute, v.SetDefaultDpAddress != nil,
+		v.Unrecognised != nil)
 	if err != nil {
 		b.SetError(err)
+		return
+	}
+
+	if v.Unrecognised != nil {
+		addUnrecognised(b, "Psmo", v.Unrecognised)
 		return
 	}
 
@@ -469,8 +482,13 @@ func decodeEco(el element) (*Eco, error) {
 }
 
 func (v *Eco) add(b *cryptobyte.Builder) {
-	if err := exactlyOne("Eco", v.AddEim != nil, v.DeleteEim != nil, v.UpdateEim != nil, v.ListEim); err != nil {
+	if err := exactlyOne("Eco", v.AddEim != nil, v.DeleteEim != nil, v.UpdateEim != nil, v.ListEim, v.Unrecognised != nil); err != nil {
 		b.SetError(err)
+		return
+	}
+
+	if v.Unrecognised != nil {
+		addUnrecognised(b, "Eco", v.Unrecognised)
 		return
 	}
 

@@ -620,7 +620,7 @@ func decodeEimAcknowledgements(el element) (*EimAcknowledgements, error) {
 		}
 
 		if item.tag != ctx(0) {
-			return nil, malformed("EimAcknowledgements: item tag %s, want %s", item.tag, ctx(0))
+			continue
 		}
 
 		n, err := integer(item)
