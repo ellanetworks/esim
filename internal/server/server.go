@@ -3,27 +3,19 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
-	"net/http"
-	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/api"
-	"github.com/ellanetworks/esim/internal/audit"
 	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
-	"github.com/ellanetworks/esim/internal/encryption"
-	"github.com/ellanetworks/esim/internal/encryption/keymanager"
 	"github.com/ellanetworks/esim/internal/es12"
 	"github.com/ellanetworks/esim/internal/es2plus"
 	"github.com/ellanetworks/esim/internal/es9plus"
-	"github.com/ellanetworks/esim/internal/oidc"
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/tracing"
 	"github.com/ellanetworks/esim/version"
@@ -76,256 +68,94 @@ const (
 	tracingShutdownTimeout = 5 * time.Second
 )
 
-func Run(ctx context.Context, cfg Config) (err error) {
-	database, err := db.Open(ctx, cfg.DBPath)
-	if err != nil {
-		closeAll(cfg)
-
-		return err
-	}
-
-	defer func() {
-		if cerr := database.Close(); cerr != nil {
-			err = errors.Join(err, fmt.Errorf("close database: %w", cerr))
-		}
-	}()
-
-	closeListeners := func() { closeAll(cfg) }
-
-	auditor := audit.New(cfg.Logger, database)
-
-	for _, load := range cfg.KeyLoads {
-		if err := auditor.Record(ctx, "load_key", "system", "", load); err != nil {
-			closeListeners()
-			return fmt.Errorf("record the key loads: %w", err)
-		}
-	}
-
-	keys := keymanager.New(database, keyManagerConfig(cfg.Encryption, cfg.DBPath, cfg.Logger))
-	keys.Start(ctx)
-
-	var secrets secretsHolder
-
-	if err := secrets.load(ctx, database); err != nil && !errors.Is(err, encryption.ErrLocked) {
-		closeListeners()
-		return fmt.Errorf("read the secrets: %w", err)
-	}
-
-	oidcSettings, err := database.GetOIDC(ctx)
-	if err != nil {
-		closeListeners()
-		return fmt.Errorf("read the OIDC settings: %w", err)
-	}
-
-	tp, shutdownTracing, err := newTracerProvider(ctx, cfg)
-	if err != nil {
-		closeListeners()
-		return err
-	}
-
-	defer func() {
-		tracingCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tracingShutdownTimeout)
-		defer cancel()
-
-		if err := shutdownTracing(tracingCtx); err != nil {
-			cfg.Logger.WarnContext(ctx, "failed to export the last spans", slog.Any("error", err))
-		}
-	}()
-
-	requests := api.NewRequestMetrics()
-	es9Metrics := es9plus.NewMetrics()
-	ready := readiness(database, keys)
-	readyMetrics := newReadinessMetrics()
-
-	keysCtx, stopKeys := context.WithCancel(ctx)
-	defer stopKeys()
-
-	var background sync.WaitGroup
-
-	background.Go(func() { keys.Run(keysCtx) })
-	background.Go(func() { runDataRetention(keysCtx, database, auditor, cfg.Logger) })
-
-	defer func() {
-		stopKeys()
-		background.Wait()
-	}()
-
-	liveOIDC := oidc.NewLive(database, oidcSettings)
-
-	refresh := func(ctx context.Context) {
-		if err := secrets.load(ctx, database); err != nil {
-			cfg.Logger.WarnContext(ctx, "failed to read the secrets", slog.Any("error", err))
-		}
-
-		if err := reloadOIDC(ctx, database, liveOIDC); err != nil {
-			cfg.Logger.WarnContext(ctx, "failed to read the OIDC settings", slog.Any("error", err))
-		}
-	}
-
-	keys.OnChange(func(bool) { refresh(keysCtx) })
-
-	encryptionSvc := &encryptionService{
-		db: database, keys: keys, scratch: filepath.Join(filepath.Dir(cfg.DBPath), "scratch"), now: time.Now,
-		logger: cfg.Logger, changed: refresh,
-	}
-
-	var (
-		es2srv     *es2plus.Server
-		collectors = slices.Concat(keys.Collectors(), es9Metrics.Collectors())
-	)
-
-	if e := cfg.ES9Plus; e != nil && e.ES2Plus != nil {
-		es2Metrics := es2plus.NewMetrics()
-		es12Metrics := es12.NewMetrics()
-		collectors = slices.Concat(collectors, es2Metrics.Collectors(), es12Metrics.Collectors(),
-			[]prometheus.Collector{es2plus.NewBacklog(database)})
-
-		es2srv = es2plus.New(es2plus.Config{
-			DB: database, SMDPAddress: cfg.SMDPAddress, SMDPOID: e.Credentials.SMDPOID.String(), Certificate: e.ES2Plus.Certificate,
-			SMDS: &es12.Client{
-				Certificate: e.TLS.Certificates[0], CIs: e.Credentials.CIs, RSPServerAddress: cfg.SMDPAddress,
-				RequesterID: e.Credentials.SMDPOID.String(), Metrics: es12Metrics, Logger: cfg.Logger,
-			},
-			Logger: cfg.Logger, Metrics: es2Metrics, TracerProvider: tp,
-		})
-	}
-
-	srv := &http.Server{
-		Handler: api.NewHandler(api.Config{
-			Frontend:       cfg.Frontend,
-			Ready:          ready,
-			Metrics:        newRegistry(database, requests, readyMetrics, cfg.ES9Plus, collectors),
-			Requests:       requests,
-			Auth:           database,
-			OIDC:           liveOIDC,
-			OIDCCookieKey:  secrets.cookieKey,
-			ProfileTypes:   database,
-			Profiles:       database,
-			ES2PlusClients: database,
-			AuditLogs:      database,
-			SMDPAddress:    cfg.SMDPAddress,
-			Encryption:     encryptionSvc,
-			EncryptionKey:  cfg.Encryption.Key.Type,
-			JWTSecret:      secrets.jwt,
-			SecureCookie:   cfg.TLS != nil,
-			BcryptCost:     cfg.BcryptCost,
-			TracerProvider: tp,
-			Now:            time.Now,
-			Logger:         cfg.Logger,
-			Product:        api.SMDP(),
-		}),
-		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		IdleTimeout:       idleTimeout,
-		TLSConfig:         cfg.TLS,
-	}
-
-	readyCtx, stopReady := context.WithCancel(ctx)
-	defer stopReady()
-
-	go readyMetrics.run(readyCtx, ready)
-
-	served := make(chan error, 3)
-
-	go func() {
-		if cfg.TLS != nil {
-			served <- fmt.Errorf("serve api: %w", srv.ServeTLS(cfg.Listener, "", ""))
-			return
-		}
-
-		served <- fmt.Errorf("serve api: %w", srv.Serve(cfg.Listener))
-	}()
-
-	var es9, es2 *http.Server
-
-	if e := cfg.ES9Plus; e != nil {
-		var hooks es9plus.ES2Plus
-
-		if o := e.ES2Plus; o != nil {
-			hooks = es2srv
-			es2 = es2srv.HTTPServer(es2srv.TLSConfig(keysCtx, o.Certificate))
-
-			go func() {
-				served <- fmt.Errorf("serve es2plus: %w", es2.ServeTLS(o.Listener, "", ""))
-			}()
-
-			background.Go(func() { es2srv.Run(keysCtx) })
-		}
-
-		es9 = es9plus.New(es9plus.Config{
-			Address: cfg.SMDPAddress, Credentials: e.Credentials, DB: database, Logger: cfg.Logger, Metrics: es9Metrics,
-			TracerProvider: tp, ES2Plus: hooks,
-		}).HTTPServer(e.TLS)
-
-		go func() {
-			served <- fmt.Errorf("serve es9plus: %w", es9.ServeTLS(e.Listener, "", ""))
-		}()
-
-		go sweepSessions(ctx, database, cfg.Logger)
-	}
-
-	v := version.Get()
-
-	attrs := []any{
-		"version", v.Version, "revision", v.Revision, "api", cfg.Listener.Addr().String(), "tls", cfg.TLS != nil,
-		"db", cfg.DBPath,
-	}
-	if cfg.ES9Plus != nil {
-		attrs = append(attrs, "es9plus", cfg.ES9Plus.Listener.Addr().String(), "smdp_address", cfg.SMDPAddress)
-
-		if o := cfg.ES9Plus.ES2Plus; o != nil {
-			attrs = append(attrs, "es2plus", o.Listener.Addr().String())
-		}
-	}
-
-	cfg.Logger.InfoContext(ctx, "esim started", attrs...)
-
-	var failed error
-
-	select {
-	case <-ctx.Done():
-	case err := <-served:
-		failed = err
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-
-	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		cfg.Logger.ErrorContext(shutdownCtx, "api shutdown", "error", err)
-	}
-
-	if es9 != nil {
-		if err := es9.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			cfg.Logger.ErrorContext(shutdownCtx, "es9plus shutdown", "error", err)
-		}
-	}
-
-	if es2 != nil {
-		if err := es2.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			cfg.Logger.ErrorContext(shutdownCtx, "es2plus shutdown", "error", err)
-		}
-	}
-
-	if failed != nil {
-		return failed
-	}
-
-	cfg.Logger.InfoContext(shutdownCtx, "esim stopped")
-
-	return nil
+func Run(ctx context.Context, cfg Config) error {
+	return Serve(ctx, Platform{
+		Listener: cfg.Listener, TLS: cfg.TLS, DBPath: cfg.DBPath, Encryption: cfg.Encryption, Frontend: cfg.Frontend,
+		BcryptCost: cfg.BcryptCost, OTLPEndpoint: cfg.OTLPEndpoint, TracerProvider: cfg.TracerProvider, Logger: cfg.Logger,
+		KeyLoads: cfg.KeyLoads,
+	}, smdpProduct(cfg))
 }
 
-func closeAll(cfg Config) {
-	_ = cfg.Listener.Close()
+func smdpProduct(cfg Config) Product {
+	return Product{
+		Name:   "esim",
+		Schema: db.SMDP,
+		API:    api.SMDP(),
+		APIConfig: func(c *api.Config, database *db.DB) {
+			c.ProfileTypes, c.Profiles, c.ES2PlusClients, c.SMDPAddress = database, database, database, cfg.SMDPAddress
+		},
+		Start: func(ctx context.Context, env Env) (*Services, error) { return startSMDP(ctx, cfg, env), nil },
+		Close: func() { closeES9Plus(cfg.ES9Plus) },
+	}
+}
 
-	if e := cfg.ES9Plus; e != nil {
-		_ = e.Listener.Close()
+func startSMDP(ctx context.Context, cfg Config, env Env) *Services {
+	database := env.DB
+	es9Metrics := es9plus.NewMetrics()
+	services := &Services{
+		Collectors: slices.Concat(es9Metrics.Collectors(), []prometheus.Collector{profilesCollector{database: database}}),
+	}
 
-		if e.ES2Plus != nil {
-			_ = e.ES2Plus.Listener.Close()
-		}
+	e := cfg.ES9Plus
+	if e == nil {
+		return services
+	}
+
+	services.Collectors = append(services.Collectors, certificatesCollector{expiries: certificateExpiries(e)})
+
+	if e.CRLs != nil {
+		services.Collectors = append(services.Collectors, e.CRLs.Collectors()...)
+	}
+
+	var hooks es9plus.ES2Plus
+
+	if o := e.ES2Plus; o != nil {
+		es2Metrics := es2plus.NewMetrics()
+		es12Metrics := es12.NewMetrics()
+		services.Collectors = slices.Concat(services.Collectors, es2Metrics.Collectors(), es12Metrics.Collectors(),
+			[]prometheus.Collector{es2plus.NewBacklog(database)})
+
+		es2srv := es2plus.New(es2plus.Config{
+			DB: database, SMDPAddress: cfg.SMDPAddress, SMDPOID: e.Credentials.SMDPOID.String(), Certificate: o.Certificate,
+			SMDS: &es12.Client{
+				Certificate: e.TLS.Certificates[0], CIs: e.Credentials.CIs, RSPServerAddress: cfg.SMDPAddress,
+				RequesterID: e.Credentials.SMDPOID.String(), Metrics: es12Metrics, Logger: env.Logger,
+			},
+			Logger: env.Logger, Metrics: es2Metrics, TracerProvider: env.TracerProvider,
+		})
+		hooks = es2srv
+
+		services.Listeners = append(services.Listeners, Listener{
+			Name: "es2plus", Listener: o.Listener, Server: es2srv.HTTPServer(es2srv.TLSConfig(ctx, o.Certificate)),
+		})
+		services.Background = append(services.Background, es2srv.Run)
+	}
+
+	es9 := es9plus.New(es9plus.Config{
+		Address: cfg.SMDPAddress, Credentials: e.Credentials, DB: database, Logger: env.Logger, Metrics: es9Metrics,
+		TracerProvider: env.TracerProvider, ES2Plus: hooks,
+	}).HTTPServer(e.TLS)
+
+	services.Listeners = append([]Listener{{Name: "es9plus", Listener: e.Listener, Server: es9}}, services.Listeners...)
+	services.Background = append(services.Background, func(ctx context.Context) { sweepSessions(ctx, database, env.Logger) })
+	services.LogAttrs = append(services.LogAttrs, "es9plus", e.Listener.Addr().String(), "smdp_address", cfg.SMDPAddress)
+
+	if o := e.ES2Plus; o != nil {
+		services.LogAttrs = append(services.LogAttrs, "es2plus", o.Listener.Addr().String())
+	}
+
+	return services
+}
+
+func closeES9Plus(e *ES9Plus) {
+	if e == nil {
+		return
+	}
+
+	_ = e.Listener.Close()
+
+	if e.ES2Plus != nil {
+		_ = e.ES2Plus.Listener.Close()
 	}
 }
 
@@ -345,17 +175,19 @@ func sweepSessions(ctx context.Context, database *db.DB, logger *slog.Logger) {
 	}
 }
 
-func newTracerProvider(ctx context.Context, cfg Config) (trace.TracerProvider, func(context.Context) error, error) {
+func newTracerProvider(
+	ctx context.Context, provider trace.TracerProvider, endpoint string, logger *slog.Logger,
+) (trace.TracerProvider, func(context.Context) error, error) {
 	none := func(context.Context) error { return nil }
 
 	switch {
-	case cfg.TracerProvider != nil:
-		return cfg.TracerProvider, none, nil
-	case cfg.OTLPEndpoint == "":
+	case provider != nil:
+		return provider, none, nil
+	case endpoint == "":
 		return nil, none, nil
 	}
 
-	tp, err := tracing.NewProvider(ctx, cfg.OTLPEndpoint, version.Get().Version, cfg.Logger)
+	tp, err := tracing.NewProvider(ctx, endpoint, version.Get().Version, logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("start tracing: %w", err)
 	}
@@ -364,7 +196,7 @@ func newTracerProvider(ctx context.Context, cfg Config) (trace.TracerProvider, f
 }
 
 func newRegistry(
-	database *db.DB, requests *api.RequestMetrics, ready *readinessMetrics, e *ES9Plus, extra []prometheus.Collector,
+	database *db.DB, requests *api.RequestMetrics, ready *readinessMetrics, extra []prometheus.Collector,
 ) *prometheus.Registry {
 	v := version.Get()
 
@@ -383,15 +215,6 @@ func newRegistry(
 	registry.MustRegister(requests.Collectors()...)
 	registry.MustRegister(ready.collectors()...)
 	registry.MustRegister(extra...)
-	registry.MustRegister(profilesCollector{database: database})
-
-	if e != nil {
-		registry.MustRegister(certificatesCollector{expiries: certificateExpiries(e)})
-
-		if e.CRLs != nil {
-			registry.MustRegister(e.CRLs.Collectors()...)
-		}
-	}
 
 	return registry
 }

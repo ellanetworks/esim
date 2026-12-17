@@ -178,6 +178,8 @@ func TestIPAdRetrievesAndProcessesPackages(t *testing.T) {
 		t.Fatalf("notifications after acknowledgement = %d", len(got.Notifications))
 	case got.EUICCInfo1 == nil || got.EUICCInfo2 == nil || got.EUICCCertificate == nil || got.EUMCertificate != nil:
 		t.Fatalf("eUICC data = %+v", got)
+	case !iotInfo2(t, got.EUICCInfo2):
+		t.Fatalf("euiccInfo2 lacks the SGP.32 fields: %x", got.EUICCInfo2)
 	case got.DefaultSmdpAddress != nil || got.EuiccPackageResults != nil:
 		t.Fatalf("unrequested or absent data present = %+v", got)
 	case len(got.EimTransactionID) != 1 || got.EimTransactionID[0] != 7:
@@ -280,4 +282,15 @@ func TestIpaEuiccDataErrors(t *testing.T) {
 	if r := d.IpaEuiccData(&rspasn1.IpaEuiccDataRequest{TagList: []byte{0xA6}}); r.Error == nil || r.Error.ErrorCode != rspasn1.IpaEuiccDataErrorEcallActive {
 		t.Fatalf("ecall = %+v", r)
 	}
+}
+
+func iotInfo2(t *testing.T, der []byte) bool {
+	t.Helper()
+
+	info, err := rspasn1.DecodeEUICCInfo2(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return info.IpaMode != nil && *info.IpaMode == rspasn1.IpaModeIPAd && info.IoTSpecificInfo != nil && len(info.IoTSpecificInfo.IoTVersions) == 1
 }

@@ -24,6 +24,10 @@ var SMDP = Schema{
 	rehash: rehashKis,
 }
 
+func (d *DB) Schema() Schema {
+	return d.schema
+}
+
 func (s Schema) Version() int {
 	return len(s.migrations)
 }

@@ -16,6 +16,15 @@ const (
 	UserAgent       = "gsma-rsp-ipad"
 	ContentTypeASN1 = "application/x-gsma-rsp-asn1"
 	PathASN1        = "/gsma/rsp2/asn1"
+	PathJSON        = "/gsma/rsp2/esipa/"
+	ContentTypeJSON = "application/json;charset=UTF-8"
+)
+
+type Binding int
+
+const (
+	BindingASN1 Binding = iota
+	BindingJSON
 )
 
 var (
@@ -61,6 +70,7 @@ type IPAd struct {
 	HTTP         *http.Client
 	Capabilities rspasn1.IpaCapabilities
 	DeviceInfo   *rspasn1.DeviceInfo
+	Binding      Binding
 }
 
 func (d *IPAd) httpClient() *http.Client {
@@ -121,24 +131,38 @@ func (d *IPAd) baseURL() (string, error) {
 
 // SGP.32 v1.3 section 6.1.1
 func (d *IPAd) post(ctx context.Context, msg *rspasn1.EsipaMessageFromIpaToEim) (*rspasn1.EsipaMessageFromEimToIpa, error) {
+	if d.Binding == BindingJSON {
+		return d.postJSON(ctx, msg)
+	}
+
 	body, err := msg.Encode()
 	if err != nil {
 		return nil, err
 	}
 
+	data, err := d.exchange(ctx, PathASN1, ContentTypeASN1, body)
+	if err != nil {
+		return nil, err
+	}
+
+	return rspasn1.DecodeEsipaMessageFromEimToIpa(data)
+}
+
+// SGP.32 v1.3 section 6.1
+func (d *IPAd) exchange(ctx context.Context, path, contentType string, body []byte) ([]byte, error) {
 	base, err := d.baseURL()
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+PathASN1, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("X-Admin-Protocol", AdminProtocol)
-	req.Header.Set("Content-Type", ContentTypeASN1)
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := d.httpClient().Do(req)
 	if err != nil {
@@ -155,11 +179,11 @@ func (d *IPAd) post(ctx context.Context, msg *rspasn1.EsipaMessageFromIpaToEim) 
 		return nil, fmt.Errorf("ipasim: eIM returned HTTP %d", resp.StatusCode)
 	}
 
-	if ct := resp.Header.Get("Content-Type"); ct != ContentTypeASN1 {
+	if ct := resp.Header.Get("Content-Type"); ct != contentType {
 		return nil, fmt.Errorf("ipasim: eIM returned Content-Type %q", ct)
 	}
 
-	return rspasn1.DecodeEsipaMessageFromEimToIpa(data)
+	return data, nil
 }
 
 // SGP.32 v1.3 section 3.1.1.1
@@ -339,7 +363,7 @@ func (d *IPAd) collect(data *rspasn1.IpaEuiccData, tag uint32, req *rspasn1.IpaE
 		info := u.Base.Info1()
 		data.EUICCInfo1 = &info
 	case 0xBF22:
-		info := u.Base.Info2()
+		info := u.Info2()
 
 		der, err := info.Encode()
 		if err != nil {

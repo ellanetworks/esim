@@ -277,7 +277,7 @@ func decodeIpaEuiccData(el element) (*IpaEuiccData, error) {
 
 	err := decodeFields("IpaEuiccData", el.content, []field{
 		{name: "notificationsList", tag: ctxCons(0), optional: true, decode: func(el element) (err error) {
-			v.Notifications, err = sequenceOfTLVs(el, pendingNotificationTags)
+			v.Notifications, err = pendingNotificationList(el)
 			return
 		}},
 		{name: "defaultSmdpAddress", tag: ctx(1), optional: true, decode: utf8Ptr(&v.DefaultSmdpAddress)},

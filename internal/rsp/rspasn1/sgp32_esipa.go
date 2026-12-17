@@ -525,7 +525,12 @@ func decodeAuthenticateClientRequestEsipa(el element) (*AuthenticateClientReques
 	err := decodeFields("AuthenticateClientRequestEsipa", el.content, []field{
 		{name: "transactionId", tag: ctx(0), decode: transactionIDInto(&v.TransactionID)},
 		{name: "authenticateServerResponse", tag: tagAuthenticateServer, decode: func(el element) (err error) {
-			v.AuthenticateServerResponse, err = taggedChoice(el, "authenticateServerResponse", authenticateServerResponseAlternatives)
+			if v.AuthenticateServerResponse, err = taggedChoice(el, "authenticateServerResponse", authenticateServerResponseAlternatives); err != nil {
+				return err
+			}
+
+			_, err = DecodeEsipaAuthenticateServerResponse(v.AuthenticateServerResponse)
+
 			return
 		}},
 	})
@@ -658,7 +663,12 @@ func decodeGetBoundProfilePackageRequestEsipa(el element) (*GetBoundProfilePacka
 	err := decodeFields("GetBoundProfilePackageRequestEsipa", el.content, []field{
 		{name: "transactionId", tag: ctx(0), decode: transactionIDInto(&v.TransactionID)},
 		{name: "prepareDownloadResponse", tag: tagPrepareDownload, decode: func(el element) (err error) {
-			v.PrepareDownloadResponse, err = taggedChoice(el, "prepareDownloadResponse", prepareDownloadResponseAlternatives)
+			if v.PrepareDownloadResponse, err = taggedChoice(el, "prepareDownloadResponse", prepareDownloadResponseAlternatives); err != nil {
+				return err
+			}
+
+			_, err = DecodeEsipaPrepareDownloadResponse(v.PrepareDownloadResponse)
+
 			return
 		}},
 	})
@@ -759,8 +769,8 @@ func decodeHandleNotificationEsipa(outer element) (*HandleNotificationEsipa, err
 			return nil, err
 		}
 
-		if !tagIn(inner.tag, pendingNotificationTags) {
-			return nil, malformed("pendingNotification: unknown alternative %s", inner.tag)
+		if _, err := decodeEsipaPendingNotification(inner); err != nil {
+			return nil, err
 		}
 
 		return &HandleNotificationEsipa{PendingNotification: append([]byte{}, inner.raw...)}, nil
@@ -808,7 +818,12 @@ func decodeCancelSessionRequestEsipa(el element) (*CancelSessionRequestEsipa, er
 	err := decodeFields("CancelSessionRequestEsipa", el.content, []field{
 		{name: "transactionId", tag: ctx(0), alternatives: []Tag{tagOctetString}, decode: transactionIDInto(&v.TransactionID)},
 		{name: "cancelSessionResponse", tag: ctxCons(1), alternatives: []Tag{tagCancelSession}, decode: func(el element) (err error) {
-			v.CancelSessionResponse, err = cancelSessionResponseRaw(el)
+			if v.CancelSessionResponse, err = cancelSessionResponseRaw(el); err != nil {
+				return err
+			}
+
+			_, err = DecodeEsipaCancelSessionResponse(v.CancelSessionResponse)
+
 			return
 		}},
 	})
@@ -1035,6 +1050,26 @@ func decodeProvideEimPackageResult(el element) (*ProvideEimPackageResult, error)
 	return v, nil
 }
 
+// SGP.32 v1.3 section 6.4.1.6
+func DecodeEimPackageResult(b []byte) (*EimPackageResult, error) {
+	s := cryptobyte.String(b)
+
+	el, err := readElement(&s)
+	if err != nil {
+		return nil, err
+	}
+
+	if !s.Empty() {
+		return nil, malformed("EimPackageResult: trailing data")
+	}
+
+	return decodeEimPackageResult(el)
+}
+
+func (v *EimPackageResult) Encode() ([]byte, error) {
+	return encode(v.add)
+}
+
 func decodeEimPackageResult(el element) (*EimPackageResult, error) {
 	v := &EimPackageResult{}
 
@@ -1107,7 +1142,7 @@ func decodeEPRAndNotifications(el element) (*EPRAndNotifications, error) {
 			return nil
 		}},
 		{name: "notificationList", tag: ctxCons(0), decode: func(el element) (err error) {
-			v.Notifications, err = sequenceOfTLVs(el, pendingNotificationTags)
+			v.Notifications, err = pendingNotificationList(el)
 			return
 		}},
 	})

@@ -38,9 +38,15 @@ type testNode struct {
 func newTestNode(t *testing.T, previous *keymanager.KeySource) *testNode {
 	t.Helper()
 
+	return newSchemaNode(t, db.SMDP, previous)
+}
+
+func newSchemaNode(t *testing.T, schema db.Schema, previous *keymanager.KeySource) *testNode {
+	t.Helper()
+
 	dir := t.TempDir()
 
-	d, err := db.Open(t.Context(), filepath.Join(dir, "esim.db"))
+	d, err := schema.Open(t.Context(), filepath.Join(dir, "esim.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,5 +433,37 @@ func TestRestoreKeepsTheAuditLogs(t *testing.T) {
 	if logs, total, err := n.db.ListAuditLogs(ctx, db.AuditLogFilters{Action: &action}, 1, 25); err != nil || total != 1 ||
 		logs[0].Details != "Made after the backup" {
 		t.Fatalf("audit logs made after the backup = %+v, %v", logs, err)
+	}
+}
+
+func TestRestoreAcrossProducts(t *testing.T) {
+	t.Parallel()
+
+	eim := newSchemaNode(t, db.EIM, nil)
+
+	if err := eim.db.CreateManagedEUICC(t.Context(), db.ManagedEUICC{EID: "89049032123451234512345678901235", CounterValue: 7}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	archive := eim.backup(t)
+
+	if err := newTestNode(t, nil).svc.Restore(t.Context(), bytes.NewReader(archive)); !errors.Is(err, api.ErrInvalidBackup) {
+		t.Fatalf("restore of an eIM backup on an SM-DP+ = %v", err)
+	}
+
+	if err := newSchemaNode(t, db.EIM, nil).svc.Restore(t.Context(), bytes.NewReader(newTestNode(t, nil).backup(t))); !errors.Is(err, api.ErrInvalidBackup) {
+		t.Fatalf("restore of an SM-DP+ backup on an eIM = %v", err)
+	}
+
+	previous := keymanager.KeySource{Type: keymanager.TypeFile, Path: eim.keyPath}
+
+	other := newSchemaNode(t, db.EIM, &previous)
+	if err := other.svc.Restore(t.Context(), bytes.NewReader(archive)); err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := other.db.GetManagedEUICC(t.Context(), "89049032123451234512345678901235")
+	if err != nil || e.CounterValue != 7 {
+		t.Fatalf("restored eUICC = %+v, %v", e, err)
 	}
 }

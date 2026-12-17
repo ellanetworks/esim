@@ -261,6 +261,20 @@ func (u *EUICC) removeEim(id string) {
 	u.st.eims = slices.DeleteFunc(u.st.eims, func(e eim) bool { return e.config.EimID == id })
 }
 
+// SGP.32 v1.3 section 5.9.2
+func (u *EUICC) Info2() rspasn1.EUICCInfo2 {
+	info := u.Base.Info2()
+	mode := rspasn1.IpaModeIPAd
+	info.IpaMode = &mode
+	info.IoTSpecificInfo = &rspasn1.IoTSpecificInfo{
+		IoTVersions:                    []rspasn1.VersionType{{1, 3, 0}},
+		FallbackSupported:              !u.FallbackUnsupported,
+		FallbackAllowedUpdateSupported: !u.FallbackUnsupported,
+	}
+
+	return info
+}
+
 func (u *EUICC) signingCIs() [][]byte {
 	return u.Base.Info2().CIPKIDsForSigning
 }
