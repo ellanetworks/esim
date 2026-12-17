@@ -60,6 +60,16 @@ func (d *IPAd) postJSON(ctx context.Context, msg *rspasn1.EsipaMessageFromIpaToE
 		return d.jsonGetEimPackage(ctx, msg.GetEimPackage)
 	case msg.ProvideEimPackageResult != nil:
 		return d.jsonProvideEimPackageResult(ctx, msg.ProvideEimPackageResult)
+	case msg.InitiateAuthentication != nil:
+		return d.jsonInitiateAuthentication(ctx, msg.InitiateAuthentication)
+	case msg.AuthenticateClient != nil:
+		return d.jsonAuthenticateClient(ctx, msg.AuthenticateClient)
+	case msg.GetBoundProfilePackage != nil:
+		return d.jsonGetBoundProfilePackage(ctx, msg.GetBoundProfilePackage)
+	case msg.CancelSession != nil:
+		return d.jsonCancelSession(ctx, msg.CancelSession)
+	case msg.HandleNotification != nil:
+		return d.jsonHandleNotification(ctx, msg.HandleNotification)
 	default:
 		return nil, ErrUnexpectedResponse
 	}
@@ -72,7 +82,7 @@ func (d *IPAd) call(ctx context.Context, function string, in, out any) error {
 	}
 
 	data, err := d.exchange(ctx, PathJSON+function, ContentTypeJSON, body)
-	if err != nil {
+	if err != nil || data == nil {
 		return err
 	}
 

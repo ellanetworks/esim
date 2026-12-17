@@ -16,7 +16,6 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 	}
 
 	ctx := r.Context()
-	undefined := int64(127)
 
 	var out rspasn1.EsipaMessageFromEimToIpa
 
@@ -40,19 +39,43 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 
 		return s.writeASN1(w, r, FunctionProvideEimPackageResult, provideResult(resp), &out)
 	case msg.HandleNotification != nil:
-		return s.handleNotification(w, r, msg.HandleNotification.ProvideEimPackageResult)
+		return s.handleNotification(w, r, msg.HandleNotification)
 	case msg.InitiateAuthentication != nil:
-		out.InitiateAuthentication = &rspasn1.InitiateAuthenticationResponseEsipa{Error: undefined}
-		return s.writeASN1(w, r, FunctionInitiateAuthentication, "not_supported", &out)
+		resp, err := s.cfg.Core.InitiateAuthentication(ctx, msg.InitiateAuthentication)
+		if err != nil {
+			return s.internalError(w, r, FunctionInitiateAuthentication, err)
+		}
+
+		out.InitiateAuthentication = resp
+
+		return s.writeASN1(w, r, FunctionInitiateAuthentication, outcome(resp.Ok != nil), &out)
 	case msg.AuthenticateClient != nil:
-		out.AuthenticateClient = &rspasn1.AuthenticateClientResponseEsipa{Error: &undefined}
-		return s.writeASN1(w, r, FunctionAuthenticateClient, "not_supported", &out)
+		resp, err := s.cfg.Core.AuthenticateClient(ctx, msg.AuthenticateClient)
+		if err != nil {
+			return s.internalError(w, r, FunctionAuthenticateClient, err)
+		}
+
+		out.AuthenticateClient = resp
+
+		return s.writeASN1(w, r, FunctionAuthenticateClient, outcome(resp.Error == nil), &out)
 	case msg.GetBoundProfilePackage != nil:
-		out.GetBoundProfilePackage = &rspasn1.GetBoundProfilePackageResponseEsipa{Error: undefined}
-		return s.writeASN1(w, r, FunctionGetBoundProfilePackage, "not_supported", &out)
+		resp, err := s.cfg.Core.GetBoundProfilePackage(ctx, msg.GetBoundProfilePackage)
+		if err != nil {
+			return s.internalError(w, r, FunctionGetBoundProfilePackage, err)
+		}
+
+		out.GetBoundProfilePackage = resp
+
+		return s.writeASN1(w, r, FunctionGetBoundProfilePackage, outcome(resp.Ok != nil), &out)
 	case msg.CancelSession != nil:
-		out.CancelSession = &rspasn1.CancelSessionResponseEsipa{Error: undefined}
-		return s.writeASN1(w, r, FunctionCancelSession, "not_supported", &out)
+		resp, err := s.cfg.Core.CancelSession(ctx, msg.CancelSession)
+		if err != nil {
+			return s.internalError(w, r, FunctionCancelSession, err)
+		}
+
+		out.CancelSession = resp
+
+		return s.writeASN1(w, r, FunctionCancelSession, outcome(resp.Ok), &out)
 	default:
 		return s.notSupported(w, FunctionTransferEimPackage)
 	}
@@ -60,12 +83,8 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 
 // SGP.32 v1.3 section 5.14.7
 // SGP.32 v1.3 section 6.1.1
-func (s *Server) handleNotification(w http.ResponseWriter, r *http.Request, result *rspasn1.ProvideEimPackageResult) (string, string) {
-	if result == nil {
-		return s.notSupported(w, FunctionHandleNotification)
-	}
-
-	if _, err := s.cfg.Core.ProvideEimPackageResult(r.Context(), result); err != nil {
+func (s *Server) handleNotification(w http.ResponseWriter, r *http.Request, req *rspasn1.HandleNotificationEsipa) (string, string) {
+	if err := s.cfg.Core.HandleNotification(r.Context(), req); err != nil {
 		return s.internalError(w, r, FunctionHandleNotification, err)
 	}
 
@@ -85,4 +104,12 @@ func (s *Server) writeASN1(w http.ResponseWriter, r *http.Request, function, res
 	_, _ = w.Write(der)
 
 	return function, result
+}
+
+func outcome(ok bool) string {
+	if ok {
+		return "ok"
+	}
+
+	return "error"
 }

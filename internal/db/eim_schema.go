@@ -7,11 +7,14 @@ const eimSchema = `CREATE TABLE euiccs (
 		counter_value INTEGER NOT NULL CHECK (counter_value >= 0),
 		max_counter_value INTEGER NOT NULL CHECK (max_counter_value > 0),
 		association_token INTEGER,
+		proposed_token INTEGER,
+		has_proposed_token INTEGER NOT NULL DEFAULT 0 CHECK (has_proposed_token IN (0, 1)),
 		euicc_certificate BLOB,
 		eum_certificate BLOB,
 		euicc_info1 BLOB,
 		euicc_info2 BLOB,
 		ipa_capabilities BLOB,
+		device_info BLOB,
 		max_package_size INTEGER NOT NULL DEFAULT 0 CHECK (max_package_size >= 0),
 		last_seq_number INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
@@ -22,12 +25,14 @@ const eimSchema = `CREATE TABLE euiccs (
 	CREATE TABLE eim_packages (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		eid TEXT NOT NULL REFERENCES euiccs (eid) ON DELETE CASCADE,
-		kind TEXT NOT NULL CHECK (kind IN ('psmo', 'eco', 'ipa_euicc_data')),
+		kind TEXT NOT NULL CHECK (kind IN ('psmo', 'eco', 'ipa_euicc_data', 'download')),
 		der BLOB NOT NULL CHECK (length(der) > 0),
 		transaction_id BLOB NOT NULL CHECK (length(transaction_id) BETWEEN 1 AND 16),
 		counter_value INTEGER,
 		association_token INTEGER,
-		state TEXT NOT NULL CHECK (state IN ('queued', 'delivered', 'unverified', 'done', 'failed', 'cancelled')),
+		signed_tokens TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(signed_tokens)),
+		unsigned_failure INTEGER NOT NULL DEFAULT 0 CHECK (unsigned_failure IN (0, 1)),
+		state TEXT NOT NULL CHECK (state IN ('queued', 'delivered', 'running', 'unverified', 'done', 'failed', 'cancelled')),
 		deliveries INTEGER NOT NULL DEFAULT 0,
 		created_by TEXT NOT NULL,
 		created_at INTEGER NOT NULL,
@@ -36,7 +41,7 @@ const eimSchema = `CREATE TABLE euiccs (
 		completed_at INTEGER,
 		UNIQUE (eid, transaction_id),
 		UNIQUE (eid, counter_value),
-		CHECK ((kind = 'ipa_euicc_data') = (counter_value IS NULL))
+		CHECK ((kind IN ('ipa_euicc_data', 'download')) = (counter_value IS NULL))
 	);
 	CREATE INDEX eim_packages_queue ON eim_packages (eid, state, id);
 	CREATE INDEX eim_packages_state ON eim_packages (state, id);
@@ -44,7 +49,7 @@ const eimSchema = `CREATE TABLE euiccs (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		eid TEXT NOT NULL REFERENCES euiccs (eid) ON DELETE CASCADE,
 		package_id INTEGER REFERENCES eim_packages (id) ON DELETE CASCADE,
-		kind TEXT NOT NULL CHECK (kind IN ('euicc_package_result', 'ipa_euicc_data', 'response_error')),
+		kind TEXT NOT NULL CHECK (kind IN ('euicc_package_result', 'ipa_euicc_data', 'response_error', 'download_result')),
 		der BLOB NOT NULL,
 		seq_number INTEGER,
 		verified INTEGER NOT NULL CHECK (verified IN (0, 1)),
@@ -54,17 +59,40 @@ const eimSchema = `CREATE TABLE euiccs (
 		CHECK (NOT (verified AND pending))
 	);
 	CREATE INDEX eim_package_results_package_id ON eim_package_results (package_id, id);
-	CREATE UNIQUE INDEX eim_package_results_seq_number ON eim_package_results (eid, seq_number) WHERE seq_number IS NOT NULL;
+	CREATE UNIQUE INDEX eim_package_results_seq_number ON eim_package_results (eid, seq_number) WHERE seq_number IS NOT NULL AND verified = 1;
 	CREATE INDEX eim_package_results_pending ON eim_package_results (eid, id) WHERE pending = 1;
 	CREATE TABLE eim_notifications (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		eid TEXT NOT NULL REFERENCES euiccs (eid) ON DELETE CASCADE,
+		eid TEXT REFERENCES euiccs (eid) ON DELETE CASCADE,
 		seq_number INTEGER NOT NULL,
 		der BLOB NOT NULL CHECK (length(der) > 0),
+		destination TEXT NOT NULL,
 		state TEXT NOT NULL CHECK (state IN ('pending', 'forwarded', 'failed')),
 		attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+		next_attempt_at INTEGER NOT NULL,
+		last_error TEXT NOT NULL DEFAULT '',
 		received_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL,
-		UNIQUE (eid, seq_number)
+		UNIQUE (eid, seq_number, der),
+		CHECK (state = 'failed' OR destination != '')
 	);
-	CREATE INDEX eim_notifications_state ON eim_notifications (state, id);`
+	CREATE INDEX eim_notifications_outbox ON eim_notifications (state, destination, eid, seq_number, id);
+	CREATE TABLE eim_rsp_sessions (
+		transaction_id BLOB PRIMARY KEY CHECK (length(transaction_id) BETWEEN 1 AND 16),
+		package_id INTEGER REFERENCES eim_packages (id) ON DELETE SET NULL,
+		eid TEXT REFERENCES euiccs (eid) ON DELETE CASCADE,
+		smdp_address TEXT NOT NULL CHECK (smdp_address != ''),
+		state TEXT NOT NULL CHECK (state IN ('initiated', 'authenticated', 'bound', 'installed', 'failed', 'cancelled')),
+		server_signed1 BLOB NOT NULL,
+		server_certificate BLOB NOT NULL,
+		ctx_params1 BLOB,
+		smdp_signed2 BLOB,
+		smdp_certificate BLOB,
+		hash_cc BLOB,
+		profile_metadata BLOB,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE INDEX eim_rsp_sessions_package_id ON eim_rsp_sessions (package_id);
+	CREATE INDEX eim_rsp_sessions_expires_at ON eim_rsp_sessions (expires_at);`

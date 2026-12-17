@@ -12,7 +12,7 @@ import (
 
 const maxEimIDLength = 128
 
-var defaultDataTags = []byte{0x84, 0xA5, 0xA6, 0xA8, 0xBF, 0x20, 0xBF, 0x22}
+var defaultDataTags = []byte{0x84, 0xA5, 0xA6, 0xA8, 0xA9, 0xBF, 0x20, 0xBF, 0x22}
 
 func (m *EIM) QueuePSMOs(ctx context.Context, eid string, psmos []rspasn1.Psmo, createdBy string) (db.EimPackage, error) {
 	if err := ValidatePSMOs(psmos); err != nil {
@@ -80,7 +80,7 @@ func (m *EIM) queueEuiccPackage(
 				EimID: m.cfg.ID, EID: eidValue, CounterValue: counter, EimTransactionID: txid, Psmos: psmos, Ecos: ecos,
 			}
 
-			der, err := m.sign(&signed, e.AssociationToken)
+			der, err := m.sign(&signed, e.SigningToken())
 			if err != nil {
 				return nil, err
 			}

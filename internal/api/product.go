@@ -15,6 +15,7 @@ type Product struct {
 	Permissions map[db.Role][]Permission
 	Routes      func(t *Toolkit) []Route
 	OpenAPI     []byte
+	Status      func(Status) any
 }
 
 func (p *Product) routes(t *Toolkit) []Route {
@@ -31,6 +32,14 @@ func (p *Product) openAPI() []byte {
 	}
 
 	return p.OpenAPI
+}
+
+func (p *Product) status(s Status) any {
+	if p == nil || p.Status == nil {
+		return s
+	}
+
+	return p.Status(s)
 }
 
 func (p *Product) permissions() map[db.Role][]Permission {
@@ -76,6 +85,10 @@ func (t *Toolkit) NeedsLogin(next http.Handler) http.Handler {
 
 func (t *Toolkit) WriteResponse(ctx context.Context, w http.ResponseWriter, v any, status int) {
 	writeResponse(ctx, w, v, status, t.a.cfg.Logger)
+}
+
+func (t *Toolkit) DecodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeLargeBody(w, r, v, t.a.cfg)
 }
 
 func (t *Toolkit) WriteError(ctx context.Context, w http.ResponseWriter, status int, message string, err error) {

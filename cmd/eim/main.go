@@ -24,6 +24,7 @@ import (
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/server"
 	"github.com/ellanetworks/esim/internal/signer"
+	"github.com/ellanetworks/esim/ui"
 )
 
 const usage = `Usage:
@@ -188,19 +189,25 @@ func start(ctx context.Context, cfg config.EIMConfig, logger *slog.Logger) error
 		otlpEndpoint = cfg.Telemetry.OTLPEndpoint
 	}
 
+	var core *eim.EIM
+
 	product := server.Product{
 		Name:   "eim",
 		Schema: db.EIM,
-		API:    &api.Product{},
+		APIConfig: func(c *api.Config, database *db.DB) {
+			c.Product = api.EIM(api.EIMConfig{
+				Core: core, Store: database, Identity: cfg.EIM, ESipaAddress: cfg.ESipa.ListenAddress(), PublicKey: key.Public(),
+			})
+		},
 		Start: func(_ context.Context, env server.Env) (*server.Services, error) {
-			core := eim.New(eim.Config{ID: cfg.EIM.ID, DB: env.DB, Signer: key, CIs: cis, Logger: env.Logger})
+			core = eim.New(eim.Config{ID: cfg.EIM.ID, DB: env.DB, Signer: key, CIs: cis, Logger: env.Logger})
 			metrics := esipa.NewMetrics()
 			srv := esipa.New(esipa.Config{Core: core, Logger: env.Logger, Metrics: metrics})
 
 			return &server.Services{
 				Listeners:  []server.Listener{{Name: "esipa", Listener: esipaListener, Server: srv.HTTPServer(esipa.TLSConfig(esipaCert, cfg.ESipa.DisableTLS13))}},
 				Collectors: append(metrics.Collectors(), crls.Collectors()...),
-				Background: []func(context.Context){crls.Run},
+				Background: []func(context.Context){crls.Run, core.RunOutbox},
 				LogAttrs:   []any{"eim_id", cfg.EIM.ID, "esipa", cfg.ESipa.ListenAddress()},
 			}, nil
 		},
@@ -212,7 +219,7 @@ func start(ctx context.Context, cfg config.EIMConfig, logger *slog.Logger) error
 
 	return server.Serve(ctx, server.Platform{
 		Listener: ln, TLS: apiTLS, DBPath: cfg.DB.Path, Encryption: cfg.Encryption, OTLPEndpoint: otlpEndpoint,
-		Logger: logger, KeyLoads: keyLoads(cfg, apiTLS, esipaCert),
+		Frontend: ui.EIMFS(), Logger: logger, KeyLoads: keyLoads(cfg, apiTLS, esipaCert),
 	}, product)
 }
 

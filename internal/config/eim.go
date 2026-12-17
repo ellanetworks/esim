@@ -128,7 +128,7 @@ func (c EIMConfig) validate() error {
 	return c.Trust.validate()
 }
 
-// SGP.32 v1.3 section 2.11.1.1.2
+// SGP.32 v1.3 section 4.3
 func (e EIM) validate() error {
 	if e.ID == "" || len(e.ID) > maxEimIDLength || !utf8.ValidString(e.ID) {
 		return fmt.Errorf("eim.id must have 1 to %d bytes of UTF-8", maxEimIDLength)

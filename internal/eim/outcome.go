@@ -15,6 +15,7 @@ const (
 	StatusResponseError     = "response_error"
 	StatusUnverified        = "unverified"
 	StatusInvalidSignature  = "invalid_signature"
+	StatusDiscarded         = "discarded"
 )
 
 type Outcome struct {
@@ -23,6 +24,10 @@ type Outcome struct {
 	SeqNumber        *int64           `json:"seq_number,omitempty"`
 	AssociationToken *int64           `json:"association_token,omitempty"`
 	Commands         []CommandOutcome `json:"commands,omitempty"`
+	Mode             string           `json:"mode,omitempty"`
+	ICCID            string           `json:"iccid,omitempty"`
+	TransactionID    string           `json:"transaction_id,omitempty"`
+	SMDPAddress      string           `json:"smdp_address,omitempty"`
 	Detail           string           `json:"detail,omitempty"`
 }
 

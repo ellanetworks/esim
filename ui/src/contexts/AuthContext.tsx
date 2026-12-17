@@ -35,7 +35,30 @@ export type Permission =
   | "session_settings:read"
   | "session_settings:update"
   | "es2plus_client:read"
-  | "es2plus_client:write";
+  | "es2plus_client:write"
+  | "euicc:read"
+  | "euicc:write"
+  | "euicc:psmo"
+  | "euicc:eco"
+  | "eim_package:read"
+  | "eim:read"
+  | "eim:config_data"
+  | "euicc:download"
+  | "eim_package:cancel";
+
+const eimRead: Permission[] = [
+  "euicc:read",
+  "eim_package:read",
+  "eim:read",
+  "eim:config_data",
+];
+
+const eimWrite: Permission[] = [
+  "euicc:write",
+  "euicc:psmo",
+  "euicc:download",
+  "eim_package:cancel",
+];
 
 const permissions: Record<RoleID, Permission[]> = {
   [RoleID.Admin]: [
@@ -56,12 +79,16 @@ const permissions: Record<RoleID, Permission[]> = {
     "session_settings:update",
     "es2plus_client:read",
     "es2plus_client:write",
+    ...eimRead,
+    ...eimWrite,
+    "euicc:eco",
   ],
   [RoleID.ReadOnly]: [
     "user:self",
     "profile_type:read",
     "profile:read",
     "es2plus_client:read",
+    ...eimRead,
   ],
   [RoleID.NetworkManager]: [
     "user:self",
@@ -71,6 +98,8 @@ const permissions: Record<RoleID, Permission[]> = {
     "profile:write",
     "profile:order",
     "es2plus_client:read",
+    ...eimRead,
+    ...eimWrite,
   ],
   [RoleID.Auditor]: [
     "user:self",

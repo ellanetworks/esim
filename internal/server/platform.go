@@ -266,6 +266,8 @@ func Serve(ctx context.Context, cfg Platform, product Product) (err error) {
 		}
 	}
 
+	product.close()
+
 	if failed != nil {
 		return failed
 	}

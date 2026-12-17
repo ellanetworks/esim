@@ -1,3 +1,4 @@
+import { APP_TITLE } from "@/utils/app";
 export default function Logo({
   width = 50,
   height = 50,
@@ -8,7 +9,7 @@ export default function Logo({
   return (
     <img
       src="/logo-mark.svg"
-      alt="Ella eSIM Logo"
+      alt={`${APP_TITLE} Logo`}
       width={width}
       height={height}
     />

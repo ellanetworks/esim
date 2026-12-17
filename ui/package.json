@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3040",
+    "dev:eim": "vite --mode eim",
     "build": "vite build && touch dist/.gitkeep",
+    "build:eim": "vite build --mode eim && touch dist-eim/.gitkeep",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "lint": "oxlint",
@@ -14,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:eim": "playwright test --config playwright.eim.config.ts",
     "test:e2e:oidc": "e2e/oidc/run.sh"
   },
   "dependencies": {

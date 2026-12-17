@@ -63,58 +63,6 @@ func (m *EIM) eprAndNotifications(ctx context.Context, e db.ManagedEUICC, r *rsp
 	return append(acks, notifications...), nil
 }
 
-// SGP.32 v1.3 section 5.14.6
-func (m *EIM) storeNotifications(ctx context.Context, e db.ManagedEUICC, list [][]byte) ([]int64, error) {
-	var (
-		acks   []int64
-		stored []db.NewEimNotification
-	)
-
-	for _, der := range list {
-		seq, err := notificationSeqNumber(der)
-		if err != nil {
-			m.cfg.Logger.WarnContext(ctx, "discarded a pending Notification without a sequence number", slog.String("eid", e.EID),
-				slog.Any("error", err))
-
-			continue
-		}
-
-		acks = append(acks, seq)
-		stored = append(stored, db.NewEimNotification{SeqNumber: seq, DER: der})
-	}
-
-	return acks, m.cfg.DB.StoreEimNotifications(ctx, e.EID, stored, m.cfg.Now())
-}
-
-// SGP.32 v1.3 section 5.14.7
-func notificationSeqNumber(der []byte) (int64, error) {
-	n, err := rspasn1.DecodeEsipaPendingNotification(der)
-	if err != nil {
-		return 0, err
-	}
-
-	switch {
-	case n.CompactProfileInstallationResult != nil:
-		return n.CompactProfileInstallationResult.SeqNumber, nil
-	case n.CompactOtherSignedNotification != nil:
-		return n.CompactOtherSignedNotification.TBSOtherNotification.SeqNumber, nil
-	}
-
-	full, err := rspasn1.DecodePendingNotification(n.Full)
-	if err != nil {
-		return 0, err
-	}
-
-	switch {
-	case full.ProfileInstallationResult != nil:
-		return full.ProfileInstallationResult.Data.NotificationMetadata.SeqNumber, nil
-	case full.OtherSignedNotification != nil:
-		return full.OtherSignedNotification.TBSOtherNotification.SeqNumber, nil
-	}
-
-	return 0, errors.New("eim: empty pending Notification")
-}
-
 // SGP.32 v1.3 section 2.11.2.1
 // SGP.32 v1.3 section 3.3.1
 func (m *EIM) signedResult(ctx context.Context, e db.ManagedEUICC, r *rspasn1.EuiccPackageResult, der []byte) ([]int64, error) {
@@ -125,7 +73,7 @@ func (m *EIM) signedResult(ctx context.Context, e db.ManagedEUICC, r *rspasn1.Eu
 		return nil, err
 	}
 
-	err = m.verifyResult(e, p, r)
+	token, err := m.verifyResult(e, p, r)
 
 	switch {
 	case errors.Is(err, errUnverifiable):
@@ -142,9 +90,35 @@ func (m *EIM) signedResult(ctx context.Context, e db.ManagedEUICC, r *rspasn1.Eu
 			slog.Any("error", err))
 
 		return ack, nil
+	case stale(e.LastSeqNumber, r):
+		m.cfg.Logger.InfoContext(ctx, "discarded an eUICC Package Result with an old sequence number", slog.String("eid", e.EID),
+			slog.Int64("seq_number", *seqNumber(r)), slog.Int64("last_seq_number", e.LastSeqNumber))
+
+		return ack, nil
 	}
 
-	return ack, m.record(ctx, m.verifiedResult(e, p, r, der))
+	if err := m.record(ctx, m.verifiedResult(e, p, r, der)); err != nil {
+		return nil, err
+	}
+
+	return ack, m.commitToken(ctx, e, token)
+}
+
+// SGP.32 v1.3 section 5.14.6
+func stale(last int64, r *rspasn1.EuiccPackageResult) bool {
+	seq := seqNumber(r)
+	return seq != nil && *seq <= last
+}
+
+// SGP.32 v1.3 section 2.11.2.1
+func (m *EIM) commitToken(ctx context.Context, e db.ManagedEUICC, token *int64) error {
+	if db.SameToken(token, e.AssociationToken) && !e.HasProposedToken {
+		return nil
+	}
+
+	m.cfg.Logger.InfoContext(ctx, "the eUICC confirmed its association token", slog.String("eid", e.EID))
+
+	return m.cfg.DB.ResignEimPackages(ctx, e.EID, token, true, 0, m.resign, m.cfg.Now())
 }
 
 func (m *EIM) resultPackage(ctx context.Context, eid string, r *rspasn1.EuiccPackageResult) (*db.EimPackage, error) {
@@ -156,7 +130,7 @@ func (m *EIM) resultPackage(ctx context.Context, eid string, r *rspasn1.EuiccPac
 }
 
 // SGP.32 v1.3 section 2.11.2.1
-func (m *EIM) verifyResult(e db.ManagedEUICC, p *db.EimPackage, r *rspasn1.EuiccPackageResult) error {
+func (m *EIM) verifyResult(e db.ManagedEUICC, p *db.EimPackage, r *rspasn1.EuiccPackageResult) (*int64, error) {
 	if r.Signed != nil {
 		return m.verifyEUICCSignature(e, r.Signed.Data.SignedData, r.Signed.EUICCSignEPR, tokens(e, p)...)
 	}
@@ -225,25 +199,13 @@ func (m *EIM) verifyPending(ctx context.Context, e db.ManagedEUICC) error {
 		return err
 	}
 
-	for _, stored := range pending {
-		resolved, ok, err := m.resolve(ctx, e, stored)
+	for i, stored := range pending {
+		current, err := m.cfg.DB.GetManagedEUICC(ctx, e.EID)
 		if err != nil {
 			return err
 		}
 
-		if !ok {
-			continue
-		}
-
-		resolved.ID = stored.ID
-
-		err = m.cfg.DB.ResolveEimResult(ctx, resolved, m.cfg.Now())
-		if errors.Is(err, db.ErrPackageState) {
-			resolved.State, resolved.EUICC = "", nil
-			err = m.cfg.DB.ResolveEimResult(ctx, resolved, m.cfg.Now())
-		}
-
-		if err != nil {
+		if err := m.resolve(ctx, current, stored, siblings(pending[i+1:], stored.PackageID)); err != nil {
 			return err
 		}
 	}
@@ -251,13 +213,23 @@ func (m *EIM) verifyPending(ctx context.Context, e db.ManagedEUICC) error {
 	return nil
 }
 
-func (m *EIM) resolve(ctx context.Context, e db.ManagedEUICC, stored db.EimResult) (db.NewEimResult, bool, error) {
+func siblings(rest []db.EimResult, packageID int64) bool {
+	for _, r := range rest {
+		if packageID != 0 && r.PackageID == packageID {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (m *EIM) resolve(ctx context.Context, e db.ManagedEUICC, stored db.EimResult, others bool) error {
 	var p *db.EimPackage
 
 	if stored.PackageID != 0 {
 		pkg, err := m.cfg.DB.GetEimPackage(ctx, stored.PackageID)
 		if err != nil {
-			return db.NewEimResult{}, false, err
+			return err
 		}
 
 		p = &pkg
@@ -268,47 +240,96 @@ func (m *EIM) resolve(ctx context.Context, e db.ManagedEUICC, stored db.EimResul
 		err = errors.New("eim: the eUICC Package Result is not signed")
 	}
 
+	var token *int64
+
 	if err == nil {
-		err = m.verifyResult(e, p, r)
+		token, err = m.verifyResult(e, p, r)
 	}
 
 	switch {
 	case errors.Is(err, errUnverifiable):
-		return db.NewEimResult{}, false, nil
+		return nil
 	case err != nil:
 		m.cfg.Logger.WarnContext(ctx, "rejected an eUICC Package Result with an invalid signature", slog.String("eid", e.EID),
 			slog.Int64("result_id", stored.ID), slog.Any("error", err))
 
 		result := db.NewEimResult{EimResult: db.EimResult{
-			EID: e.EID, PackageID: stored.PackageID,
+			ID: stored.ID, EID: e.EID, PackageID: stored.PackageID,
 			Outcome: Outcome{Status: StatusInvalidSignature, SeqNumber: stored.SeqNumber, Detail: err.Error()}.marshal(),
 		}}
 
-		if awaiting(p) {
+		if awaiting(p) && !others {
 			result.State = db.EimPackageFailed
 		}
 
-		return result, true, nil
+		return m.resolveResult(ctx, result)
+	case stale(e.LastSeqNumber, r):
+		return m.discard(ctx, e, stored)
 	}
 
 	result := m.verifiedResult(e, p, r, stored.DER)
-	result.PackageID = stored.PackageID
+	result.ID, result.PackageID = stored.ID, stored.PackageID
 
-	return result, true, nil
+	err = m.resolveResult(ctx, result)
+	if errors.Is(err, db.ErrDuplicate) {
+		return m.discard(ctx, e, stored)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return m.commitToken(ctx, e, token)
+}
+
+func (m *EIM) resolveResult(ctx context.Context, r db.NewEimResult) error {
+	err := m.cfg.DB.ResolveEimResult(ctx, r, m.cfg.Now())
+	if errors.Is(err, db.ErrPackageState) {
+		r.State, r.EUICC = "", nil
+		err = m.cfg.DB.ResolveEimResult(ctx, r, m.cfg.Now())
+	}
+
+	return err
+}
+
+// SGP.32 v1.3 section 5.14.6
+func (m *EIM) discard(ctx context.Context, e db.ManagedEUICC, stored db.EimResult) error {
+	m.cfg.Logger.InfoContext(ctx, "discarded an eUICC Package Result with an old sequence number", slog.String("eid", e.EID),
+		slog.Int64("result_id", stored.ID))
+
+	outcome := Outcome{
+		Status: StatusDiscarded, SeqNumber: stored.SeqNumber, Detail: fmt.Sprintf("the sequence number is not greater than %d", e.LastSeqNumber),
+	}
+
+	return m.cfg.DB.DiscardEimResult(ctx, stored.ID, e.EID, outcome.marshal())
 }
 
 func tokens(e db.ManagedEUICC, p *db.EimPackage) []*int64 {
 	out := []*int64{e.AssociationToken}
 
-	if p != nil && !sameToken(p.AssociationToken, e.AssociationToken) {
-		out = append(out, p.AssociationToken)
+	add := func(t *int64) {
+		for _, o := range out {
+			if db.SameToken(o, t) {
+				return
+			}
+		}
+
+		out = append(out, t)
+	}
+
+	if e.HasProposedToken {
+		add(e.ProposedToken)
+	}
+
+	if p != nil {
+		add(p.AssociationToken)
+
+		for _, t := range p.SignedTokens {
+			add(t)
+		}
 	}
 
 	return out
-}
-
-func sameToken(a, b *int64) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
 func (m *EIM) record(ctx context.Context, r db.NewEimResult) error {
@@ -377,20 +398,15 @@ func (m *EIM) unsignedError(ctx context.Context, e db.ManagedEUICC, r *rspasn1.E
 		result.PackageID = p.ID
 	}
 
-	retry := awaiting(p) && p.Kind != db.EimPackageIpaEuiccData && r.ErrorCode == nil &&
-		!sameToken(r.AssociationToken, p.AssociationToken)
+	retry := awaiting(p) && p.Kind != db.EimPackageIpaEuiccData && p.Kind != db.EimPackageDownload && r.ErrorCode == nil &&
+		!db.SameToken(r.AssociationToken, p.AssociationToken)
 
 	if awaiting(p) && !retry {
-		result.State = db.EimPackageFailed
-
-		if r.ErrorCode != nil && *r.ErrorCode == rspasn1.EuiccPackageErrorSizeOverflow {
-			size := len(p.DER) - 1
-			result.EUICC = &db.ManagedEUICCUpdate{MaxPackageSize: &size}
-		}
+		result.State, result.UnsignedFailure = db.EimPackageFailed, true
 	}
 
 	if retry {
-		outcome.Detail = "re-signed with the association token of the eUICC"
+		outcome.Detail = "re-signed with the association token reported by the IPA"
 	}
 
 	result.Outcome = outcome.marshal()
@@ -403,9 +419,9 @@ func (m *EIM) unsignedError(ctx context.Context, e db.ManagedEUICC, r *rspasn1.E
 		return nil
 	}
 
-	m.cfg.Logger.InfoContext(ctx, "re-signing the eUICC Packages with the association token of the eUICC", slog.String("eid", e.EID))
+	m.cfg.Logger.InfoContext(ctx, "re-signing the eUICC Packages with the association token reported by the IPA", slog.String("eid", e.EID))
 
-	return m.cfg.DB.ResignEimPackages(ctx, e.EID, r.AssociationToken, p.ID, m.resign, m.cfg.Now())
+	return m.cfg.DB.ResignEimPackages(ctx, e.EID, r.AssociationToken, false, p.ID, m.resign, m.cfg.Now())
 }
 
 // SGP.32 v1.3 section 2.11.2.2
@@ -443,7 +459,7 @@ func (m *EIM) ipaEuiccData(ctx context.Context, e db.ManagedEUICC, r *rspasn1.Ip
 		return nil, m.record(ctx, result)
 	}
 
-	update, outcome, err := m.euiccData(ctx, e, r.Data, p)
+	update, outcome, err := m.euiccData(ctx, e, r.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -459,11 +475,15 @@ func (m *EIM) ipaEuiccData(ctx context.Context, e db.ManagedEUICC, r *rspasn1.Ip
 		return nil, err
 	}
 
-	if update.SetAssociationToken && !sameToken(update.AssociationToken, e.AssociationToken) {
-		m.cfg.Logger.InfoContext(ctx, "the association token of the eUICC changed: re-signing the queued eUICC Packages",
+	if proposed, ok := proposedToken(e, r.Data, p); ok {
+		m.cfg.Logger.InfoContext(ctx, "the IPA reported another association token: re-signing the queued eUICC Packages",
 			slog.String("eid", e.EID))
 
-		if err := m.cfg.DB.ResignEimPackages(ctx, e.EID, update.AssociationToken, 0, m.resign, m.cfg.Now()); err != nil {
+		if err := m.cfg.DB.ResignEimPackages(ctx, e.EID, proposed, false, 0, m.resign, m.cfg.Now()); err != nil {
+			return nil, err
+		}
+
+		if refreshed, err = m.cfg.DB.GetManagedEUICC(ctx, e.EID); err != nil {
 			return nil, err
 		}
 	}
@@ -489,7 +509,7 @@ func (m *EIM) ipaEuiccData(ctx context.Context, e db.ManagedEUICC, r *rspasn1.Ip
 	return acks, nil
 }
 
-func (m *EIM) euiccData(ctx context.Context, e db.ManagedEUICC, d *rspasn1.IpaEuiccData, p *db.EimPackage) (*db.ManagedEUICCUpdate, Outcome, error) {
+func (m *EIM) euiccData(ctx context.Context, e db.ManagedEUICC, d *rspasn1.IpaEuiccData) (*db.ManagedEUICCUpdate, Outcome, error) {
 	update := &db.ManagedEUICCUpdate{}
 	outcome := Outcome{Status: StatusIpaEuiccData, AssociationToken: d.AssociationToken}
 
@@ -513,6 +533,15 @@ func (m *EIM) euiccData(ctx context.Context, e db.ManagedEUICC, d *rspasn1.IpaEu
 
 	update.EUICCInfo2 = d.EUICCInfo2
 
+	if d.DeviceInfo != nil {
+		info, err := d.DeviceInfo.Encode()
+		if err != nil {
+			return nil, Outcome{}, err
+		}
+
+		update.DeviceInfo = info
+	}
+
 	if d.IpaCapabilities != nil {
 		caps, err := d.IpaCapabilities.Encode()
 		if err != nil {
@@ -522,11 +551,16 @@ func (m *EIM) euiccData(ctx context.Context, e db.ManagedEUICC, d *rspasn1.IpaEu
 		update.IpaCapabilities = caps
 	}
 
-	if d.AssociationToken != nil || requested(p, 0x84) {
-		update.SetAssociationToken, update.AssociationToken = true, d.AssociationToken
+	return update, outcome, nil
+}
+
+// SGP.32 v1.3 section 2.11.2.1
+func proposedToken(e db.ManagedEUICC, d *rspasn1.IpaEuiccData, p *db.EimPackage) (*int64, bool) {
+	if d.AssociationToken == nil && !requested(p, 0x84) {
+		return nil, false
 	}
 
-	return update, outcome, nil
+	return d.AssociationToken, !db.SameToken(d.AssociationToken, e.SigningToken())
 }
 
 // SGP.32 v1.3 section 2.11.2.2

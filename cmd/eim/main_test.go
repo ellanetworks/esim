@@ -176,8 +176,16 @@ func TestKeysGenerate(t *testing.T) {
 		t.Fatal("overwrote an existing key without -force")
 	}
 
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := run([]string{"keys", "generate", "-out", path, "-force"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
+	}
+
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode after -force %v, %v", info.Mode(), err)
 	}
 
 	if err := run([]string{"keys", "generate"}, &stdout, &stderr); err == nil {

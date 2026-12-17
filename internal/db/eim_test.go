@@ -277,9 +277,27 @@ func TestNextEimPackage(t *testing.T) {
 	}
 
 	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
-		EID: testManagedEID, Kind: EimResultEuiccPackage, DER: []byte{2}, SeqNumber: &seq, Outcome: []byte(`{}`),
+		EID: testManagedEID, Kind: EimResultEuiccPackage, DER: []byte{2}, SeqNumber: &seq, Verified: true, Outcome: []byte(`{}`),
+	}}, time.Now()); err != nil {
+		t.Fatalf("first verified sequence number = %v", err)
+	}
+
+	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
+		EID: testManagedEID, Kind: EimResultEuiccPackage, DER: []byte{3}, SeqNumber: &seq, Verified: true, Outcome: []byte(`{}`),
 	}}, time.Now()); !errors.Is(err, ErrDuplicate) {
-		t.Fatalf("duplicate sequence number = %v", err)
+		t.Fatalf("duplicate verified sequence number = %v", err)
+	}
+
+	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
+		EID: testManagedEID, Kind: EimResultEuiccPackage, DER: []byte{4}, SeqNumber: &seq, Pending: true, Outcome: []byte(`{}`),
+	}}, time.Now()); err != nil {
+		t.Fatalf("pending result with a verified sequence number = %v", err)
+	}
+
+	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
+		EID: testManagedEID, Kind: EimResultEuiccPackage, DER: []byte{4}, SeqNumber: &seq, Pending: true, Outcome: []byte(`{}`),
+	}}, time.Now()); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("identical pending result = %v", err)
 	}
 
 	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
@@ -345,7 +363,7 @@ func TestResignEimPackages(t *testing.T) {
 	token := int64(4)
 	signed := map[int64]bool{}
 
-	if err := d.ResignEimPackages(ctx, testManagedEID, &token, delivered.ID, func(p EimPackage, tok *int64) ([]byte, error) {
+	if err := d.ResignEimPackages(ctx, testManagedEID, &token, true, delivered.ID, func(p EimPackage, tok *int64) ([]byte, error) {
 		signed[p.ID] = true
 		return []byte{byte(*tok)}, nil
 	}, time.Now()); err != nil {
@@ -452,25 +470,68 @@ func TestEimNotifications(t *testing.T) {
 
 	newManaged(t, d, ManagedEUICC{})
 
-	if err := d.StoreEimNotifications(ctx, testManagedEID, []NewEimNotification{{SeqNumber: 3, DER: []byte{3}}, {SeqNumber: 2, DER: []byte{2}}},
-		time.Now()); err != nil {
+	now := time.Now()
+
+	stored := []NewEimNotification{
+		{SeqNumber: 3, DER: []byte{3}, Destination: "b.example"},
+		{SeqNumber: 2, DER: []byte{2}, Destination: "b.example"},
+		{SeqNumber: 1, DER: []byte{1}, Destination: "a.example"},
+		{SeqNumber: 4, DER: []byte{4}, Error: "cannot restore"},
+	}
+
+	if err := d.StoreEimNotifications(ctx, testManagedEID, stored, now); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := d.StoreEimNotifications(ctx, testManagedEID, []NewEimNotification{{SeqNumber: 3, DER: []byte{9}}}, time.Now()); err != nil {
+	if err := d.StoreEimNotifications(ctx, testManagedEID, []NewEimNotification{
+		{SeqNumber: 3, DER: []byte{3}, Destination: "b.example"}, {SeqNumber: 3, DER: []byte{9}, Destination: "b.example"},
+	}, now); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := d.ListEimNotifications(ctx, testManagedEID, EimNotificationPending)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("notifications = %+v, %v", got, err)
+	got, err := d.PendingEimNotifications(ctx)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("pending = %+v, %v", got, err)
 	}
 
-	if got[0].SeqNumber != 3 || string(got[0].DER) != "\x03" || got[1].SeqNumber != 2 || got[0].State != EimNotificationPending {
-		t.Fatalf("notifications = %+v", got)
+	order := []struct {
+		dest string
+		der  byte
+	}{{"a.example", 1}, {"b.example", 2}, {"b.example", 3}, {"b.example", 9}}
+	for i, o := range order {
+		if got[i].Destination != o.dest || got[i].DER[0] != o.der {
+			t.Fatalf("pending[%d] = %+v", i, got[i])
+		}
 	}
 
-	if err := d.StoreEimNotifications(ctx, unknownManagedEID, []NewEimNotification{{SeqNumber: 1, DER: []byte{1}}}, time.Now()); err == nil {
+	if failed, err := d.ListEimNotifications(ctx, testManagedEID, EimNotificationFailed); err != nil || len(failed) != 1 ||
+		failed[0].LastError != "cannot restore" {
+		t.Fatalf("failed = %+v, %v", failed, err)
+	}
+
+	if err := d.MarkEimNotificationForwarded(ctx, got[0].ID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 1; i <= 2; i++ {
+		state, err := d.RetryEimNotification(ctx, got[1].ID, 2, now.Add(time.Minute), "unreachable", now)
+
+		want := EimNotificationPending
+		if i == 2 {
+			want = EimNotificationFailed
+		}
+
+		if err != nil || state != want {
+			t.Fatalf("retry %d = %s, %v", i, state, err)
+		}
+	}
+
+	if err := d.StoreEimNotifications(ctx, unknownManagedEID, []NewEimNotification{{SeqNumber: 1, DER: []byte{1}, Destination: "a"}},
+		now); err == nil {
 		t.Fatal("stored a Notification for an unknown eUICC")
+	}
+
+	if err := d.StoreEimNotifications(ctx, "", []NewEimNotification{{SeqNumber: 1, DER: []byte{1}, Destination: "a"}}, now); err != nil {
+		t.Fatalf("Notification of an unidentified eUICC: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import {
   Typography,
 } from "@mui/material";
 import Logo from "@/components/Logo";
+import { APP_TITLE } from "@/utils/app";
 
 export default function AuthLayout({
   title,
@@ -31,7 +32,7 @@ export default function AuthLayout({
   children: ReactNode;
 }) {
   useEffect(() => {
-    document.title = `${title} · Ella eSIM`;
+    document.title = `${title} · ${APP_TITLE}`;
   }, [title]);
 
   const submit = (event: FormEvent) => {
@@ -92,7 +93,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <Toolbar>
           <Logo />
           <Typography variant="h6" noWrap component="div" sx={{ ml: 2 }}>
-            Ella eSIM
+            {APP_TITLE}
           </Typography>
         </Toolbar>
       </AppBar>

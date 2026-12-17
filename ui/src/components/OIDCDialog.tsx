@@ -39,6 +39,7 @@ import {
   updateOIDC,
 } from "@/queries/oidc";
 import { RoleID } from "@/queries/users";
+import { APP_TITLE } from "@/utils/app";
 
 interface MappingRow {
   id: number;
@@ -96,7 +97,7 @@ export function OIDCExternalURLDialog({
         value={externalURL}
         onChange={(e) => setExternalURL(e.target.value)}
         error={error !== undefined}
-        helperText={error ?? "The https address users open Ella eSIM at."}
+        helperText={error ?? `The https address users open ${APP_TITLE} at.`}
         required={settings.enabled}
         autoFocus
       />
@@ -261,7 +262,7 @@ export function OIDCProviderDialog({
       />
       <Tooltip
         describeChild
-        title="Anyone who can set their email address at this provider can log in as the Ella eSIM user with that address, Admins included. Turn this on only if the provider does not say whether addresses are verified, and controls its users' addresses."
+        title={`Anyone who can set their email address at this provider can log in as the ${APP_TITLE} user with that address, Admins included. Turn this on only if the provider does not say whether addresses are verified, and controls its users' addresses.`}
       >
         <FormControlLabel
           control={

@@ -57,6 +57,15 @@ func (m *EIM) GetEimPackage(ctx context.Context, req *rspasn1.GetEimPackageReque
 		return nil, err
 	}
 
+	if p.Kind == db.EimPackageDownload {
+		trigger, err := m.downloadTrigger(e, p)
+		if err != nil {
+			return nil, err
+		}
+
+		return &rspasn1.GetEimPackageResponse{ProfileDownloadTriggerRequest: trigger}, nil
+	}
+
 	if p.Kind == db.EimPackageIpaEuiccData {
 		data, err := rspasn1.DecodeIpaEuiccDataRequest(p.DER)
 		if err != nil {
@@ -153,7 +162,7 @@ func (m *EIM) ProvideEimPackageResult(ctx context.Context, req *rspasn1.ProvideE
 	case r.ResponseError != nil:
 		err = m.responseError(ctx, e, r.ResponseError)
 	case r.ProfileDownloadTriggerResult != nil:
-		m.cfg.Logger.WarnContext(ctx, "profile download results are not handled yet", slog.String("eid", e.EID))
+		err = m.downloadTriggerResult(ctx, e, r.ProfileDownloadTriggerResult)
 	}
 
 	if err != nil {
@@ -270,18 +279,29 @@ func (m *EIM) deliveredPackage(ctx context.Context, eid string) (*db.EimPackage,
 }
 
 func awaiting(p *db.EimPackage) bool {
-	return p != nil && (p.State == db.EimPackageDelivered || p.State == db.EimPackageQueued || p.State == db.EimPackageUnverified)
+	if p == nil {
+		return false
+	}
+
+	switch p.State {
+	case db.EimPackageDelivered, db.EimPackageQueued, db.EimPackageUnverified, db.EimPackageRunning:
+		return true
+	case db.EimPackageFailed:
+		return p.UnsignedFailure
+	}
+
+	return false
 }
 
 // SGP.32 v1.3 section 2.11.2.1
-func (m *EIM) verifyEUICCSignature(e db.ManagedEUICC, tbs func(token *int64) ([]byte, error), sig []byte, tokens ...*int64) error {
+func (m *EIM) verifyEUICCSignature(e db.ManagedEUICC, tbs func(token *int64) ([]byte, error), sig []byte, tokens ...*int64) (*int64, error) {
 	if e.EUICCCertificate == nil || e.EUMCertificate == nil {
-		return errUnverifiable
+		return nil, errUnverifiable
 	}
 
 	chain, err := m.verifyChain(e.EID, e.EUICCCertificate, e.EUMCertificate)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUnverifiable, err)
+		return nil, fmt.Errorf("%w: %w", errUnverifiable, err)
 	}
 
 	var last error
@@ -289,15 +309,15 @@ func (m *EIM) verifyEUICCSignature(e db.ManagedEUICC, tbs func(token *int64) ([]
 	for _, token := range tokens {
 		data, err := tbs(token)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if last = signer.VerifyPlain(chain.EUICC.PublicKey, data, sig); last == nil {
-			return nil
+			return token, nil
 		}
 	}
 
-	return last
+	return nil, last
 }
 
 // SGP.32 v1.3 section 2.11.2.1

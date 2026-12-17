@@ -1,5 +1,6 @@
 import { apiFetch } from "@/queries/utils";
 import type { RoleID, User } from "@/queries/users";
+import { APP_TITLE } from "@/utils/app";
 
 export interface GroupRole {
   group: string;
@@ -95,18 +96,14 @@ const oidcLoginErrors: Record<string, string> = {
     "Single sign-on is not available. Try again later, or log in with your password.",
   failed: "Single sign-on failed. Try again.",
   denied: "Your identity provider did not let you sign in.",
-  not_set_up:
-    "Your account has not been set up in Ella eSIM. Contact an administrator.",
+  not_set_up: `Your account has not been set up in ${APP_TITLE}. Contact an administrator.`,
   email_not_verified:
     "Your identity provider has not verified your email address. Contact an administrator.",
-  linked_elsewhere:
-    "Your Ella eSIM account is linked to another identity provider account. Contact an administrator.",
-  no_group:
-    "None of your groups gives access to Ella eSIM. Contact an administrator.",
+  linked_elsewhere: `Your ${APP_TITLE} account is linked to another identity provider account. Contact an administrator.`,
+  no_group: `None of your groups gives access to ${APP_TITLE}. Contact an administrator.`,
   groups_overage:
     "You are in too many groups for your identity provider to list them. Contact an administrator.",
-  too_many_users:
-    "Ella eSIM has reached its number of users. Contact an administrator.",
+  too_many_users: `${APP_TITLE} has reached its number of users. Contact an administrator.`,
   error: "Single sign-on failed. Try again, or contact an administrator.",
 };
 

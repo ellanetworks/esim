@@ -34,6 +34,7 @@ type Config struct {
 	Signer         crypto.Signer
 	CIs            *pki.Store
 	MaxPackageSize int
+	ES9            ES9Config
 	Logger         *slog.Logger
 	Now            func() time.Time
 }

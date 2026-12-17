@@ -7,6 +7,7 @@ import PasswordField from "@/components/PasswordField";
 import { initialize } from "@/queries/auth";
 import { getStatus } from "@/queries/status";
 import { passwordError } from "@/queries/users";
+import { APP_TITLE } from "@/utils/app";
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
@@ -66,7 +67,7 @@ export default function Initialize() {
 
   return (
     <AuthLayout
-      title="Initialize Ella eSIM"
+      title={`Initialize ${APP_TITLE}`}
       intro="Create the first user, an admin."
       submitLabel="Create"
       submitting={submitting}

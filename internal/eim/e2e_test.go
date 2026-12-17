@@ -68,6 +68,7 @@ type env struct {
 	ipad   *ipasim.IPAd
 	eid    string
 	ci     *x509.Certificate
+	es9    eim.ES9Config
 }
 
 func read(t *testing.T, path string) []byte {
@@ -210,6 +211,26 @@ func (p coreProxy) ProvideEimPackageResult(ctx context.Context, r *rspasn1.Provi
 	return p.e.core.ProvideEimPackageResult(ctx, r)
 }
 
+func (p coreProxy) InitiateAuthentication(ctx context.Context, r *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
+	return p.e.core.InitiateAuthentication(ctx, r)
+}
+
+func (p coreProxy) AuthenticateClient(ctx context.Context, r *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error) {
+	return p.e.core.AuthenticateClient(ctx, r)
+}
+
+func (p coreProxy) GetBoundProfilePackage(ctx context.Context, r *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
+	return p.e.core.GetBoundProfilePackage(ctx, r)
+}
+
+func (p coreProxy) CancelSession(ctx context.Context, r *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error) {
+	return p.e.core.CancelSession(ctx, r)
+}
+
+func (p coreProxy) HandleNotification(ctx context.Context, r *rspasn1.HandleNotificationEsipa) error {
+	return p.e.core.HandleNotification(ctx, r)
+}
+
 func (e *env) open() {
 	e.t.Helper()
 
@@ -220,7 +241,7 @@ func (e *env) open() {
 
 	e.db = d
 	e.t.Cleanup(func() { _ = d.Close() })
-	e.core = eim.New(eim.Config{ID: eimID, DB: d, Signer: e.key, CIs: e.cis})
+	e.core = eim.New(eim.Config{ID: eimID, DB: d, Signer: e.key, CIs: e.cis, ES9: e.es9})
 }
 
 func (e *env) restart() {
@@ -550,11 +571,15 @@ func TestAssociationToken(t *testing.T) {
 			e.firstContact()
 
 			m, err := e.db.GetManagedEUICC(t.Context(), e.eid)
-			if err != nil || m.AssociationToken == nil {
-				t.Fatalf("association token not learnt: %+v, %v", m, err)
+			if err != nil || m.AssociationToken != nil || m.SigningToken() == nil {
+				t.Fatalf("association token not proposed: %+v, %v", m.SigningToken(), err)
 			}
 
 			e.expectDone(e.psmos(rspasn1.Psmo{GetRAT: true}), "getRAT")
+
+			if m, err = e.db.GetManagedEUICC(t.Context(), e.eid); err != nil || m.AssociationToken == nil || m.HasProposedToken {
+				t.Fatalf("association token not committed: %+v, %v", m.AssociationToken, err)
+			}
 
 			wrong := *m.AssociationToken + 100
 			if err := e.db.UpdateManagedEUICC(t.Context(), e.eid, db.ManagedEUICCUpdate{SetAssociationToken: true, AssociationToken: &wrong},
@@ -620,8 +645,8 @@ func TestUnsignedError(t *testing.T) {
 		t.Fatalf("state %s", st)
 	}
 
-	if _, err := e.core.QueuePSMOs(t.Context(), e.eid, []rspasn1.Psmo{{SetDefaultDpAddress: ptr(smdpAddr)}}, operator); !errors.Is(err, eim.ErrTooLarge) {
-		t.Fatalf("queue a package larger than the eUICC accepts: %v", err)
+	if m, err := e.db.GetManagedEUICC(t.Context(), e.eid); err != nil || m.MaxPackageSize != 0 {
+		t.Fatalf("an unsigned error changed the maximum package size: %+v, %v", m.MaxPackageSize, err)
 	}
 }
 

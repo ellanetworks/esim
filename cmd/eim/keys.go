@@ -47,6 +47,11 @@ func generateKey(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("write the eIM signing key: %w", err)
 	}
 
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+
 	if err := pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
 		_ = f.Close()
 		return err

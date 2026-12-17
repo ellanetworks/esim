@@ -1,3 +1,4 @@
+import { APP_ID } from "@/utils/app";
 import {
   apiFetch,
   withQuery,
@@ -22,7 +23,9 @@ export const roleLabels: Record<RoleID, string> = {
 export const roleDescriptions: Record<RoleID, string> = {
   [RoleID.Admin]: "Everything, including users.",
   [RoleID.ReadOnly]:
-    "Reads everything but users, activation codes and profile codes, and changes nothing.",
+    APP_ID === "eim"
+      ? "Reads everything but users, and exports the eIM configuration data. Changes nothing."
+      : "Reads everything but users, activation codes and profile codes, and changes nothing.",
   [RoleID.NetworkManager]: "Changes settings, but not users.",
   [RoleID.Auditor]: "Reads the audit logs, nothing else.",
 };

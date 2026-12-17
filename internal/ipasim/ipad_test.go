@@ -225,7 +225,7 @@ func TestIPAdErrors(t *testing.T) {
 
 	code := rspasn1.EimPackageErrorEIDNotFound
 	eim := &fakeEim{t: t, queue: []rspasn1.GetEimPackageResponse{
-		{ProfileDownloadTriggerRequest: &rspasn1.ProfileDownloadTriggerRequest{}},
+		{ProfileDownloadTriggerRequest: &rspasn1.ProfileDownloadTriggerRequest{ProfileDownloadData: &rspasn1.ProfileDownloadData{ContactDefaultSmdp: true}}},
 		{Error: &code},
 	}}
 

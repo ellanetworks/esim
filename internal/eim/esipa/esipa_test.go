@@ -32,6 +32,28 @@ func (f *fakeCore) ProvideEimPackageResult(_ context.Context, r *rspasn1.Provide
 	return &rspasn1.ProvideEimPackageResultResponse{EimAcknowledgements: &rspasn1.EimAcknowledgements{SeqNumbers: []int64{5}}}, nil
 }
 
+func (f *fakeCore) InitiateAuthentication(context.Context, *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
+	return &rspasn1.InitiateAuthenticationResponseEsipa{Error: rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID}, nil
+}
+
+func (f *fakeCore) AuthenticateClient(context.Context, *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error) {
+	code := rspasn1.AuthenticateClientErrorPPRNotAllowed
+	return &rspasn1.AuthenticateClientResponseEsipa{Error: &code}, nil
+}
+
+func (f *fakeCore) GetBoundProfilePackage(context.Context, *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
+	return &rspasn1.GetBoundProfilePackageResponseEsipa{Error: rspasn1.GetBoundProfilePackageErrorMetadataMismatch}, nil
+}
+
+func (f *fakeCore) CancelSession(context.Context, *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error) {
+	return &rspasn1.CancelSessionResponseEsipa{Ok: true}, nil
+}
+
+func (f *fakeCore) HandleNotification(_ context.Context, r *rspasn1.HandleNotificationEsipa) error {
+	f.provided = r.ProvideEimPackageResult
+	return nil
+}
+
 func eid(t *testing.T) rspasn1.Octet16 {
 	t.Helper()
 
@@ -154,7 +176,7 @@ func TestASN1(t *testing.T) {
 	msg = decode(t, post(t, h, esipa.PathASN1, esipa.ContentTypeASN1, encode(t, &rspasn1.EsipaMessageFromIpaToEim{
 		InitiateAuthentication: &rspasn1.InitiateAuthenticationRequestEsipa{EUICCChallenge: id},
 	}), esipa.AdminProtocol))
-	if msg.InitiateAuthentication == nil || msg.InitiateAuthentication.Error != rspasn1.EimPackageErrorUndefined {
+	if msg.InitiateAuthentication == nil || msg.InitiateAuthentication.Error != rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID {
 		t.Fatalf("InitiateAuthentication: %+v", msg)
 	}
 }
@@ -267,10 +289,40 @@ func TestJSON(t *testing.T) {
 	}
 
 	for function, want := range map[string]int{
-		"initiateAuthentication": http.StatusNotImplemented, "cancelSession": http.StatusNotImplemented, "unknown": http.StatusNotFound,
+		"initiateAuthentication": http.StatusBadRequest, "transferEimPackage": http.StatusNotImplemented, "unknown": http.StatusNotFound,
 	} {
 		if resp, _ := postJSON(t, h, function, map[string]any{}); resp.Code != want {
 			t.Errorf("%s: HTTP %d, want %d", function, resp.Code, want)
+		}
+	}
+
+	for function, tc := range map[string]struct {
+		body    map[string]any
+		code    int
+		subject string
+		reason  string
+	}{
+		"initiateAuthentication": {map[string]any{"euiccChallenge": make([]byte, 16), "eimTransactionId": "0A0B"}, http.StatusOK, "8.31.2", "3.10"},
+		"authenticateClient":     {map[string]any{"transactionId": "0A0B", "authenticateServerResponse": []byte{1}}, http.StatusOK, "8.2.8", "1.2"},
+		"getBoundProfilePackage": {map[string]any{"transactionId": "0A0B", "prepareDownloadResponse": []byte{1}}, http.StatusOK, "8.2.9", "3.11"},
+		"cancelSession":          {map[string]any{"transactionId": "0A0B", "cancelSessionResponse": []byte{1}}, http.StatusNoContent, "", ""},
+	} {
+		resp, out := postJSON(t, h, function, tc.body)
+		if resp.Code != tc.code {
+			t.Errorf("%s: HTTP %d, want %d", function, resp.Code, tc.code)
+			continue
+		}
+
+		if tc.subject == "" {
+			continue
+		}
+
+		header, _ := out["header"].(map[string]any)
+		status, _ := header["functionExecutionStatus"].(map[string]any)
+		data, _ := status["statusCodeData"].(map[string]any)
+
+		if status["status"] != "Failed" || data["subjectCode"] != tc.subject || data["reasonCode"] != tc.reason {
+			t.Errorf("%s: %v", function, out)
 		}
 	}
 

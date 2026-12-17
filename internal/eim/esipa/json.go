@@ -141,8 +141,15 @@ func (s *Server) json(w http.ResponseWriter, r *http.Request, body []byte) (stri
 		return s.jsonProvideEimPackageResult(w, r, body)
 	case FunctionHandleNotification:
 		return s.jsonHandleNotification(w, r, body)
-	case FunctionInitiateAuthentication, FunctionAuthenticateClient, FunctionGetBoundProfilePackage, FunctionCancelSession,
-		FunctionTransferEimPackage:
+	case FunctionInitiateAuthentication:
+		return s.jsonInitiateAuthentication(w, r, body)
+	case FunctionAuthenticateClient:
+		return s.jsonAuthenticateClient(w, r, body)
+	case FunctionGetBoundProfilePackage:
+		return s.jsonGetBoundProfilePackage(w, r, body)
+	case FunctionCancelSession:
+		return s.jsonCancelSession(w, r, body)
+	case FunctionTransferEimPackage:
 		return s.notSupported(w, f)
 	default:
 		http.NotFound(w, r)
@@ -255,7 +262,7 @@ func (s *Server) jsonHandleNotification(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if in.ProvideEimPackageResult == nil {
-		return s.handleNotification(w, r, nil)
+		return s.handleNotification(w, r, &rspasn1.HandleNotificationEsipa{PendingNotification: in.PendingNotification})
 	}
 
 	req, err := rspasn1.DecodeProvideEimPackageResult(in.ProvideEimPackageResult)
@@ -263,7 +270,7 @@ func (s *Server) jsonHandleNotification(w http.ResponseWriter, r *http.Request, 
 		return malformed(w, FunctionHandleNotification)
 	}
 
-	return s.handleNotification(w, r, req)
+	return s.handleNotification(w, r, &rspasn1.HandleNotificationEsipa{ProvideEimPackageResult: req})
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, function, result string, v any) (string, string) {

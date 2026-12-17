@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/ellanetworks/esim/internal/euiccsim"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
 
@@ -28,7 +29,7 @@ const (
 )
 
 var (
-	ErrProfileDownloadNotSupported = errors.New("ipasim: profileDownloadTriggerRequest is not supported yet")
+	ErrProfileDownloadNotSupported = errors.New("ipasim: the profileDownloadTriggerRequest has no activation code")
 	ErrNoEim                       = errors.New("ipasim: no Associated eIM to contact")
 	ErrUnexpectedResponse          = errors.New("ipasim: unexpected ESipa response")
 )
@@ -53,6 +54,7 @@ const (
 	OutcomeNoPackage Outcome = iota
 	OutcomeEuiccPackage
 	OutcomeIpaEuiccData
+	OutcomeDownload
 )
 
 type Step struct {
@@ -60,6 +62,7 @@ type Step struct {
 	Result        *rspasn1.EuiccPackageResult
 	Notifications [][]byte
 	Data          *rspasn1.IpaEuiccDataResponse
+	Download      *Download
 	Acknowledged  []int64
 }
 
@@ -71,6 +74,8 @@ type IPAd struct {
 	Capabilities rspasn1.IpaCapabilities
 	DeviceInfo   *rspasn1.DeviceInfo
 	Binding      Binding
+	SMDPHTTP     *http.Client
+	CancelReason *int64
 }
 
 func (d *IPAd) httpClient() *http.Client {
@@ -145,6 +150,10 @@ func (d *IPAd) post(ctx context.Context, msg *rspasn1.EsipaMessageFromIpaToEim) 
 		return nil, err
 	}
 
+	if data == nil {
+		return &rspasn1.EsipaMessageFromEimToIpa{}, nil
+	}
+
 	return rspasn1.DecodeEsipaMessageFromEimToIpa(data)
 }
 
@@ -173,6 +182,10 @@ func (d *IPAd) exchange(ctx context.Context, path, contentType string, body []by
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
+	}
+
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -223,7 +236,7 @@ func (d *IPAd) Poll(ctx context.Context) (*Step, error) {
 		step = &Step{Outcome: OutcomeIpaEuiccData, Data: d.IpaEuiccData(pkg.IpaEuiccDataRequest)}
 		result.IpaEuiccDataResponse = step.Data
 	case pkg.ProfileDownloadTriggerRequest != nil:
-		return nil, ErrProfileDownloadNotSupported
+		return d.download(ctx, eid, pkg.ProfileDownloadTriggerRequest)
 	case pkg.Error != nil && *pkg.Error == rspasn1.EimPackageErrorNoEimPackageAvailable:
 		return &Step{Outcome: OutcomeNoPackage}, nil
 	case pkg.Error != nil:
@@ -389,6 +402,10 @@ func (d *IPAd) collect(data *rspasn1.IpaEuiccData, tag uint32, req *rspasn1.IpaE
 		data.IpaCapabilities = &capabilities
 	case 0xA9:
 		data.DeviceInfo = d.DeviceInfo
+		if data.DeviceInfo == nil {
+			info := euiccsim.DeviceInfo()
+			data.DeviceInfo = &info
+		}
 	}
 
 	return nil

@@ -8,6 +8,8 @@
 ui/node_modules/*
 ui/dist/*
 !ui/dist/.gitkeep
+ui/dist-eim/*
+!ui/dist-eim/.gitkeep
 ui/npm-debug.log*
 ui/*.tsbuildinfo
 ui/.env*.local

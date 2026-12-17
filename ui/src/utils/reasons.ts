@@ -24,3 +24,15 @@ export const NO_PROFILE_CODES = "Your role cannot see profile codes.";
 export const NO_OIDC_UPDATE = "Your role cannot change single sign-on.";
 
 export const NO_ES2PLUS_CLIENT_WRITE = "Your role cannot change ES2+ clients.";
+
+export const NO_EUICC_WRITE = "Your role cannot change eUICCs.";
+
+export const NO_PSMO = "Your role cannot queue PSMOs.";
+
+export const NO_ECO = "Only Admins can queue eCOs.";
+
+export const NO_CONFIG_DATA = "Your role cannot export configuration data.";
+
+export const NO_DOWNLOAD = "Your role cannot queue profile downloads.";
+
+export const NO_CANCEL = "Your role cannot cancel packages.";

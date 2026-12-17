@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	EimPackagePSMO         EimPackageKind = "psmo"
 	EimPackageECO          EimPackageKind = "eco"
 	EimPackageIpaEuiccData EimPackageKind = "ipa_euicc_data"
+	EimPackageDownload     EimPackageKind = "download"
 )
 
 type EimPackageState string
@@ -29,6 +31,7 @@ type EimPackageState string
 const (
 	EimPackageQueued     EimPackageState = "queued"
 	EimPackageDelivered  EimPackageState = "delivered"
+	EimPackageRunning    EimPackageState = "running"
 	EimPackageUnverified EimPackageState = "unverified"
 	EimPackageDone       EimPackageState = "done"
 	EimPackageFailed     EimPackageState = "failed"
@@ -43,6 +46,8 @@ type EimPackage struct {
 	TransactionID    []byte
 	CounterValue     *int64
 	AssociationToken *int64
+	SignedTokens     []*int64
+	UnsignedFailure  bool
 	State            EimPackageState
 	Deliveries       int
 	CreatedBy        string
@@ -67,6 +72,7 @@ const (
 	EimResultEuiccPackage  EimResultKind = "euicc_package_result"
 	EimResultIpaEuiccData  EimResultKind = "ipa_euicc_data"
 	EimResultResponseError EimResultKind = "response_error"
+	EimResultDownload      EimResultKind = "download_result"
 )
 
 type EimResult struct {
@@ -84,11 +90,12 @@ type EimResult struct {
 
 type NewEimResult struct {
 	EimResult
-	State EimPackageState
-	EUICC *ManagedEUICCUpdate
+	State           EimPackageState
+	UnsignedFailure bool
+	EUICC           *ManagedEUICCUpdate
 }
 
-const eimPackageColumns = `id, eid, kind, der, transaction_id, counter_value, association_token, state, deliveries, created_by,
+const eimPackageColumns = `id, eid, kind, der, transaction_id, counter_value, association_token, signed_tokens, unsigned_failure, state, deliveries, created_by,
 	created_at, updated_at, delivered_at, completed_at`
 
 func scanEimPackage(s scanner) (EimPackage, error) {
@@ -97,11 +104,11 @@ func scanEimPackage(s scanner) (EimPackage, error) {
 		counter, token            sql.NullInt64
 		delivered, completed      sql.NullInt64
 		createdAt, updatedAt      int64
-		kind, state               string
+		kind, state, tokens       string
 		transactionID, packageDER []byte
 	)
 
-	if err := s.Scan(&p.ID, &p.EID, &kind, &packageDER, &transactionID, &counter, &token, &state, &p.Deliveries, &p.CreatedBy,
+	if err := s.Scan(&p.ID, &p.EID, &kind, &packageDER, &transactionID, &counter, &token, &tokens, &p.UnsignedFailure, &state, &p.Deliveries, &p.CreatedBy,
 		&createdAt, &updatedAt, &delivered, &completed); err != nil {
 		return EimPackage{}, err
 	}
@@ -114,6 +121,10 @@ func scanEimPackage(s scanner) (EimPackage, error) {
 
 	if token.Valid {
 		p.AssociationToken = &token.Int64
+	}
+
+	if err := json.Unmarshal([]byte(tokens), &p.SignedTokens); err != nil {
+		return EimPackage{}, err
 	}
 
 	if delivered.Valid {
@@ -141,7 +152,7 @@ func (d *DB) QueueEimPackage(ctx context.Context, p NewEimPackage, build EimPack
 
 		var counter sql.NullInt64
 
-		if p.Kind != EimPackageIpaEuiccData {
+		if p.Kind != EimPackageIpaEuiccData && p.Kind != EimPackageDownload {
 			if e.CounterValue >= e.MaxCounterValue {
 				return EimPackage{}, ErrCounterExhausted
 			}
@@ -154,14 +165,25 @@ func (d *DB) QueueEimPackage(ctx context.Context, p NewEimPackage, build EimPack
 			return EimPackage{}, err
 		}
 
-		var token sql.NullInt64
+		var (
+			token  sql.NullInt64
+			tokens = "[]"
+		)
+
 		if counter.Valid {
-			token = nullableInt(e.AssociationToken)
+			token = nullableInt(e.SigningToken())
+
+			b, err := json.Marshal([]*int64{e.SigningToken()})
+			if err != nil {
+				return EimPackage{}, err
+			}
+
+			tokens = string(b)
 		}
 
 		res, err := tx.ExecContext(ctx, `INSERT INTO eim_packages (eid, kind, der, transaction_id, counter_value, association_token,
-			state, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.EID, string(p.Kind), der,
-			p.TransactionID, counter, token, string(EimPackageQueued), p.CreatedBy, now.UnixNano(), now.UnixNano())
+			signed_tokens, state, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.EID, string(p.Kind), der,
+			p.TransactionID, counter, token, tokens, string(EimPackageQueued), p.CreatedBy, now.UnixNano(), now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintUnique) {
 			return EimPackage{}, ErrDuplicate
 		}
@@ -284,12 +306,20 @@ func (d *DB) CancelEimPackage(ctx context.Context, id int64, now time.Time) (err
 			return err
 		}
 
-		if p.State != EimPackageQueued {
+		cancellable := p.State == EimPackageQueued ||
+			(p.Kind == EimPackageDownload && (p.State == EimPackageDelivered || p.State == EimPackageRunning))
+		if !cancellable {
 			return ErrPackageState
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE eim_packages SET state = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
-			string(EimPackageCancelled), now.UnixNano(), now.UnixNano(), id)
+		if _, err := tx.ExecContext(ctx, `UPDATE eim_packages SET state = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
+			string(EimPackageCancelled), now.UnixNano(), now.UnixNano(), id); err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `UPDATE eim_rsp_sessions SET state = ?, updated_at = ? WHERE package_id = ? AND state IN (?, ?, ?)`,
+			string(EimRSPSessionCancelled), now.UnixNano(), id, string(EimRSPSessionInitiated), string(EimRSPSessionAuthenticated),
+			string(EimRSPSessionBound))
 
 		return err
 	})
@@ -305,7 +335,19 @@ func (d *DB) RecordEimResult(ctx context.Context, r NewEimResult, now time.Time)
 			packageID = sql.NullInt64{Int64: r.PackageID, Valid: true}
 		}
 
-		if err := completeEimPackage(ctx, tx, r.PackageID, r.State, now); err != nil {
+		if r.Pending {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM eim_package_results WHERE eid = ? AND pending = 1 AND der = ?`, r.EID,
+				r.DER).Scan(&n); err != nil {
+				return 0, err
+			}
+
+			if n > 0 {
+				return 0, ErrDuplicate
+			}
+		}
+
+		if err := completeEimPackage(ctx, tx, r.PackageID, r.State, r.UnsignedFailure, now); err != nil {
 			return 0, err
 		}
 
@@ -348,7 +390,7 @@ func (d *DB) ResolveEimResult(ctx context.Context, r NewEimResult, now time.Time
 	defer d.observe(ctx, "ResolveEimResult", poolWrite, &err)()
 
 	return d.exec(ctx, "resolve eIM Package result", func(tx querier) error {
-		if err := completeEimPackage(ctx, tx, r.PackageID, r.State, now); err != nil {
+		if err := completeEimPackage(ctx, tx, r.PackageID, r.State, r.UnsignedFailure, now); err != nil {
 			return err
 		}
 
@@ -372,18 +414,20 @@ func (d *DB) ResolveEimResult(ctx context.Context, r NewEimResult, now time.Time
 	})
 }
 
-func completeEimPackage(ctx context.Context, tx querier, id int64, state EimPackageState, now time.Time) error {
+func completeEimPackage(ctx context.Context, tx querier, id int64, state EimPackageState, unsigned bool, now time.Time) error {
 	if id == 0 || state == "" {
 		return nil
 	}
 
 	var completed sql.NullInt64
-	if state != EimPackageUnverified {
+	if state != EimPackageUnverified && state != EimPackageRunning {
 		completed = sql.NullInt64{Int64: now.UnixNano(), Valid: true}
 	}
 
-	res, err := tx.ExecContext(ctx, `UPDATE eim_packages SET state = ?, completed_at = ?, updated_at = ? WHERE id = ? AND state IN (?, ?, ?)`,
-		string(state), completed, now.UnixNano(), id, string(EimPackageQueued), string(EimPackageDelivered), string(EimPackageUnverified))
+	res, err := tx.ExecContext(ctx, `UPDATE eim_packages SET state = ?, completed_at = ?, unsigned_failure = ?, updated_at = ?
+		WHERE id = ? AND (state IN (?, ?, ?, ?) OR (state = ? AND unsigned_failure = 1))`,
+		string(state), completed, unsigned, now.UnixNano(), id, string(EimPackageQueued), string(EimPackageDelivered), string(EimPackageRunning),
+		string(EimPackageUnverified), string(EimPackageFailed))
 	if err != nil {
 		return err
 	}
@@ -398,20 +442,20 @@ func completeEimPackage(ctx context.Context, tx querier, id int64, state EimPack
 func (d *DB) ListEimResults(ctx context.Context, packageID int64) (_ []EimResult, err error) {
 	defer d.observe(ctx, "ListEimResults", poolRead, &err)()
 
-	return listEimResults(ctx, d.reader(), `package_id = ?`, packageID)
+	return listEimResults(ctx, d.reader(), `package_id = ? ORDER BY id`, packageID)
 }
 
 func (d *DB) ListPendingEimResults(ctx context.Context, eid string) (_ []EimResult, err error) {
 	defer d.observe(ctx, "ListPendingEimResults", poolRead, &err)()
 
-	return listEimResults(ctx, d.reader(), `eid = ? AND pending = 1`, eid)
+	return listEimResults(ctx, d.reader(), `eid = ? AND pending = 1 ORDER BY coalesce(seq_number, 0), id`, eid)
 }
 
 func listEimResults(ctx context.Context, q querier, where string, args ...any) ([]EimResult, error) {
 	out := []EimResult{}
 
 	err := each(ctx, q, `SELECT id, eid, package_id, kind, der, seq_number, verified, pending, outcome, received_at
-		FROM eim_package_results WHERE `+where+` ORDER BY id`, func(s scanner) error {
+		FROM eim_package_results WHERE `+where, func(s scanner) error {
 		var (
 			r        EimResult
 			pkg, seq sql.NullInt64
@@ -444,11 +488,18 @@ func listEimResults(ctx context.Context, q querier, where string, args ...any) (
 type EimPackageSigner func(p EimPackage, token *int64) ([]byte, error)
 
 // SGP.32 v1.3 section 2.11.1.1
-func (d *DB) ResignEimPackages(ctx context.Context, eid string, token *int64, requeue int64, sign EimPackageSigner, now time.Time) (err error) {
+func (d *DB) ResignEimPackages(ctx context.Context, eid string, token *int64, commit bool, requeue int64, sign EimPackageSigner,
+	now time.Time,
+) (err error) {
 	defer d.observe(ctx, "ResignEimPackages", poolWrite, &err)()
 
+	update := ManagedEUICCUpdate{SetProposedToken: true, ProposedToken: token}
+	if commit {
+		update = ManagedEUICCUpdate{SetAssociationToken: true, AssociationToken: token}
+	}
+
 	return d.exec(ctx, "re-sign eIM Packages", func(tx querier) error {
-		if err := updateManagedEUICC(ctx, tx, eid, ManagedEUICCUpdate{SetAssociationToken: true, AssociationToken: token}, now); err != nil {
+		if err := updateManagedEUICC(ctx, tx, eid, update, now); err != nil {
 			return err
 		}
 
@@ -459,9 +510,11 @@ func (d *DB) ResignEimPackages(ctx context.Context, eid string, token *int64, re
 
 		for _, p := range pending {
 			switch {
-			case p.Kind == EimPackageIpaEuiccData:
+			case p.Kind == EimPackageIpaEuiccData || p.Kind == EimPackageDownload:
 				continue
 			case p.State != EimPackageQueued && p.ID != requeue:
+				continue
+			case p.ID != requeue && SameToken(p.AssociationToken, token):
 				continue
 			}
 
@@ -470,13 +523,53 @@ func (d *DB) ResignEimPackages(ctx context.Context, eid string, token *int64, re
 				return err
 			}
 
-			if _, err := tx.ExecContext(ctx, `UPDATE eim_packages SET der = ?, association_token = ?, state = ?, completed_at = NULL,
-				updated_at = ? WHERE id = ?`, der, nullableInt(token), string(EimPackageQueued), now.UnixNano(), p.ID); err != nil {
+			tokens, err := json.Marshal(withToken(p.SignedTokens, token))
+			if err != nil {
+				return err
+			}
+
+			if _, err := tx.ExecContext(ctx, `UPDATE eim_packages SET der = ?, association_token = ?, signed_tokens = ?, state = ?,
+				completed_at = NULL, unsigned_failure = 0, updated_at = ? WHERE id = ?`, der, nullableInt(token), string(tokens),
+				string(EimPackageQueued), now.UnixNano(), p.ID); err != nil {
 				return err
 			}
 		}
 
 		return nil
+	})
+}
+
+const maxSignedTokens = 8
+
+func SameToken(a, b *int64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+func withToken(tokens []*int64, token *int64) []*int64 {
+	for _, t := range tokens {
+		if SameToken(t, token) {
+			return tokens
+		}
+	}
+
+	if len(tokens) >= maxSignedTokens {
+		tokens = append(tokens[:1], tokens[len(tokens)-maxSignedTokens+2:]...)
+	}
+
+	return append(tokens, token)
+}
+
+func (d *DB) DiscardEimResult(ctx context.Context, id int64, eid string, outcome []byte) (err error) {
+	defer d.observe(ctx, "DiscardEimResult", poolWrite, &err)()
+
+	return d.exec(ctx, "discard eIM Package result", func(tx querier) error {
+		res, err := tx.ExecContext(ctx, `UPDATE eim_package_results SET verified = 0, pending = 0, outcome = ? WHERE id = ? AND eid = ?
+			AND pending = 1`, string(outcome), id, eid)
+		if err != nil {
+			return err
+		}
+
+		return checkAffected(res)
 	})
 }
 

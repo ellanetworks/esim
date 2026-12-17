@@ -19,11 +19,14 @@ type ManagedEUICC struct {
 	CounterValue     int64
 	MaxCounterValue  int64
 	AssociationToken *int64
+	ProposedToken    *int64
+	HasProposedToken bool
 	EUICCCertificate []byte
 	EUMCertificate   []byte
 	EUICCInfo1       []byte
 	EUICCInfo2       []byte
 	IpaCapabilities  []byte
+	DeviceInfo       []byte
 	MaxPackageSize   int
 	LastSeqNumber    int64
 	CreatedAt        time.Time
@@ -34,33 +37,41 @@ type ManagedEUICC struct {
 type ManagedEUICCUpdate struct {
 	SetAssociationToken bool
 	AssociationToken    *int64
+	SetProposedToken    bool
+	ProposedToken       *int64
 	EUICCCertificate    []byte
 	EUMCertificate      []byte
 	EUICCInfo1          []byte
 	EUICCInfo2          []byte
 	IpaCapabilities     []byte
+	DeviceInfo          []byte
 	MaxPackageSize      *int
 	CounterValue        *int64
 	Seen                bool
 }
 
-const managedEUICCColumns = `eid, counter_value, max_counter_value, association_token, euicc_certificate, eum_certificate,
-	euicc_info1, euicc_info2, ipa_capabilities, max_package_size, last_seq_number, created_at, updated_at, last_seen_at`
+const managedEUICCColumns = `eid, counter_value, max_counter_value, association_token, proposed_token, has_proposed_token, euicc_certificate, eum_certificate,
+	euicc_info1, euicc_info2, ipa_capabilities, device_info, max_package_size, last_seq_number, created_at, updated_at, last_seen_at`
 
 func scanManagedEUICC(s scanner) (ManagedEUICC, error) {
 	var (
 		e                    ManagedEUICC
 		token, lastSeen      sql.NullInt64
+		proposed             sql.NullInt64
 		createdAt, updatedAt int64
 	)
 
-	if err := s.Scan(&e.EID, &e.CounterValue, &e.MaxCounterValue, &token, &e.EUICCCertificate, &e.EUMCertificate, &e.EUICCInfo1,
-		&e.EUICCInfo2, &e.IpaCapabilities, &e.MaxPackageSize, &e.LastSeqNumber, &createdAt, &updatedAt, &lastSeen); err != nil {
+	if err := s.Scan(&e.EID, &e.CounterValue, &e.MaxCounterValue, &token, &proposed, &e.HasProposedToken, &e.EUICCCertificate, &e.EUMCertificate, &e.EUICCInfo1,
+		&e.EUICCInfo2, &e.IpaCapabilities, &e.DeviceInfo, &e.MaxPackageSize, &e.LastSeqNumber, &createdAt, &updatedAt, &lastSeen); err != nil {
 		return ManagedEUICC{}, err
 	}
 
 	if token.Valid {
 		e.AssociationToken = &token.Int64
+	}
+
+	if proposed.Valid {
+		e.ProposedToken = &proposed.Int64
 	}
 
 	if lastSeen.Valid {
@@ -78,6 +89,15 @@ func nullableInt(v *int64) sql.NullInt64 {
 	}
 
 	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+// SGP.32 v1.3 section 2.11.1.1
+func (e ManagedEUICC) SigningToken() *int64 {
+	if e.HasProposedToken {
+		return e.ProposedToken
+	}
+
+	return e.AssociationToken
 }
 
 func (d *DB) CreateManagedEUICC(ctx context.Context, e ManagedEUICC, now time.Time) (err error) {
@@ -178,8 +198,14 @@ func updateManagedEUICC(ctx context.Context, tx querier, eid string, u ManagedEU
 		args = append(args, v)
 	}
 
-	if u.SetAssociationToken {
+	switch {
+	case u.SetAssociationToken:
 		add("association_token", nullableInt(u.AssociationToken))
+		add("proposed_token", nil)
+		add("has_proposed_token", false)
+	case u.SetProposedToken:
+		add("proposed_token", nullableInt(u.ProposedToken))
+		add("has_proposed_token", true)
 	}
 
 	for _, b := range []struct {
@@ -191,6 +217,7 @@ func updateManagedEUICC(ctx context.Context, tx querier, eid string, u ManagedEU
 		{"euicc_info1", u.EUICCInfo1},
 		{"euicc_info2", u.EUICCInfo2},
 		{"ipa_capabilities", u.IpaCapabilities},
+		{"device_info", u.DeviceInfo},
 	} {
 		if b.value != nil {
 			add(b.column, b.value)
