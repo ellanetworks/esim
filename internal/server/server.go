@@ -212,6 +212,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 			TracerProvider: tp,
 			Now:            time.Now,
 			Logger:         cfg.Logger,
+			Product:        api.SMDP(),
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,

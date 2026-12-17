@@ -31,16 +31,20 @@ func ValidFQDN(host string) bool {
 	return host != "" && len(host) <= maxFQDNLength && fqdnRE.MatchString(host)
 }
 
-type Config struct {
+type Platform struct {
 	Logging    Logging    `yaml:"logging"`
 	DB         DB         `yaml:"db"`
 	API        API        `yaml:"api"`
 	Encryption Encryption `yaml:"encryption"`
-	SMDP       *SMDP      `yaml:"smdp"`
-	Signing    *Signing   `yaml:"signing"`
-	ES9Plus    *ES9Plus   `yaml:"es9plus"`
-	ES2Plus    *ES2Plus   `yaml:"es2plus"`
 	Telemetry  Telemetry  `yaml:"telemetry"`
+}
+
+type Config struct {
+	Platform `yaml:",inline"`
+	SMDP     *SMDP    `yaml:"smdp"`
+	Signing  *Signing `yaml:"signing"`
+	ES9Plus  *ES9Plus `yaml:"es9plus"`
+	ES2Plus  *ES2Plus `yaml:"es2plus"`
 }
 
 type Telemetry struct {
@@ -157,28 +161,58 @@ func (a API) ListenAddress() string {
 	return netip.AddrPortFrom(a.Address, uint16(a.Port)).String()
 }
 
-func Load(path string) (Config, error) {
+func decode(path string, v any) error {
 	raw, err := os.ReadFile(path) // #nosec G304
 	if err != nil {
-		return Config{}, fmt.Errorf("read config: %w", err)
+		return fmt.Errorf("read config: %w", err)
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("parse config: %w", err)
+	}
+
+	return nil
+}
+
+func (p *Platform) applyDefaults(apiPort int) {
+	if !p.API.Address.IsValid() {
+		p.API.Address = netip.IPv4Unspecified()
+	}
+
+	if p.API.Port == 0 {
+		p.API.Port = apiPort
+	}
+
+	p.Encryption.applyDefaults(p.DB.Path)
+}
+
+func (p Platform) validate() error {
+	switch {
+	case p.DB.Path == "":
+		return errors.New("db.path is required")
+	case p.API.Port < 1 || p.API.Port > 65535:
+		return errors.New("api.port must be between 1 and 65535")
+	case p.Telemetry.Enabled && p.Telemetry.OTLPEndpoint == "":
+		return errors.New("telemetry.otlp_endpoint is required when telemetry.enabled is true")
+	}
+
+	if err := p.API.TLS.validate("api"); err != nil {
+		return err
+	}
+
+	return p.Encryption.validate()
+}
+
+func Load(path string) (Config, error) {
 	var cfg Config
-	if err := dec.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config: %w", err)
+	if err := decode(path, &cfg); err != nil {
+		return Config{}, err
 	}
 
-	if !cfg.API.Address.IsValid() {
-		cfg.API.Address = netip.IPv4Unspecified()
-	}
-
-	if cfg.API.Port == 0 {
-		cfg.API.Port = defaultAPIPort
-	}
-
+	cfg.Platform.applyDefaults(defaultAPIPort)
 	cfg.applyDefaults()
 
 	if err := cfg.validate(); err != nil {
@@ -189,8 +223,6 @@ func Load(path string) (Config, error) {
 }
 
 func (c *Config) applyDefaults() {
-	c.Encryption.applyDefaults(c.DB.Path)
-
 	if s := c.Signing; s != nil {
 		for _, k := range []*SigningKey{&s.DPAuth, &s.DPPb} {
 			if k.Type == "" {
@@ -221,20 +253,7 @@ func (c *Config) applyDefaults() {
 }
 
 func (c Config) validate() error {
-	switch {
-	case c.DB.Path == "":
-		return errors.New("db.path is required")
-	case c.API.Port < 1 || c.API.Port > 65535:
-		return errors.New("api.port must be between 1 and 65535")
-	case c.Telemetry.Enabled && c.Telemetry.OTLPEndpoint == "":
-		return errors.New("telemetry.otlp_endpoint is required when telemetry.enabled is true")
-	}
-
-	if err := c.API.TLS.validate("api"); err != nil {
-		return err
-	}
-
-	if err := c.Encryption.validate(); err != nil {
+	if err := c.Platform.validate(); err != nil {
 		return err
 	}
 

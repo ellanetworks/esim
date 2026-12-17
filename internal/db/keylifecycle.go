@@ -232,8 +232,8 @@ func applyReencrypt(a *applyCtx, p reencrypt) (int, error) {
 	updated := 0
 
 	for _, v := range p.Values {
-		i := slices.Index(rowSecrets, rowSecret{v.Table, v.Column})
-		if i < 0 {
+		secret, ok := a.schema.secret(v.Table, v.Column)
+		if !ok {
 			return 0, fmt.Errorf("%w: %s.%s holds no secret", ErrInvalid, v.Table, v.Column)
 		}
 
@@ -245,7 +245,7 @@ func applyReencrypt(a *applyCtx, p reencrypt) (int, error) {
 			return 0, err
 		}
 
-		res, err := a.tx.ExecContext(a.ctx, `UPDATE `+v.Table+` SET `+v.Column+` = ? WHERE `+rowSecrets[i].byICCID()+
+		res, err := a.tx.ExecContext(a.ctx, `UPDATE `+v.Table+` SET `+v.Column+` = ? WHERE `+secret.byKey+
 			` AND `+v.Column+` = ?`, v.New, v.ICCID, v.Old)
 		if err != nil {
 			return 0, err
@@ -296,7 +296,7 @@ func (d *DB) ReencryptStale(ctx context.Context, limit int) (stale, undecryptabl
 
 	var batch reencrypt
 
-	for _, s := range rowSecrets {
+	for _, s := range d.schema.secrets {
 		var last int64
 		if err := d.reader().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM `+s.table).Scan(&last); err != nil {
 			return 0, 0, err
@@ -305,7 +305,7 @@ func (d *DB) ReencryptStale(ctx context.Context, limit int) (stale, undecryptabl
 		found := 0
 
 		for from := int64(0); from < last && found < limit; from += staleScanRows {
-			if err := each(ctx, d.reader(), `SELECT `+s.iccid()+`, `+s.column+` FROM `+s.table+` WHERE id > ? AND id <= ? AND `+
+			if err := each(ctx, d.reader(), `SELECT `+s.key+`, `+s.column+` FROM `+s.table+` WHERE id > ? AND id <= ? AND `+
 				s.column+` IS NOT NULL AND substr(`+s.column+`, 3, 4) != ? ORDER BY id LIMIT ?`, func(sc scanner) error {
 				v := ReencryptedValue{Table: s.table, Column: s.column}
 				if err := sc.Scan(&v.ICCID, &v.Old); err != nil {
@@ -349,15 +349,15 @@ func (d *DB) ReencryptStale(ctx context.Context, limit int) (stale, undecryptabl
 	return stale, undecryptable, err
 }
 
-func termUsage(ctx context.Context, q querier, term uint32) (int, error) {
+func termUsage(ctx context.Context, q querier, schema Schema, term uint32) (int, error) {
 	var total int
 
-	locations := make([][2]string, 0, len(resealable)+len(rowSecrets))
+	locations := make([][2]string, 0, len(resealable)+len(schema.secrets))
 	for _, at := range resealable {
 		locations = append(locations, [2]string{at.Table, at.Column})
 	}
 
-	for _, s := range rowSecrets {
+	for _, s := range schema.secrets {
 		locations = append(locations, [2]string{s.table, s.column})
 	}
 
@@ -384,7 +384,7 @@ func (d *DB) UnusedTerms(ctx context.Context, st EncryptionKeys) (_ []uint32, er
 			continue
 		}
 
-		n, err := termUsage(ctx, d.reader(), term)
+		n, err := termUsage(ctx, d.reader(), d.schema, term)
 		if err != nil {
 			return nil, err
 		}
@@ -436,7 +436,7 @@ func applyPruneTerms(a *applyCtx, p pruneTerms) error {
 			return fmt.Errorf("%w: the term %d cannot be removed", ErrKeysChanged, term)
 		}
 
-		n, err := termUsage(a.ctx, a.tx, term)
+		n, err := termUsage(a.ctx, a.tx, a.schema, term)
 		if err != nil {
 			return err
 		}
@@ -460,7 +460,7 @@ func applyPruneTerms(a *applyCtx, p pruneTerms) error {
 	return err
 }
 
-func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring, to *encryption.Keys, kiHashKey []byte) error {
+func (schema Schema) ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring, to *encryption.Keys, kiHashKey []byte) error {
 	conn, err := sql.Open("sqlite3", dsn(path)+"?_secure_delete=on")
 	if err != nil {
 		return err
@@ -492,15 +492,17 @@ func ReencryptBackup(ctx context.Context, path string, from *encryption.Keyring,
 		return fmt.Errorf("re-encrypt the OIDC client secret: %w", err)
 	}
 
-	for _, s := range rowSecrets {
-		if err := reencryptRows(ctx, tx, `SELECT `+s.iccid()+`, `+s.column+` FROM `+s.table+` WHERE `+s.column+
-			` IS NOT NULL`, `UPDATE `+s.table+` SET `+s.column+` = ? WHERE `+s.byICCID(), s.at, move); err != nil {
+	for _, s := range schema.secrets {
+		if err := reencryptRows(ctx, tx, `SELECT `+s.key+`, `+s.column+` FROM `+s.table+` WHERE `+s.column+
+			` IS NOT NULL`, `UPDATE `+s.table+` SET `+s.column+` = ? WHERE `+s.byKey, s.at, move); err != nil {
 			return fmt.Errorf("re-encrypt the %s.%s: %w", s.table, s.column, err)
 		}
 	}
 
-	if err := rehashKis(ctx, tx, to, kiHashKey); err != nil {
-		return fmt.Errorf("hash the Kis: %w", err)
+	if schema.rehash != nil {
+		if err := schema.rehash(ctx, tx, to, kiHashKey); err != nil {
+			return fmt.Errorf("hash the Kis: %w", err)
+		}
 	}
 
 	return tx.Commit()

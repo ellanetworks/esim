@@ -25,8 +25,8 @@ func TestKeyLoads(t *testing.T) {
 				TokenLabel: "ella", KeyLabel: "dppb", PINFile: "/secret/pin",
 			}},
 		},
-		ES9Plus: &config.ES9Plus{TLS: &config.TLS{Key: "/keys/tls.key"}},
-		API:     config.API{TLS: &config.TLS{Key: "/keys/api.key"}},
+		ES9Plus:  &config.ES9Plus{TLS: &config.TLS{Key: "/keys/tls.key"}},
+		Platform: config.Platform{API: config.API{TLS: &config.TLS{Key: "/keys/api.key"}}},
 	}
 	es9 := &server.ES9Plus{
 		Credentials: &es9plus.Credentials{

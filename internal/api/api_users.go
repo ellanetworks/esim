@@ -207,7 +207,7 @@ func CreateUser(a *auth) http.Handler {
 			return
 		}
 
-		if !validRole(params.RoleID) {
+		if !a.validRole(params.RoleID) {
 			writeError(r.Context(), w, http.StatusBadRequest, "Invalid role ID", nil, cfg.Logger)
 			return
 		}
@@ -277,7 +277,7 @@ func UpdateUser(a *auth) http.Handler {
 			return
 		}
 
-		if !validRole(params.RoleID) {
+		if !a.validRole(params.RoleID) {
 			writeError(r.Context(), w, http.StatusBadRequest, "Invalid role ID", nil, cfg.Logger)
 			return
 		}

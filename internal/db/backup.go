@@ -20,10 +20,6 @@ var (
 	localTables  = append([]string{"encryption_root_wraps", "encryption_keyring", "encryption_terms", "audit_logs"}, secretTables...)
 )
 
-func SchemaVersion() int {
-	return len(migrations)
-}
-
 func EncryptionSchema() int {
 	return encryptionSchema
 }
@@ -272,8 +268,8 @@ func RaiseSequences(ctx context.Context, path string, floor map[string]int64) er
 	return nil
 }
 
-func CheckBackupSchema(ctx context.Context, path string, schema int) error {
-	if schema < encryptionSchema || schema > len(migrations) {
+func (s Schema) CheckBackup(ctx context.Context, path string, schema int) error {
+	if schema < encryptionSchema || schema > len(s.migrations) {
 		return fmt.Errorf("%w: version %d", ErrUnexpectedSchema, schema)
 	}
 
@@ -315,7 +311,7 @@ func CheckBackupSchema(ctx context.Context, path string, schema int) error {
 
 	expected.SetMaxOpenConns(1)
 
-	for i, m := range migrations[:schema] {
+	for i, m := range s.migrations[:schema] {
 		if _, err := expected.ExecContext(ctx, m); err != nil {
 			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
@@ -360,8 +356,8 @@ func schemaObjects(ctx context.Context, q querier) ([]schemaObject, error) {
 	return out, err
 }
 
-func Upgrade(ctx context.Context, path string) error {
-	d, err := Open(ctx, path)
+func (s Schema) Upgrade(ctx context.Context, path string) error {
+	d, err := s.Open(ctx, path)
 	if err != nil {
 		return err
 	}

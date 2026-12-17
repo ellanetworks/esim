@@ -10,11 +10,11 @@ import (
 const MaxRateKeys = maxRateKeys
 
 func Routes() map[string]bool {
-	cfg := Config{Frontend: fstest.MapFS{}, BcryptCost: bcrypt.MinCost, Now: time.Now}
+	cfg := Config{Frontend: fstest.MapFS{}, BcryptCost: bcrypt.MinCost, Now: time.Now, Product: SMDP()}
 	out := map[string]bool{}
 
 	for _, r := range routes(cfg, newAuth(cfg)) {
-		out[r.pattern] = r.perm == public
+		out[r.Pattern] = r.Perm == public
 	}
 
 	return out

@@ -221,7 +221,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 		return err
 	}
 
-	if err := db.CheckBackupSchema(ctx, path, m.Schema); err != nil {
+	if err := db.SMDP.CheckBackup(ctx, path, m.Schema); err != nil {
 		return fmt.Errorf("%w: %w", api.ErrInvalidBackup, err)
 	}
 
@@ -248,7 +248,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 
 	defer keyring.Zeroize()
 
-	if err := db.Upgrade(ctx, path); err != nil {
+	if err := db.SMDP.Upgrade(ctx, path); err != nil {
 		return fmt.Errorf("%w: upgrade it: %w", api.ErrInvalidBackup, err)
 	}
 
@@ -257,7 +257,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 		return err
 	}
 
-	if err := db.ReencryptBackup(ctx, path, keyring, s.keys.Keys(), secrets.KiHashKey); err != nil {
+	if err := db.SMDP.ReencryptBackup(ctx, path, keyring, s.keys.Keys(), secrets.KiHashKey); err != nil {
 		return fmt.Errorf("%w: re-encrypt it under this node's keys: %w", api.ErrUnrestorableBackup, err)
 	}
 
@@ -390,8 +390,8 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 	switch {
 	case m.Format != backupFormat:
 		return manifest{}, "", invalid(fmt.Errorf("format %d", m.Format))
-	case m.Schema > db.SchemaVersion():
-		return manifest{}, "", invalid(fmt.Errorf("schema %d is newer than this version's %d", m.Schema, db.SchemaVersion()))
+	case m.Schema > db.SMDP.Version():
+		return manifest{}, "", invalid(fmt.Errorf("schema %d is newer than this version's %d", m.Schema, db.SMDP.Version()))
 	case m.Schema < db.EncryptionSchema():
 		return manifest{}, "", invalid(fmt.Errorf("schema %d predates encryption at rest", m.Schema))
 	}

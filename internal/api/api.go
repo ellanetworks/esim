@@ -38,6 +38,7 @@ type Config struct {
 	TracerProvider trace.TracerProvider
 	Now            func() time.Time
 	Logger         *slog.Logger
+	Product        *Product
 }
 
 func NewHandler(cfg Config) http.Handler {
@@ -49,12 +50,12 @@ func NewHandler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 
 	for _, rt := range routes(cfg, a) {
-		h := rt.handler
-		if rt.perm != public {
-			h = a.authenticate(a.authorize(rt.perm, h))
+		h := rt.Handler
+		if rt.Perm != public {
+			h = a.authenticate(a.authorize(rt.Perm, h))
 		}
 
-		mux.Handle(rt.pattern, cfg.Requests.instrument(rt.pattern, h))
+		mux.Handle(rt.Pattern, cfg.Requests.instrument(rt.Pattern, h))
 	}
 
 	if cfg.Frontend != nil {
@@ -104,18 +105,18 @@ func securityHeaders(cfg Config, next http.Handler) http.Handler {
 	})
 }
 
-type route struct {
-	pattern string
-	perm    Permission
-	handler http.Handler
+type Route struct {
+	Pattern string
+	Perm    Permission
+	Handler http.Handler
 }
 
-func routes(cfg Config, a *auth) []route {
-	return []route{
+func routes(cfg Config, a *auth) []Route {
+	core := []Route{
 		{"GET /api/v1/livez", public, Livez()},
 		{"GET /api/v1/readyz", public, Readyz(cfg)},
 		{"GET /api/v1/status", public, GetStatus(cfg)},
-		{"GET /api/v1/openapi.yaml", public, OpenAPISpec()},
+		{"GET /api/v1/openapi.yaml", public, OpenAPISpec(cfg.Product.openAPI())},
 		{"GET /api/v1/metrics", public, GetMetrics(cfg)},
 		{"POST /api/v1/init", public, Initialize(a)},
 		{"POST /api/v1/auth/login", public, Login(a)},
@@ -157,29 +158,6 @@ func routes(cfg Config, a *auth) []route {
 		{"POST /api/v1/users/{email}/api-tokens", PermManageUsers, a.needsLogin(CreateAPIToken(a, userOfPath(cfg)))},
 		{"DELETE /api/v1/users/{email}/api-tokens/{id}", PermManageUsers, a.needsLogin(DeleteAPIToken(a, userOfPath(cfg)))},
 
-		{"GET /api/v1/profile-types", PermReadProfileTypes, ListProfileTypes(a)},
-		{"POST /api/v1/profile-types", PermWriteProfileTypes, CreateProfileType(a)},
-		{"GET /api/v1/profile-types/{name}", PermReadProfileTypes, GetProfileType(a)},
-		{"PUT /api/v1/profile-types/{name}", PermWriteProfileTypes, UpdateProfileType(a)},
-		{"DELETE /api/v1/profile-types/{name}", PermWriteProfileTypes, DeleteProfileType(a)},
-
-		{"GET /api/v1/profiles", PermReadProfiles, ListProfiles(a)},
-		{"POST /api/v1/profiles", PermWriteProfiles, CreateProfile(a)},
-		{"GET /api/v1/profiles/{iccid}", PermReadProfiles, GetProfile(a)},
-		{"DELETE /api/v1/profiles/{iccid}", PermWriteProfiles, DeleteProfile(a)},
-		{"GET /api/v1/profiles/{iccid}/codes", PermReadProfileCodes, GetProfileCodes(a)},
-		{"GET /api/v1/profiles/{iccid}/order", PermReadProfiles, GetOrder(a)},
-		{"GET /api/v1/profiles/{iccid}/order/activation-code", PermReadOrders, GetActivationCode(a)},
-		{"POST /api/v1/profiles/{iccid}/order", PermWriteProfiles, CreateOrder(a)},
-		{"DELETE /api/v1/profiles/{iccid}/order", PermWriteProfiles, CancelOrder(a)},
-		{"GET /api/v1/profiles/{iccid}/es2plus-notifications", PermReadProfiles, ListES2PlusNotifications(a)},
-
-		{"GET /api/v1/es2plus-clients", PermReadES2PlusClients, ListES2PlusClients(a)},
-		{"POST /api/v1/es2plus-clients", PermWriteES2PlusClients, a.needsLogin(CreateES2PlusClient(a))},
-		{"GET /api/v1/es2plus-clients/{name}", PermReadES2PlusClients, GetES2PlusClient(a)},
-		{"PUT /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, a.needsLogin(UpdateES2PlusClient(a))},
-		{"DELETE /api/v1/es2plus-clients/{name}", PermWriteES2PlusClients, a.needsLogin(DeleteES2PlusClient(a))},
-
 		{"GET /api/v1/pprof/{$}", PermReadPprof, http.HandlerFunc(pprof.Index)},
 		{"GET /api/v1/pprof/allocs", PermReadPprof, pprof.Handler("allocs")},
 		{"GET /api/v1/pprof/goroutine", PermReadPprof, pprof.Handler("goroutine")},
@@ -192,4 +170,6 @@ func routes(cfg Config, a *auth) []route {
 		{"POST /api/v1/pprof/symbol", PermReadPprof, http.HandlerFunc(pprof.Symbol)},
 		{"GET /api/v1/pprof/trace", PermReadPprof, http.HandlerFunc(pprof.Trace)},
 	}
+
+	return append(core, cfg.Product.routes(&Toolkit{a: a})...)
 }

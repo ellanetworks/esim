@@ -52,6 +52,7 @@ func testConfig(t *testing.T, store *db.DB) api.Config {
 		BcryptCost:     bcrypt.MinCost,
 		Now:            func() time.Time { return testNow },
 		Logger:         slog.New(slog.DiscardHandler),
+		Product:        api.SMDP(),
 	}
 }
 
