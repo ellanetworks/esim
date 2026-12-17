@@ -46,10 +46,10 @@ type IpaEuiccDataResponseError struct {
 
 // SGP.32 v1.3 section 2.11.2.2
 const (
-	IpaEuiccDataErrorIncorrectTagList   int64 = 1
-	IpaEuiccDataErrorEUICCCIPKIDMissing int64 = 5
-	IpaEuiccDataErrorEcallActive        int64 = 104
-	IpaEuiccDataErrorUndefined          int64 = 127
+	IpaEuiccDataErrorIncorrectTagList    int64 = 1
+	IpaEuiccDataErrorEUICCCIPKIDNotFound int64 = 5
+	IpaEuiccDataErrorEcallActive         int64 = 104
+	IpaEuiccDataErrorUndefined           int64 = 127
 )
 
 // SGP.32 v1.3 section 4.1
@@ -219,7 +219,7 @@ func DecodeIpaEuiccDataResponse(b []byte) (*IpaEuiccDataResponse, error) {
 }
 
 func decodeIpaEuiccDataResponse(outer element) (*IpaEuiccDataResponse, error) {
-	el, err := onlyChild(outer, "IpaEuiccDataResponse")
+	el, err := unwrapChoice(outer, "IpaEuiccDataResponse")
 	if err != nil {
 		return nil, err
 	}

@@ -287,3 +287,43 @@ func withAssociationToken(signed []byte, associationToken *int64) ([]byte, error
 		addInt(b, ctx(4), token)
 	})
 }
+
+var (
+	authenticateServerResponseAlternatives = []Tag{ctxCons(0), ctxCons(1), ctxCons(2)}
+	prepareDownloadResponseAlternatives    = []Tag{ctxCons(0), ctxCons(1), ctxCons(2)}
+	cancelSessionResponseAlternatives      = []Tag{ctxCons(0), ctx(1), ctxCons(2)}
+)
+
+func unwrapChoice(outer element, name string) (element, error) {
+	el, err := onlyChild(outer, name)
+	if err != nil {
+		return element{}, err
+	}
+
+	if el.tag == outer.tag {
+		return onlyChild(el, name)
+	}
+
+	return el, nil
+}
+
+func taggedChoice(el element, name string, alternatives []Tag) ([]byte, error) {
+	inner, err := onlyChild(el, name)
+	if err != nil {
+		return nil, err
+	}
+
+	if inner.tag == el.tag {
+		el = inner
+
+		if inner, err = onlyChild(el, name); err != nil {
+			return nil, err
+		}
+	}
+
+	if !tagIn(inner.tag, alternatives) {
+		return nil, malformed("%s: unknown alternative %s", name, inner.tag)
+	}
+
+	return append([]byte{}, el.raw...), nil
+}

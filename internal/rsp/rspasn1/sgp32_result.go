@@ -145,7 +145,7 @@ func DecodeEuiccPackageResult(b []byte) (*EuiccPackageResult, error) {
 }
 
 func decodeEuiccPackageResult(outer element) (*EuiccPackageResult, error) {
-	el, err := onlyChild(outer, "EuiccPackageResult")
+	el, err := unwrapChoice(outer, "EuiccPackageResult")
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +229,7 @@ func (v *EuiccPackageResult) add(b *cryptobyte.Builder) {
 			})
 		default:
 			r := v.ErrorUnsigned
+
 			addTLV(b, ctxCons(2), func(b *cryptobyte.Builder) {
 				addEimID(b, ctx(0), r.EimID)
 				addOptTransactionID(b, ctx(2), r.EimTransactionID)
@@ -571,7 +572,7 @@ func DecodeProfileInfoListResponse(b []byte) (*ProfileInfoListResponse, error) {
 }
 
 func decodeProfileInfoListResponse(outer element) (*ProfileInfoListResponse, error) {
-	el, err := onlyChild(outer, "ProfileInfoListResponse")
+	el, err := unwrapChoice(outer, "ProfileInfoListResponse")
 	if err != nil {
 		return nil, err
 	}

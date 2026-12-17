@@ -284,6 +284,7 @@ func decodePsmo(el element) (*Psmo, error) {
 		v.UnsetFallbackAttribute = true
 	case tagSetDefaultDpAddress:
 		var addr string
+
 		err = decodeFields("setDefaultDpAddress", el.content, []field{
 			{name: "defaultDpAddress", tag: ctx(0), alternatives: []Tag{tagUTF8String}, decode: func(el element) (err error) { addr, err = utf8String(el); return }},
 		})
@@ -449,6 +450,7 @@ func decodeEco(el element) (*Eco, error) {
 		v.AddEim, err = decodeEimConfigurationData(el)
 	case ctxCons(9):
 		var id string
+
 		err = decodeFields("deleteEim", el.content, []field{{name: "eimId", tag: ctx(0), decode: eimIDInto(&id)}})
 		v.DeleteEim = &id
 	case ctxCons(10):
