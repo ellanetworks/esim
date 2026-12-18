@@ -1,10 +1,10 @@
 ---
-description: Step-by-step instructions to deploy Ella eSIM on Google Cloud, AWS or Azure, with LPAs connecting over the internet.
+description: Step-by-step instructions to deploy Ella SM-DP+ on Google Cloud, AWS or Azure, with LPAs connecting over the internet.
 ---
 
 # Deploy in the Cloud
 
-Run Ella eSIM on a cloud instance. LPAs reach ES9+ over the internet, and you reach the UI through a tunnel.
+Run Ella SM-DP+ on a cloud instance. LPAs reach ES9+ over the internet, and you reach the UI through a tunnel.
 
 ## Prerequisites
 
@@ -70,7 +70,7 @@ Run Ella eSIM on a cloud instance. LPAs reach ES9+ over the internet, and you re
     echo $IP
     ```
 
-    The output is Ella eSIM's address towards the LPAs, e.g. `198.51.100.20`.
+    The output is Ella SM-DP+'s address towards the LPAs, e.g. `198.51.100.20`.
 
 === "AWS"
 
@@ -120,7 +120,7 @@ Run Ella eSIM on a cloud instance. LPAs reach ES9+ over the internet, and you re
     echo $IP
     ```
 
-    The output is Ella eSIM's address towards the LPAs, e.g. `198.51.100.20`.
+    The output is Ella SM-DP+'s address towards the LPAs, e.g. `198.51.100.20`.
 
 === "Azure"
 
@@ -131,7 +131,7 @@ Run Ella eSIM on a cloud instance. LPAs reach ES9+ over the internet, and you re
     G="-g ella-esim"
     ```
 
-    Create the virtual network, with subnets for Ella eSIM and Bastion:
+    Create the virtual network, with subnets for Ella SM-DP+ and Bastion:
 
     ```shell
     az network vnet create $G -n ella-esim --address-prefixes 10.10.0.0/16 --subnet-name ella-esim --subnet-prefixes 10.10.1.0/24
@@ -162,7 +162,7 @@ Run Ella eSIM on a cloud instance. LPAs reach ES9+ over the internet, and you re
     az network public-ip show $G -n ella-esim-ip --query ipAddress -o tsv
     ```
 
-    The output is Ella eSIM's address towards the LPAs, e.g. `198.51.100.20`.
+    The output is Ella SM-DP+'s address towards the LPAs, e.g. `198.51.100.20`.
 
 Create a DNS `A` record from the SM-DP+ domain name to this address.
 
@@ -199,7 +199,7 @@ Create a DNS `A` record from the SM-DP+ domain name to this address.
     VM=$(az vm show $G -n ella-esim --query id -o tsv)
     ```
 
-## 3. Install Ella eSIM
+## 3. Install Ella SM-DP+
 
 Copy the certificates to the instance, and connect to it:
 
@@ -240,14 +240,14 @@ Install Ella eSIM:
 sudo snap install ella-esim
 ```
 
-Copy the certificates to Ella eSIM:
+Copy the certificates to Ella SM-DP+:
 
 ```shell
 sudo cp -r certs /var/snap/ella-esim/common/
 sudo chmod 600 /var/snap/ella-esim/common/certs/*.key
 ```
 
-Configure Ella eSIM:
+Configure Ella SM-DP+:
 
 ```shell
 sudo tee /var/snap/ella-esim/common/smdpp.yaml <<'EOF'
@@ -281,7 +281,7 @@ es9plus:
 EOF
 ```
 
-Start Ella eSIM:
+Start Ella SM-DP+:
 
 ```shell
 sudo snap start --enable ella-esim.smdppd

@@ -44,7 +44,7 @@ Issue lab certificates for test eUICCs.
         key: /var/snap/ella-esim/common/certs/dptls.key
     ```
 
-4. Restart Ella eSIM:
+4. Restart Ella SM-DP+:
 
     ```sh
     sudo snap restart ella-esim.smdppd

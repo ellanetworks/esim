@@ -291,6 +291,14 @@ func TestConfigDataExport(t *testing.T) {
 	if err := run([]string{"config-data", "export", "-config", path, "-format", "pem"}, &stdout, &stderr); err == nil {
 		t.Fatal("accepted -format pem")
 	}
+
+	if err := run([]string{"config-data", "export", "-config", path, "-counter-value", "8388607"}, &stdout, &stderr); err == nil {
+		t.Fatal("accepted a counter value that leaves no package to sign")
+	}
+
+	if err := run([]string{"config-data", "export", "-config", path, "extra"}, &stdout, &stderr); err == nil {
+		t.Fatal("accepted an extra argument")
+	}
 }
 
 func read(t *testing.T, path string) []byte {

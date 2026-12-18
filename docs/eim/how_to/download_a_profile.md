@@ -9,18 +9,23 @@ This guide downloads a profile to a device managed by Ella eIM.
 ## Prerequisites
 
 - An [onboarded device](onboard_a_device.md).
-- An activation code for the eUICC, from the SM-DP+, such as `LPA:1$smdp.example.com$04386-AGYFT-A74Y8-3F815`. On the Ella eSIM SM-DP+, open the profile and select **Create** in the **Download Order** card.
-- A user with the Network Manager or Admin role.
 
-## Download the profile
+## 1. Create a download order
 
-1. In the UI, go to **eUICCs** and open the eUICC.
+1. In Ella SM-DP+, go to **Profiles** and open the profile.
+2. In the **Download Order** card, select **Create**.
+3. Enter the **EID** of the eUICC, then select **Create**.
+4. Copy the **Activation code**.
+
+## 2. Download the profile
+
+1. In Ella eIM, go to **eUICCs** and open the eUICC.
 2. Select **Download a Profile**.
 3. Select **Activation code** and enter the activation code.
 4. Select **Queue**.
-5. Wait for the device's next poll. In **Downloads**, open the package. Its **State** is **Done**, and its result has the **Outcome** `installed` and the **ICCID** of the profile.
+5. Wait for the device's next poll. In **Packages**, open the package. Its **State** is **Done**, and its result has the **Outcome** `installed` and the **ICCID** of the profile.
 
-## Cancel a download
+## 3. Enable the profile
 
-1. In the UI, go to **eUICCs** and open the eUICC.
-2. In **Downloads**, select **Cancel** on the download, then **Cancel package**.
+1. In **Profiles**, select **Enable** on the row of the profile, then **Queue**.
+2. Wait for the device's next poll. The **State** of the profile is **Enabled**.

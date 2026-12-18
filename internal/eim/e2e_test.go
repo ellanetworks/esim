@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ const (
 	signerData = "../signer/testdata/"
 	eimID      = "eim.example.com"
 	otherEimID = "eim2.example.com"
-	unknownEID = "89049032123451234512345678901299"
+	unknownEID = "89049032123451234512345678901332"
 	operator   = "operator"
 	smdpAddr   = "smdp.example.com"
 )
@@ -69,6 +70,17 @@ type env struct {
 	eid    string
 	ci     *x509.Certificate
 	es9    eim.ES9Config
+	offset atomic.Int64
+	hold   bool
+	held   [][]byte
+}
+
+func (e *env) now() time.Time {
+	return time.Now().Add(time.Duration(e.offset.Load()))
+}
+
+func (e *env) advance(d time.Duration) {
+	e.offset.Add(int64(d))
 }
 
 func read(t *testing.T, path string) []byte {
@@ -211,23 +223,28 @@ func (p coreProxy) ProvideEimPackageResult(ctx context.Context, r *rspasn1.Provi
 	return p.e.core.ProvideEimPackageResult(ctx, r)
 }
 
-func (p coreProxy) InitiateAuthentication(ctx context.Context, r *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
+func (p coreProxy) InitiateAuthentication(ctx context.Context, r *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, *eim.RelayedStatus, error) {
 	return p.e.core.InitiateAuthentication(ctx, r)
 }
 
-func (p coreProxy) AuthenticateClient(ctx context.Context, r *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error) {
+func (p coreProxy) AuthenticateClient(ctx context.Context, r *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, *eim.RelayedStatus, error) {
 	return p.e.core.AuthenticateClient(ctx, r)
 }
 
-func (p coreProxy) GetBoundProfilePackage(ctx context.Context, r *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
+func (p coreProxy) GetBoundProfilePackage(ctx context.Context, r *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, *eim.RelayedStatus, error) {
 	return p.e.core.GetBoundProfilePackage(ctx, r)
 }
 
-func (p coreProxy) CancelSession(ctx context.Context, r *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error) {
+func (p coreProxy) CancelSession(ctx context.Context, r *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, *eim.RelayedStatus, error) {
 	return p.e.core.CancelSession(ctx, r)
 }
 
 func (p coreProxy) HandleNotification(ctx context.Context, r *rspasn1.HandleNotificationEsipa) error {
+	if p.e.hold && r.PendingNotification != nil {
+		p.e.held = append(p.e.held, r.PendingNotification)
+		return nil
+	}
+
 	return p.e.core.HandleNotification(ctx, r)
 }
 
@@ -241,7 +258,7 @@ func (e *env) open() {
 
 	e.db = d
 	e.t.Cleanup(func() { _ = d.Close() })
-	e.core = eim.New(eim.Config{ID: eimID, DB: d, Signer: e.key, CIs: e.cis, ES9: e.es9})
+	e.core = eim.New(eim.Config{ID: eimID, DB: d, Signer: e.key, CIs: e.cis, ES9: e.es9, Now: e.now})
 }
 
 func (e *env) restart() {
@@ -974,6 +991,71 @@ func TestHandleNotificationBeforeCertificates(t *testing.T) {
 
 			if st := e.state(p.ID); st != db.EimPackageDone {
 				t.Fatalf("state %s", st)
+			}
+		})
+	}
+}
+
+func TestHandOver(t *testing.T) {
+	t.Parallel()
+
+	for _, b := range bindings {
+		t.Run(b.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newEnv(t, b.binding, false)
+			e.firstContact()
+
+			other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			spki, err := x509.MarshalPKIXPublicKey(&other.PublicKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			handOver := e.ecos(rspasn1.Eco{AddEim: &rspasn1.EimConfigurationData{
+				EimID: otherEimID, EimIDType: ptr(rspasn1.EimIDTypeFQDN), CounterValue: ptr(int64(0)), EimPublicKey: spki,
+			}}, rspasn1.Eco{DeleteEim: ptr(eimID)})
+			after := e.psmos(rspasn1.Psmo{GetRAT: true})
+
+			e.expectDone(handOver, "addEim", "deleteEim")
+
+			if _, ok := e.euicc.CounterValue(eimID); ok {
+				t.Fatal("this eIM is still configured on the eUICC")
+			}
+
+			m, err := e.db.GetManagedEUICC(t.Context(), e.eid)
+			if err != nil || m.Associated() {
+				t.Fatalf("eUICC after the hand-over %+v, %v", m, err)
+			}
+
+			p, err := e.db.GetEimPackage(t.Context(), after.ID)
+			if err != nil || p.State != db.EimPackageFailed || p.Reason != db.EimPackageDisassociated {
+				t.Fatalf("package queued before the hand-over %+v, %v", p, err)
+			}
+
+			if _, err := e.core.QueuePSMOs(t.Context(), e.eid, []rspasn1.Psmo{{GetRAT: true}}, operator); !errors.Is(err, eim.ErrDisassociated) {
+				t.Fatalf("queued a package after the hand-over: %v", err)
+			}
+
+			if _, err := e.core.QueueDownload(t.Context(), e.eid, eim.DownloadRequest{SMDPAddress: smdpAddr}, operator); !errors.Is(err,
+				eim.ErrDisassociated) {
+				t.Fatalf("queued a download after the hand-over: %v", err)
+			}
+
+			if err := e.core.RegisterEUICC(t.Context(), e.eid, 0); err != nil {
+				t.Fatalf("re-registration: %v", err)
+			}
+
+			if m, err = e.db.GetManagedEUICC(t.Context(), e.eid); err != nil || !m.Associated() || m.CounterValue < *handOver.CounterValue {
+				t.Fatalf("eUICC after the re-registration %+v, %v", m, err)
+			}
+
+			if err := e.core.RegisterEUICC(t.Context(), e.eid, 0); !errors.Is(err, db.ErrDuplicate) {
+				t.Fatalf("registered an associated eUICC twice: %v", err)
 			}
 		})
 	}

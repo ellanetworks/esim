@@ -6,13 +6,13 @@ description: How Ella eIM fits in IoT Remote SIM Provisioning, how it manages pr
 
 ## IoT Remote SIM Provisioning
 
-IoT devices have no user to scan a QR code or accept a download. In SGP.32, a remote manager, the eIM, does it for them. Ella eIM is an eIM.
+Ella eIM manages the eSIM profiles of IoT devices remotely. It is the eIM of GSMA SGP.32: it decides which profiles each device downloads, enables, disables and deletes, and checks that the device did it.
 
 Three parties take part:
 
 - **The IPA**, on the device, relays messages between the eUICC and the eIM. It polls the eIM for work.
 - **Ella eIM** decides what each eUICC does, signs those orders, and checks the results.
-- **The SM-DP+** prepares profiles and delivers them, as for phones. It can be [Ella eSIM's SM-DP+](../../explanation/architecture.md) or any other.
+- **The SM-DP+** prepares profiles and delivers them, as for phones. It can be [Ella SM-DP+](../../explanation/architecture.md) or any other.
 
 Operators use the UI or the API of Ella eIM.
 

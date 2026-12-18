@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { Auth } from "@/contexts/AuthContext";
 import EimPackageDetail from "@/pages/eim/EimPackageDetail";
 import EimPackages from "@/pages/eim/EimPackages";
-import { EID, ICCID, serveEim } from "@/test/eim";
+import { EID, ICCID, OTHER_EID, serveEim } from "@/test/eim";
 import { adminAuth, readOnlyAuth, renderWithClient } from "@/test/render";
 
 const renderAt = (path: string, auth: Auth = adminAuth) =>
@@ -45,6 +45,9 @@ describe("EimPackages", () => {
       "Created by",
       "Created",
     ]);
+    await waitFor(() =>
+      expect(within(grid).getAllByRole("row")).toHaveLength(5),
+    );
     const [, first, , , last] = within(grid).getAllByRole("row");
     expect(first).toHaveTextContent("Download");
     expect(first).toHaveTextContent("Queued");
@@ -88,6 +91,8 @@ describe("EimPackages", () => {
     fireEvent.change(eid, { target: { value: "8904" } });
     expect(screen.getByText("32 digits.")).toBeInTheDocument();
     fireEvent.change(eid, { target: { value: "8".repeat(32) } });
+    expect(screen.getByText("Invalid EID check digits")).toBeInTheDocument();
+    fireEvent.change(eid, { target: { value: OTHER_EID } });
     expect(
       await screen.findByRole("heading", { level: 1, name: "Packages (0)" }),
     ).toBeInTheDocument();
@@ -105,6 +110,16 @@ describe("EimPackages", () => {
 });
 
 describe("EimPackageDetail", () => {
+  it("says why a package failed", async () => {
+    serveEim();
+    renderAt("/packages/1");
+
+    const card = await screen.findByRole("region", { name: "Package" });
+    expect(
+      within(card).getByText("Reason").nextElementSibling,
+    ).toHaveTextContent("No result after 3 deliveries");
+  });
+
   it("shows the package, its DER and its verified results", async () => {
     serveEim();
     renderAt("/packages/2");
@@ -116,9 +131,15 @@ describe("EimPackageDetail", () => {
       "href",
       `/euiccs/${EID}`,
     );
+    const cancel = within(card).getByRole("button", {
+      name: "Cancel package 2",
+    });
+    expect(cancel).toBeDisabled();
     expect(
-      within(card).queryByRole("button", { name: /^Cancel/ }),
-    ).not.toBeInTheDocument();
+      within(card).getByLabelText(
+        "Only queued or delivered packages and downloads in progress can be cancelled.",
+      ),
+    ).toContainElement(cancel);
     expect(screen.getByLabelText("Package DER in base64")).toHaveTextContent(
       "MAoCAQE=",
     );

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/ellanetworks/esim/internal/signer"
@@ -157,6 +158,11 @@ func ValidatePSMOs(psmos []rspasn1.Psmo) error {
 			return fmt.Errorf("%w: listProfileInfo after an enable, disable or delete", ErrInvalidPackage)
 		case p.SetDefaultDpAddress != nil && *p.SetDefaultDpAddress == "":
 			return fmt.Errorf("%w: setDefaultDpAddress needs an address", ErrInvalidPackage)
+		case p.SetDefaultDpAddress != nil && !config.ValidAddress(*p.SetDefaultDpAddress):
+			return fmt.Errorf("%w: the setDefaultDpAddress address must be an FQDN, optionally with a port", ErrInvalidPackage)
+		case p.ConfigureImmediateEnable != nil && p.ConfigureImmediateEnable.DefaultSmdpAddress != nil &&
+			*p.ConfigureImmediateEnable.DefaultSmdpAddress != "" && !config.ValidAddress(*p.ConfigureImmediateEnable.DefaultSmdpAddress):
+			return fmt.Errorf("%w: the configureImmediateEnable defaultSmdpAddress must be an FQDN, optionally with a port", ErrInvalidPackage)
 		}
 	}
 

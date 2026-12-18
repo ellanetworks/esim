@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/mattn/go-sqlite3"
 )
+
+var ErrDisassociated = errors.New("this eIM is no longer associated with the eUICC")
 
 // SGP.32 v1.3 section 2.11.1.1.1
 const DefaultMaxCounterValue int64 = 0x7FFFFF
@@ -32,6 +35,11 @@ type ManagedEUICC struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	LastSeenAt       time.Time
+	DisassociatedAt  time.Time
+}
+
+func (e ManagedEUICC) Associated() bool {
+	return e.DisassociatedAt.IsZero()
 }
 
 type ManagedEUICCUpdate struct {
@@ -48,21 +56,23 @@ type ManagedEUICCUpdate struct {
 	MaxPackageSize      *int
 	CounterValue        *int64
 	Seen                bool
+	Disassociate        bool
 }
 
 const managedEUICCColumns = `eid, counter_value, max_counter_value, association_token, proposed_token, has_proposed_token, euicc_certificate, eum_certificate,
-	euicc_info1, euicc_info2, ipa_capabilities, device_info, max_package_size, last_seq_number, created_at, updated_at, last_seen_at`
+	euicc_info1, euicc_info2, ipa_capabilities, device_info, max_package_size, last_seq_number, created_at, updated_at, last_seen_at, disassociated_at`
 
 func scanManagedEUICC(s scanner) (ManagedEUICC, error) {
 	var (
 		e                    ManagedEUICC
 		token, lastSeen      sql.NullInt64
+		disassociated        sql.NullInt64
 		proposed             sql.NullInt64
 		createdAt, updatedAt int64
 	)
 
 	if err := s.Scan(&e.EID, &e.CounterValue, &e.MaxCounterValue, &token, &proposed, &e.HasProposedToken, &e.EUICCCertificate, &e.EUMCertificate, &e.EUICCInfo1,
-		&e.EUICCInfo2, &e.IpaCapabilities, &e.DeviceInfo, &e.MaxPackageSize, &e.LastSeqNumber, &createdAt, &updatedAt, &lastSeen); err != nil {
+		&e.EUICCInfo2, &e.IpaCapabilities, &e.DeviceInfo, &e.MaxPackageSize, &e.LastSeqNumber, &createdAt, &updatedAt, &lastSeen, &disassociated); err != nil {
 		return ManagedEUICC{}, err
 	}
 
@@ -76,6 +86,10 @@ func scanManagedEUICC(s scanner) (ManagedEUICC, error) {
 
 	if lastSeen.Valid {
 		e.LastSeenAt = time.Unix(0, lastSeen.Int64).UTC()
+	}
+
+	if disassociated.Valid {
+		e.DisassociatedAt = time.Unix(0, disassociated.Int64).UTC()
 	}
 
 	e.CreatedAt, e.UpdatedAt = time.Unix(0, createdAt).UTC(), time.Unix(0, updatedAt).UTC()
@@ -112,16 +126,29 @@ func (d *DB) CreateManagedEUICC(ctx context.Context, e ManagedEUICC, now time.Ti
 	}
 
 	return d.exec(ctx, "create eUICC", func(tx querier) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO euiccs (eid, counter_value, max_counter_value, association_token, euicc_certificate,
+		res, err := tx.ExecContext(ctx, `INSERT INTO euiccs (eid, counter_value, max_counter_value, association_token, euicc_certificate,
 			eum_certificate, euicc_info1, euicc_info2, ipa_capabilities, max_package_size, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.EID, e.CounterValue, e.MaxCounterValue, nullableInt(e.AssociationToken),
-			e.EUICCCertificate, e.EUMCertificate, e.EUICCInfo1, e.EUICCInfo2, e.IpaCapabilities, e.MaxPackageSize, now.UnixNano(),
-			now.UnixNano())
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (eid) DO UPDATE SET counter_value = max(euiccs.counter_value, excluded.counter_value),
+			max_counter_value = max(euiccs.max_counter_value, excluded.counter_value), association_token = excluded.association_token,
+			proposed_token = NULL, has_proposed_token = 0, euicc_certificate = coalesce(excluded.euicc_certificate, euiccs.euicc_certificate),
+			eum_certificate = coalesce(excluded.eum_certificate, euiccs.eum_certificate), disassociated_at = NULL,
+			updated_at = excluded.updated_at WHERE euiccs.disassociated_at IS NOT NULL`, e.EID, e.CounterValue, e.MaxCounterValue,
+			nullableInt(e.AssociationToken), e.EUICCCertificate, e.EUMCertificate, e.EUICCInfo1, e.EUICCInfo2, e.IpaCapabilities,
+			e.MaxPackageSize, now.UnixNano(), now.UnixNano())
 		if isConstraint(err, sqlite3.ErrConstraintPrimaryKey) || isConstraint(err, sqlite3.ErrConstraintUnique) {
 			return ErrDuplicate
 		}
 
-		return err
+		if err != nil {
+			return err
+		}
+
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return cmp.Or(err, ErrDuplicate)
+		}
+
+		return nil
 	})
 }
 
@@ -237,10 +264,22 @@ func updateManagedEUICC(ctx context.Context, tx querier, eid string, u ManagedEU
 		add("last_seen_at", now.UnixNano())
 	}
 
+	if u.Disassociate {
+		add("disassociated_at", now.UnixNano())
+	}
+
 	res, err := tx.ExecContext(ctx, `UPDATE euiccs SET `+strings.Join(sets, `, `)+` WHERE eid = ?`, append(args, eid)...)
 	if err != nil {
 		return err
 	}
 
-	return checkAffected(res)
+	if err := checkAffected(res); err != nil || !u.Disassociate {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `UPDATE eim_packages SET state = ?, reason = ?, unsigned_failure = 1, completed_at = ?, updated_at = ?
+		WHERE eid = ? AND state IN (?, ?)`, string(EimPackageFailed), string(EimPackageDisassociated), now.UnixNano(), now.UnixNano(), eid,
+		string(EimPackageQueued), string(EimPackageDelivered))
+
+	return err
 }

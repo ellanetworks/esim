@@ -1,10 +1,10 @@
 ---
-description: Step-by-step instructions to replace the encryption key of a running Ella eSIM deployment.
+description: Step-by-step instructions to replace the encryption key of a running Ella SM-DP+ deployment.
 ---
 
 # Change the Encryption Key
 
-This guide replaces the [encryption key](../explanation/encryption_at_rest.md) of a running Ella eSIM deployment.
+This guide replaces the [encryption key](../explanation/encryption_at_rest.md) of a running Ella SM-DP+ deployment.
 
 === "Snap"
 
@@ -26,7 +26,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
               path: /var/snap/ella-esim/common/encryption-previous.key
         ```
 
-    3. Restart Ella eSIM:
+    3. Restart Ella SM-DP+:
 
         ```shell
         sudo snap restart ella-esim.smdppd
@@ -34,7 +34,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
 
     ## 2. Verify
 
-    Ella eSIM logs the audit event `retire_encryption_key`:
+    Ella SM-DP+ logs the audit event `retire_encryption_key`:
 
     ```shell
     sudo snap logs -n all ella-esim.smdppd | grep retire_encryption_key
@@ -43,7 +43,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     ## 3. Remove the previous key
 
     1. Remove the `encryption` block from `smdpp.yaml`.
-    2. Restart Ella eSIM:
+    2. Restart Ella SM-DP+:
 
         ```shell
         sudo snap restart ella-esim.smdppd
@@ -53,7 +53,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
 
 === "Kubernetes"
 
-    To restart Ella eSIM:
+    To restart Ella SM-DP+:
 
     ```shell
     kubectl -n ella delete pod ella-smdpp-0
@@ -69,7 +69,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
       --set encryption.previousSecretName=ella-smdpp-encryption-previous
     ```
 
-    Restart Ella eSIM.
+    Restart Ella SM-DP+.
 
     ## 2. Replace the key
 
@@ -78,11 +78,11 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
-    Restart Ella eSIM.
+    Restart Ella SM-DP+.
 
     ## 3. Verify
 
-    Ella eSIM logs the audit event `retire_encryption_key`:
+    Ella SM-DP+ logs the audit event `retire_encryption_key`:
 
     ```shell
     kubectl -n ella logs ella-smdpp-0 | grep retire_encryption_key
@@ -95,7 +95,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
       --set encryption.previousSecretName=
     ```
 
-    Restart Ella eSIM.
+    Restart Ella SM-DP+.
 
     Delete the Secret:
 

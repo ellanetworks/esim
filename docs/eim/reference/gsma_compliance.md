@@ -66,11 +66,6 @@ The functions Ella eIM calls on the SM-DP+, over HTTPS with the JSON binding.
 
 ## Not supported
 
-Features of the eIM role of SGP.32 v1.3 that Ella eIM does not implement.
+Requirements of the eIM role of SGP.32 v1.3 that Ella eIM does not meet.
 
-- **eIM Package Injection.** TransferEimPackage (§3.1.1.2).
-- **ESipa over CoAP.** CoAP and DTLS (§6.2).
-- **ES11'.** Event retrieval from an SM-DS by the eIM (§3.9.2.2, §5.11).
-- **Profile download from the default SM-DP+ or an SM-DS.** Profile download triggers carry an activation code only.
-- **brainpoolP256r1.** For the eIM signing key.
-- **eIM key rotation.** UpdateEim of the key of this eIM.
+- **Profile Metadata verification against the Rules Authorisation Table.** When the IPA does not verify the Profile Metadata, Ella eIM refuses any profile with a Profile Policy Rule, instead of checking the rules against the Rules Authorisation Table and the installed profiles (§3.2.3.2).

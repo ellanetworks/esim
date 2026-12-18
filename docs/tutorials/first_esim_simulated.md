@@ -1,10 +1,10 @@
 ---
-description: Install Ella eSIM, create an eSIM profile, and download it to a simulated eUICC.
+description: Install Ella SM-DP+, create an eSIM profile, and download it to a simulated eUICC.
 ---
 
 # Provision Your First eSIM (with a Simulated eUICC)
 
-In this tutorial, we will install Ella eSIM, create an eSIM profile, and download it to a simulated eUICC. By the end, the profile will be installed on the simulated eUICC.
+In this tutorial, we will install Ella SM-DP+, create an eSIM profile, and download it to a simulated eUICC. By the end, the profile will be installed on the simulated eUICC.
 
 No eUICC or phone is required.
 
@@ -34,7 +34,7 @@ sudo apt install -y unzip
 unzip SGP.26_v3.0.1-Certificates_06_06_2024.zip
 ```
 
-Copy the test certificate issuer (CI) to Ella eSIM:
+Copy the test certificate issuer (CI) to Ella SM-DP+:
 
 ```shell
 sudo mkdir /var/snap/ella-esim/common/certs
@@ -62,7 +62,7 @@ wrote /var/snap/ella-esim/common/certs/dptls.pem and /var/snap/ella-esim/common/
 wrote /var/snap/ella-esim/common/certs/ci.crl
 ```
 
-## 3. Configure and start Ella eSIM
+## 3. Configure and start Ella SM-DP+
 
 Edit the configuration file:
 
@@ -101,15 +101,15 @@ Make `smdp.example.com` resolve to this machine:
 echo "127.0.0.1 smdp.example.com" | sudo tee -a /etc/hosts
 ```
 
-Start Ella eSIM:
+Start Ella SM-DP+:
 
 ```shell
 sudo snap start --enable ella-esim.smdppd
 ```
 
-## 4. Initialize Ella eSIM
+## 4. Initialize Ella SM-DP+
 
-Open your browser and navigate to `http://10.0.0.10:5040/`. The **Initialize Ella eSIM** page opens.
+Open your browser and navigate to `http://10.0.0.10:5040/`. The **Initialize Ella SM-DP+** page opens.
 
 Enter an email and a password, and click **Create**. You should see the **Dashboard**, with the SM-DP+ address `smdp.example.com`.
 
@@ -183,11 +183,11 @@ The last line of the output should be:
 SUCCESS: Storing files as ./8900010100000000017f.*.der
 ```
 
-In Ella eSIM, the profile is in the **Downloaded** state.
+In Ella SM-DP+, the profile is in the **Downloaded** state.
 
 ## 9. Install the profile
 
-Report the installation to Ella eSIM, as an eUICC does once it has installed a profile:
+Report the installation to Ella SM-DP+, as an eUICC does once it has installed a profile:
 
 ```shell
 pysim-venv/bin/python pysim/contrib/es9p_client.py \
@@ -204,8 +204,8 @@ pysim-venv/bin/python pysim/contrib/es9p_client.py \
   --isdp-aid A0000005591010FFFFFFFF8900001000 --sima-response 3003800100
 ```
 
-In Ella eSIM, go to the **Profiles** page. The profile is in the **Installed** state.
+In Ella SM-DP+, go to the **Profiles** page. The profile is in the **Installed** state.
 
 !!! success
 
-    Congratulations! You have provisioned your first eSIM with Ella eSIM.
+    Congratulations! You have provisioned your first eSIM with Ella SM-DP+.

@@ -28,6 +28,7 @@ type EimPackage struct {
 	EID              string `json:"eid"`
 	Kind             string `json:"kind"`
 	State            string `json:"state"`
+	Reason           string `json:"reason,omitempty"`
 	CounterValue     *int64 `json:"counter_value,omitempty"`
 	TransactionID    string `json:"transaction_id"`
 	AssociationToken *int64 `json:"association_token,omitempty"`
@@ -77,7 +78,7 @@ type ListEimPackagesResponse struct {
 
 func packageResponse(p db.EimPackage) EimPackage {
 	out := EimPackage{
-		ID: p.ID, EID: p.EID, Kind: string(p.Kind), State: string(p.State), CounterValue: p.CounterValue,
+		ID: p.ID, EID: p.EID, Kind: string(p.Kind), State: string(p.State), Reason: string(p.Reason), CounterValue: p.CounterValue,
 		TransactionID: strings.ToUpper(hex.EncodeToString(p.TransactionID)), AssociationToken: p.AssociationToken,
 		Deliveries: p.Deliveries, CreatedBy: p.CreatedBy, CreatedAt: formatTime(p.CreatedAt), UpdatedAt: formatTime(p.UpdatedAt),
 	}
@@ -258,6 +259,9 @@ func (h *eimHandlers) writeQueueError(w http.ResponseWriter, r *http.Request, er
 		h.t.WriteError(r.Context(), w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "eim: "), err)
 	case errors.Is(err, db.ErrCounterExhausted):
 		h.t.WriteError(r.Context(), w, http.StatusConflict, "The counter value of the eUICC is exhausted", err)
+	case errors.Is(err, eim.ErrDisassociated):
+		h.t.WriteError(r.Context(), w, http.StatusConflict,
+			"This eIM was deleted from the eUICC: register the eUICC again once the eUICC has this eIM's configuration again", nil)
 	default:
 		h.t.WriteError(r.Context(), w, http.StatusInternalServerError, "Failed to queue eIM Package", err)
 	}

@@ -151,10 +151,9 @@ describe("ProfileTypes", () => {
         name: "Profile Types (2)",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "lte-only" })).toHaveAttribute(
-      "href",
-      "/profile-types/lte-only",
-    );
+    expect(
+      await screen.findByRole("link", { name: "lte-only" }),
+    ).toHaveAttribute("href", "/profile-types/lte-only");
     expect(
       screen.getByRole("columnheader", { name: "Profiles" }),
     ).toBeVisible();

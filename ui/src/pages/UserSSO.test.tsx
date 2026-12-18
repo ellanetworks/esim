@@ -259,9 +259,24 @@ describe("Users and single sign-on", () => {
     expect(
       await screen.findByRole("button", { name: "Set Password" }),
     ).toBeInTheDocument();
+    const remove = screen.getByRole("button", { name: "Remove Password" });
+    expect(remove).toBeDisabled();
+    expect(screen.getByLabelText("The user has no password.")).toContainElement(
+      remove,
+    );
+  });
+
+  it("shows Unlink disabled for a user that is not linked", async () => {
+    serve(user({ oidc_linked: false }), undefined, oidcSettings());
+    renderAt("/users/nm%40example.com");
+
+    const unlink = await screen.findByRole("button", { name: "Unlink" });
+    expect(unlink).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Remove Password" }),
-    ).not.toBeInTheDocument();
+      screen.getByLabelText(
+        "The user is not linked to a single sign-on account.",
+      ),
+    ).toContainElement(unlink);
   });
 
   it("unlinks a user from the identity provider", async () => {
@@ -303,8 +318,12 @@ describe("Users and single sign-on", () => {
         "You sign in with single sign-on, and have no password.",
       ),
     ).toBeInTheDocument();
+    const change = screen.getByRole("button", { name: "Change Password" });
+    expect(change).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Change Password" }),
-    ).not.toBeInTheDocument();
+      screen.getByLabelText(
+        "You sign in with single sign-on, and have no password.",
+      ),
+    ).toContainElement(change);
   });
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
@@ -82,8 +83,16 @@ func (d *IPAd) call(ctx context.Context, function string, in, out any) error {
 	}
 
 	data, err := d.exchange(ctx, PathJSON+function, ContentTypeJSON, body)
-	if err != nil || data == nil {
+	if err != nil {
 		return err
+	}
+
+	if data == nil {
+		if function == "handleNotification" {
+			return nil
+		}
+
+		return fmt.Errorf("ipasim: eIM returned no response body to %s", function)
 	}
 
 	return json.Unmarshal(data, out)

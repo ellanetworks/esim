@@ -2,6 +2,7 @@ package eim_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ellanetworks/esim/internal/eim"
@@ -26,6 +27,10 @@ func TestValidatePSMOs(t *testing.T) {
 		"list after enable":  {[]rspasn1.Psmo{enable, list}, false},
 		"list after delete":  {[]rspasn1.Psmo{{Delete: &iccidC}, list}, false},
 		"empty dp address":   {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("")}}, false},
+		"dp address url":     {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("http://evil/")}}, false},
+		"long dp address":    {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr(strings.Repeat("a", 250) + ".example")}}, false},
+		"dp address port":    {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("smdp.example.com:8443")}}, true},
+		"immediate address":  {[]rspasn1.Psmo{{ConfigureImmediateEnable: &rspasn1.ConfigureImmediateEnable{DefaultSmdpAddress: ptr("a b")}}}, false},
 		"unrecognised":       {[]rspasn1.Psmo{{Unrecognised: []byte{0x9F, 0x7F, 0x00}}}, false},
 		"enable and disable": {[]rspasn1.Psmo{{Disable: &iccidA}, {Enable: &rspasn1.PsmoEnable{ICCID: iccidB}}}, true},
 	} {
@@ -61,6 +66,23 @@ func TestValidateECOs(t *testing.T) {
 		err := m.ValidateECOs(tc.ecos)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestParseActivationCodeAddress(t *testing.T) {
+	t.Parallel()
+
+	for code, ok := range map[string]bool{
+		"1$smdp.example.com$ABC":      true,
+		"1$smdp.example.com:8443$ABC": true,
+		"1$http://evil/$ABC":          false,
+		"1$a b$ABC":                   false,
+		"1$127.0.0.1:1$ABC":           false,
+		"1$smdp.example.com:0443$ABC": false,
+	} {
+		if _, err := eim.ParseActivationCode(code); (err == nil) != ok {
+			t.Errorf("%s: %v", code, err)
 		}
 	}
 }

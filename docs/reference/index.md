@@ -1,6 +1,6 @@
 # Reference
 
-This section provides detailed reference material for Ella eSIM, from configuration options to complete API documentation.
+This section provides detailed reference material for Ella SM-DP+, from configuration options to complete API documentation.
 
 - [API](api/index.md)
 - [CLI](cli.md)

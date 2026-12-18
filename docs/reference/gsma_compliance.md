@@ -1,10 +1,10 @@
 ---
-description: The GSMA specifications, interfaces, and test options Ella eSIM implements.
+description: The GSMA specifications, interfaces, and test options Ella SM-DP+ implements.
 ---
 
 # GSMA Compliance
 
-Ella eSIM implements the SM-DP+ of GSMA SGP.22 v2.5 and v2.7 consumer Remote SIM Provisioning.
+Ella SM-DP+ implements GSMA SGP.22 v2.5 and v2.7 consumer Remote SIM Provisioning.
 
 !!! note
 
@@ -52,7 +52,7 @@ The functions operators call to manage download orders, over HTTPS with mutual T
 
 ### ES12 (SGP.22 §5.9)
 
-The functions the SM-DP+ calls on an SM-DS, over HTTPS with mutual TLS and the JSON binding (§6.5). Ella eSIM checks the SM-DS certificate against the CRLs.
+The functions the SM-DP+ calls on an SM-DS, over HTTPS with mutual TLS and the JSON binding (§6.5). Ella SM-DP+ checks the SM-DS certificate against the CRLs.
 
 - **RegisterEvent.** When an order with an SM-DS address is released.
 - **DeleteEvent.** When the order is cancelled, on a CancelSession that ends the order, on the profile installation result, and when the order goes to `Error`. Retried for 24 hours.
@@ -104,6 +104,6 @@ The SM-DP+ options declared for the SGP.23 v1.16 test cases.
 
 ## Not supported
 
-Mandatory features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella eSIM does not implement.
+Mandatory features of the SM-DP+ role of SGP.22 v2.5 and v2.7 that Ella SM-DP+ does not implement.
 
 - **brainpoolP256r1.** For certificates, signatures, and key agreement.

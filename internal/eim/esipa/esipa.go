@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ellanetworks/esim/internal/eim"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -44,10 +45,10 @@ var adminProtocolRE = regexp.MustCompile(`^gsma/rsp/v\d+\.\d+\.\d+$`)
 type Core interface {
 	GetEimPackage(ctx context.Context, req *rspasn1.GetEimPackageRequest) (*rspasn1.GetEimPackageResponse, error)
 	ProvideEimPackageResult(ctx context.Context, req *rspasn1.ProvideEimPackageResult) (*rspasn1.ProvideEimPackageResultResponse, error)
-	InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error)
-	AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error)
-	GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error)
-	CancelSession(ctx context.Context, req *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error)
+	InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, *eim.RelayedStatus, error)
+	AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, *eim.RelayedStatus, error)
+	GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, *eim.RelayedStatus, error)
+	CancelSession(ctx context.Context, req *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, *eim.RelayedStatus, error)
 	HandleNotification(ctx context.Context, req *rspasn1.HandleNotificationEsipa) error
 }
 

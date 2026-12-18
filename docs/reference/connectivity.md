@@ -1,10 +1,10 @@
 ---
-description: Ports that Ella eSIM listens on, connections it opens, and how it sees client addresses.
+description: Ports that Ella SM-DP+ listens on, connections it opens, and how it sees client addresses.
 ---
 
 # Connectivity
 
-The ports Ella eSIM listens on.
+The ports Ella SM-DP+ listens on.
 
 | Port   | Protocol | Purpose | Configuration |
 | ------ | -------- | ------- | ------------- |
@@ -14,7 +14,7 @@ The ports Ella eSIM listens on.
 
 ## Outbound connections
 
-The connections Ella eSIM opens.
+The connections Ella SM-DP+ opens.
 
 | Destination | Port | Purpose |
 | ----------- | ---- | ------- |
@@ -26,6 +26,6 @@ The connections Ella eSIM opens.
 
 ## Load balancers
 
-Ella eSIM applies its [ES9+ limits](es9plus.md) per source. A source is the TCP peer address: an IPv4 address, or an IPv6 /64 prefix.
+Ella SM-DP+ applies its [ES9+ limits](es9plus.md) per source. A source is the TCP peer address: an IPv4 address, or an IPv6 /64 prefix.
 
 Behind a load balancer that replaces the client address, all LPAs share one source. A Kubernetes Service of type `LoadBalancer` or `NodePort` with `externalTrafficPolicy: Local` keeps the client address. `Cluster` replaces it with a node address.

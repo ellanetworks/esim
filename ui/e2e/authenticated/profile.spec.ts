@@ -5,9 +5,10 @@ import {
   ensureUser,
   RoleID,
   send,
+  WORKER,
 } from "../api";
 
-const EMAIL = "e2e-profile@ellanetworks.com";
+const EMAIL = `e2e-profile-${WORKER}@ellanetworks.com`;
 const PASSWORD = "E2eProfilePassw0rd!";
 const NEW_PASSWORD = "E2eProfileChanged0!";
 const TOKEN_NAME = "E2E monitoring";

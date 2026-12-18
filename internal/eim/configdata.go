@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/ellanetworks/esim/internal/config"
+	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/ellanetworks/esim/internal/signer"
 )
@@ -33,8 +34,8 @@ func ConfigurationData(c ConfigData) (*rspasn1.EimConfigurationData, error) {
 		return nil, fmt.Errorf("eim: unknown eimIdType %q", c.EIM.IDType)
 	}
 
-	if c.CounterValue < 0 || c.CounterValue > rspasn1MaxCounter {
-		return nil, fmt.Errorf("eim: counterValue %d out of range", c.CounterValue)
+	if c.CounterValue < 0 || c.CounterValue >= db.DefaultMaxCounterValue {
+		return nil, fmt.Errorf("%w: counterValue must be 0 to %d", ErrInvalidCounter, db.DefaultMaxCounterValue-1)
 	}
 
 	if _, err := signer.P256PublicKey(c.PublicKey); err != nil {
@@ -73,5 +74,3 @@ func ConfigurationData(c ConfigData) (*rspasn1.EimConfigurationData, error) {
 
 	return out, nil
 }
-
-const rspasn1MaxCounter = 0x7FFFFF

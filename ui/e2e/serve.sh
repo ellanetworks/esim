@@ -3,26 +3,35 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 ui="$(cd "$here/.." && pwd)"
-build="$here/.build"
 port="${ELLA_E2E_PORT:-5040}"
-es9_port="${ELLA_E2E_ES9_PORT:-5043}"
+es9_port="${ELLA_E2E_ES9_PORT:-$((port + 3))}"
+build="${ELLA_E2E_BUILD_DIR:-$here/.build/e2e-$port}"
 fqdn="smdp.e2e.example"
 ci="$ui/../internal/pki/testdata/variant_o"
 
-mkdir -p "$build"
-rm -rf "$build"/smdpp.db* "$build/encryption.key" "$build/certs"
+mkdir -p "$here/.build" "$(dirname "$build")"
+exec 9>"$build.lock"
+if ! flock -n 9; then
+  echo "another e2e run is using $build" >&2
+  exit 1
+fi
 
+rm -rf "$build"
 mkdir -p "$build/certs"
-(cd "$ui" && npm run build)
-(cd "$ui/.." && go build -o "$build/smdpp" ./cmd/smdpp)
-"$build/smdpp" lab-certs -fqdn "$fqdn" -ci-cert "$ci/CERT_CI_SIG_NIST.pem" \
+(
+  flock 8
+  cd "$ui"
+  npm run build
+  go build -o "$build/server" ../cmd/smdpp
+) 8>"$here/.build/ui.lock"
+"$build/server" lab-certs -fqdn "$fqdn" -ci-cert "$ci/CERT_CI_SIG_NIST.pem" \
   -ci-key "$ci/SK_CI_SIG_NIST.pem" -out "$build/certs"
 
-cat > "$build/smdpp.yaml" <<YAML
+cat > "$build/server.yaml" <<YAML
 logging:
   level: info
 db:
-  path: $build/smdpp.db
+  path: $build/server.db
 api:
   address: 127.0.0.1
   port: $port
@@ -49,4 +58,4 @@ es9plus:
     key: $build/certs/dptls.key
 YAML
 
-exec "$build/smdpp" --config "$build/smdpp.yaml"
+exec "$build/server" --config "$build/server.yaml"

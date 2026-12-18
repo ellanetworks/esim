@@ -722,7 +722,7 @@ paths:
       description: >-
         Replaces every profile type, profile, user and setting with those of a backup from POST /api/v1/backup. The
         node keeps its encryption keys, the key that signs logins, and its audit logs. Needs the Admin role and a login: an API token
-        gets 403. 400 when the archive is invalid. 409 when no configured encryption key opens the backup: configure
+        gets 403. 400 when the archive is invalid or is a backup of the eIM. 409 when no configured encryption key opens the backup: configure
         its key as encryption.previous_key. 503 while the encryption keys are locked.
       requestBody:
         required: true
@@ -1779,6 +1779,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 1000000
         default: 1
     PprofDebug:
       name: debug

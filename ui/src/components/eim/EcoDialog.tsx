@@ -194,7 +194,7 @@ export default function EcoDialog({
 
   return (
     <EditDialog
-      title="Queue eCO"
+      title="Manage eIMs"
       valid={eco !== undefined}
       pending={mutation.isPending}
       error={mutation.error}

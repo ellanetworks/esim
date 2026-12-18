@@ -158,6 +158,7 @@ func TestEIMRoles(t *testing.T) {
 		"POST /api/v1/euiccs":                 admin | networkManager,
 		"GET /api/v1/euiccs/{eid}":            all &^ auditor,
 		"DELETE /api/v1/euiccs/{eid}":         admin | networkManager,
+		"GET /api/v1/euiccs/{eid}/profiles":   all &^ auditor,
 		"POST /api/v1/euiccs/{eid}/psmos":     admin | networkManager,
 		"POST /api/v1/euiccs/{eid}/ecos":      admin,
 		"POST /api/v1/euiccs/{eid}/downloads": admin | networkManager,

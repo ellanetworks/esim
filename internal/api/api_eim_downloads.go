@@ -87,7 +87,7 @@ func (h *eimHandlers) cancelPackage() http.Handler {
 			return
 		case errors.Is(err, db.ErrPackageState):
 			h.t.WriteError(r.Context(), w, http.StatusConflict,
-				"Only queued packages and downloads in progress can be cancelled", nil)
+				"Only queued or delivered packages and downloads in progress can be cancelled", nil)
 
 			return
 		case err != nil:

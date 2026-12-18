@@ -26,6 +26,7 @@ var (
 	ErrUnknownEID     = errors.New("eim: unknown EID")
 	ErrInvalidPackage = errors.New("eim: invalid eUICC Package")
 	ErrTooLarge       = errors.New("eim: the eUICC Package is larger than the eUICC accepts")
+	ErrDisassociated  = db.ErrDisassociated
 )
 
 type Config struct {
@@ -94,8 +95,17 @@ func decimal(s string) bool {
 	return s != ""
 }
 
+// SGP.22 v3.1 section 4.3.1
+func checkEID(eid string) error {
+	if !rspasn1.ValidEID(eid) {
+		return fmt.Errorf("%w: %q", ErrInvalidEID, eid)
+	}
+
+	return nil
+}
+
 func (m *EIM) RegisterEUICC(ctx context.Context, eid string, counterValue int64) error {
-	if _, err := ParseEID(eid); err != nil {
+	if err := checkEID(eid); err != nil {
 		return err
 	}
 
@@ -112,9 +122,13 @@ func (m *EIM) checkEUICC(ctx context.Context, eid string) error {
 		return err
 	}
 
-	_, err := m.cfg.DB.GetManagedEUICC(ctx, eid)
+	e, err := m.cfg.DB.GetManagedEUICC(ctx, eid)
 	if errors.Is(err, db.ErrNotFound) {
 		return fmt.Errorf("%w: %s", ErrUnknownEID, eid)
+	}
+
+	if err == nil && !e.Associated() {
+		return ErrDisassociated
 	}
 
 	return err

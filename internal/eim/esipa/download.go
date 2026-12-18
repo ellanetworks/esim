@@ -25,7 +25,7 @@ type InitiateAuthenticationResponseJSON struct {
 	TransactionID               string         `json:"transactionId,omitempty"`
 	ServerSigned1               []byte         `json:"serverSigned1,omitempty"`
 	ServerSignature1            []byte         `json:"serverSignature1,omitempty"`
-	EUICCCIPKIdentifierToBeUsed *[]byte        `json:"euiccCiPKIdentifierToBeUsed,omitempty"`
+	EUICCCIPKIdentifierToBeUsed []byte         `json:"euiccCiPKIdentifierToBeUsed,omitempty"`
 	ServerCertificate           []byte         `json:"serverCertificate,omitempty"`
 	MatchingID                  *string        `json:"matchingId,omitempty"`
 	CtxParams1                  []byte         `json:"ctxParams1,omitempty"`
@@ -81,13 +81,22 @@ func formatTransactionID(txid rspasn1.TransactionID) string {
 	return strings.ToUpper(hex.EncodeToString(txid))
 }
 
+// SGP.32 v1.3 section 5.14.1
+// SGP.32 v1.3 section 5.14.2
+// SGP.32 v1.3 section 5.14.3
+// SGP.32 v1.3 section 5.14.8
 // SGP.32 v1.3 section 6.4.1
-func failedHeader(f eim.Function, code int64) ResponseHeader {
-	st := eim.ESipaStatus(f, code)
+func failedHeader(f eim.Function, code int64, relayed *eim.RelayedStatus) ResponseHeader {
+	data := &StatusCodeData{}
 
-	return ResponseHeader{FunctionExecutionStatus: FunctionExecutionStatus{
-		Status: statusFailed, StatusCodeData: &StatusCodeData{SubjectCode: st.Subject, ReasonCode: st.Reason},
-	}}
+	if relayed != nil {
+		data.SubjectCode, data.ReasonCode, data.Message = relayed.Subject, relayed.Reason, relayed.Message
+	} else {
+		st := eim.ESipaStatus(f, code)
+		data.SubjectCode, data.ReasonCode = st.Subject, st.Reason
+	}
+
+	return ResponseHeader{FunctionExecutionStatus: FunctionExecutionStatus{Status: statusFailed, StatusCodeData: data}}
 }
 
 func successHeader() ResponseHeader {
@@ -128,20 +137,26 @@ func (s *Server) jsonInitiateAuthentication(w http.ResponseWriter, r *http.Reque
 		req.EimTransactionID = txid
 	}
 
-	resp, err := s.cfg.Core.InitiateAuthentication(r.Context(), req)
+	resp, relayed, err := s.cfg.Core.InitiateAuthentication(r.Context(), req)
 	if err != nil {
 		return s.internalError(w, r, function, err)
 	}
 
 	if resp.Ok == nil {
-		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionInitiateAuthentication, resp.Error)})
+		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionInitiateAuthentication, resp.Error, relayed)})
 	}
 
 	ok := resp.Ok
-	pkid := ok.EUICCCIPKIDToBeUsed
 	out := InitiateAuthenticationResponseJSON{
-		Header: successHeader(), ServerSigned1: ok.ServerSigned1.Raw, ServerSignature1: ok.ServerSignature1,
-		EUICCCIPKIdentifierToBeUsed: &pkid, ServerCertificate: ok.ServerCertificate, MatchingID: ok.MatchingID,
+		Header: successHeader(), ServerSigned1: ok.ServerSigned1.Raw, ServerCertificate: ok.ServerCertificate, MatchingID: ok.MatchingID,
+	}
+
+	if out.ServerSignature1, err = rspasn1.SignatureTLV(ok.ServerSignature1); err != nil {
+		return s.internalError(w, r, function, err)
+	}
+
+	if out.EUICCCIPKIdentifierToBeUsed, err = rspasn1.OctetStringTLV(ok.EUICCCIPKIDToBeUsed); err != nil {
+		return s.internalError(w, r, function, err)
 	}
 
 	if ok.TransactionID != nil {
@@ -171,7 +186,7 @@ func (s *Server) jsonAuthenticateClient(w http.ResponseWriter, r *http.Request, 
 		return malformed(w, function)
 	}
 
-	resp, err := s.cfg.Core.AuthenticateClient(r.Context(), &rspasn1.AuthenticateClientRequestEsipa{
+	resp, relayed, err := s.cfg.Core.AuthenticateClient(r.Context(), &rspasn1.AuthenticateClientRequestEsipa{
 		TransactionID: txid, AuthenticateServerResponse: in.AuthenticateServerResponse,
 	})
 	if err != nil {
@@ -180,15 +195,24 @@ func (s *Server) jsonAuthenticateClient(w http.ResponseWriter, r *http.Request, 
 
 	switch {
 	case resp.Error != nil:
-		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionAuthenticateClient, *resp.Error)})
+		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionAuthenticateClient, *resp.Error, relayed)})
 	case resp.OkDP == nil:
 		return s.internalError(w, r, function, fmt.Errorf("unexpected AuthenticateClient response"))
 	}
 
 	dp := resp.OkDP
 	out := AuthenticateClientResponseJSON{
-		Header: successHeader(), ProfileMetadata: dp.ProfileMetadata, SmdpSigned2: dp.SmdpSigned2, SmdpSignature2: dp.SmdpSignature2,
-		SmdpCertificate: dp.SmdpCertificate, HashCc: dp.HashCc,
+		Header: successHeader(), ProfileMetadata: dp.ProfileMetadata, SmdpSigned2: dp.SmdpSigned2, SmdpCertificate: dp.SmdpCertificate,
+	}
+
+	if out.SmdpSignature2, err = rspasn1.SignatureTLV(dp.SmdpSignature2); err != nil {
+		return s.internalError(w, r, function, err)
+	}
+
+	if dp.HashCc != nil {
+		if out.HashCc, err = rspasn1.OctetStringTLV(dp.HashCc); err != nil {
+			return s.internalError(w, r, function, err)
+		}
 	}
 
 	if dp.TransactionID != nil {
@@ -212,7 +236,7 @@ func (s *Server) jsonGetBoundProfilePackage(w http.ResponseWriter, r *http.Reque
 		return malformed(w, function)
 	}
 
-	resp, err := s.cfg.Core.GetBoundProfilePackage(r.Context(), &rspasn1.GetBoundProfilePackageRequestEsipa{
+	resp, relayed, err := s.cfg.Core.GetBoundProfilePackage(r.Context(), &rspasn1.GetBoundProfilePackageRequestEsipa{
 		TransactionID: txid, PrepareDownloadResponse: in.PrepareDownloadResponse,
 	})
 	if err != nil {
@@ -220,7 +244,7 @@ func (s *Server) jsonGetBoundProfilePackage(w http.ResponseWriter, r *http.Reque
 	}
 
 	if resp.Ok == nil {
-		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionGetBoundProfilePackage, resp.Error)})
+		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionGetBoundProfilePackage, resp.Error, relayed)})
 	}
 
 	out := GetBoundProfilePackageResponseJSON{Header: successHeader(), BoundProfilePackage: resp.Ok.BoundProfilePackage}
@@ -232,6 +256,7 @@ func (s *Server) jsonGetBoundProfilePackage(w http.ResponseWriter, r *http.Reque
 	return s.writeJSON(w, r, function, "ok", out)
 }
 
+// SGP.22 v3.1 section 6.3
 // SGP.32 v1.3 section 6.4.1.8
 func (s *Server) jsonCancelSession(w http.ResponseWriter, r *http.Request, body []byte) (string, string) {
 	const function = FunctionCancelSession
@@ -246,7 +271,7 @@ func (s *Server) jsonCancelSession(w http.ResponseWriter, r *http.Request, body 
 		return malformed(w, function)
 	}
 
-	resp, err := s.cfg.Core.CancelSession(r.Context(), &rspasn1.CancelSessionRequestEsipa{
+	resp, relayed, err := s.cfg.Core.CancelSession(r.Context(), &rspasn1.CancelSessionRequestEsipa{
 		TransactionID: txid, CancelSessionResponse: in.CancelSessionResponse,
 	})
 	if err != nil {
@@ -254,10 +279,8 @@ func (s *Server) jsonCancelSession(w http.ResponseWriter, r *http.Request, body 
 	}
 
 	if !resp.Ok {
-		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionCancelSession, resp.Error)})
+		return s.writeJSON(w, r, function, "error", ErrorResponseJSON{Header: failedHeader(eim.FunctionCancelSession, resp.Error, relayed)})
 	}
 
-	w.WriteHeader(http.StatusNoContent)
-
-	return function, "ok"
+	return s.writeJSON(w, r, function, "ok", ErrorResponseJSON{Header: successHeader()})
 }

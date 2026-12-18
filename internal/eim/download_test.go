@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -279,6 +281,11 @@ func (e *env) expectInstalled(p db.EimPackage, dl *ipasim.Download, s *smdp, icc
 		e.t.Fatalf("outcome %+v", o)
 	}
 
+	if got := e.inventory()[iccid]; got.State != db.EimProfileDisabled || got.Source != db.EimProfileFromDownload ||
+		got.SourcePackageID != p.ID || len(got.ISDPAID) == 0 || (mode == eim.ModeIndirect && got.Name == nil) {
+		e.t.Fatalf("installed profile %+v", got)
+	}
+
 	if mode == eim.ModeIndirect {
 		if st := s.state(iccid); st == db.StateInstalled {
 			e.t.Fatalf("installed before the Notification was forwarded")
@@ -427,7 +434,7 @@ func TestDownloadBeforeCertificatesSessionExpired(t *testing.T) {
 
 			p, _ := e.download(eim.DownloadRequest{SMDPAddress: labSMDP, MatchingID: mid})
 
-			if n, err := e.db.DeleteExpiredEimRSPSessions(t.Context(), time.Now().Add(24*time.Hour)); err != nil || n != 1 {
+			if n, err := e.db.DeleteExpiredEimRSPSessions(t.Context(), time.Now().Add(31*24*time.Hour)); err != nil || n != 1 {
 				t.Fatalf("expired %d sessions, %v", n, err)
 			}
 
@@ -520,7 +527,7 @@ func TestDownloadCancelledByOperator(t *testing.T) {
 		t.Fatalf("GetEimPackage %+v, %v", resp, err)
 	}
 
-	init, err := e.core.InitiateAuthentication(t.Context(), &rspasn1.InitiateAuthenticationRequestEsipa{
+	init, _, err := e.core.InitiateAuthentication(t.Context(), &rspasn1.InitiateAuthenticationRequestEsipa{
 		EimTransactionID: resp.ProfileDownloadTriggerRequest.EimTransactionID,
 	})
 	if err != nil || init.Ok == nil {
@@ -535,7 +542,7 @@ func TestDownloadCancelledByOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	auth, err := e.core.AuthenticateClient(t.Context(), &rspasn1.AuthenticateClientRequestEsipa{
+	auth, _, err := e.core.AuthenticateClient(t.Context(), &rspasn1.AuthenticateClientRequestEsipa{
 		TransactionID: init.Ok.TransactionID, AuthenticateServerResponse: []byte{0x30, 0x00},
 	})
 	if err != nil || auth.Error == nil || *auth.Error != 10 {
@@ -552,7 +559,7 @@ func TestDownloadUnknownTransaction(t *testing.T) {
 
 	e := newEnv(t, ipasim.BindingASN1, false)
 
-	resp, err := e.core.InitiateAuthentication(t.Context(), &rspasn1.InitiateAuthenticationRequestEsipa{EimTransactionID: []byte{1, 2}})
+	resp, _, err := e.core.InitiateAuthentication(t.Context(), &rspasn1.InitiateAuthenticationRequestEsipa{EimTransactionID: []byte{1, 2}})
 	if err != nil || resp.Error != rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID {
 		t.Fatalf("InitiateAuthentication %+v, %v", resp, err)
 	}
@@ -573,7 +580,156 @@ func TestDownloadRevokedTLSCertificate(t *testing.T) {
 		t.Fatalf("download through a revoked TLS certificate: %+v", dl)
 	}
 
-	if st := e.state(p.ID); st != db.EimPackageDelivered {
+	if st := e.state(p.ID); st != db.EimPackageFailed {
 		t.Fatalf("package %s", st)
+	}
+
+	if o := e.outcome(p.ID); o.Status != eim.StatusDownloadFailed || o.ErrorCode == nil || o.SMDPAddress != labSMDP || o.Detail == "" {
+		t.Fatalf("outcome %+v", o)
+	}
+
+	if step := e.poll(); step.Outcome != ipasim.OutcomeNoPackage {
+		t.Fatalf("the failed download is delivered again: %+v", step)
+	}
+}
+
+func (e *env) lateCompactPIR(s *smdp) (db.EimPackage, string, []byte) {
+	e.t.Helper()
+
+	e.hold = true
+	iccid, mid := s.order(e.eid)
+
+	p, dl := e.download(eim.DownloadRequest{SMDPAddress: labSMDP, MatchingID: mid})
+	if dl.Failure != nil || dl.Err != nil || len(e.held) != 1 {
+		e.t.Fatalf("download %+v, held %d", dl, len(e.held))
+	}
+
+	if n, err := rspasn1.DecodeEsipaPendingNotification(e.held[0]); err != nil || n.CompactProfileInstallationResult == nil {
+		e.t.Fatalf("held Notification %+v, %v", n, err)
+	}
+
+	return p, iccid, e.held[0]
+}
+
+func (e *env) notificationSeq(der []byte) int64 {
+	e.t.Helper()
+
+	n, err := rspasn1.DecodeEsipaPendingNotification(der)
+	if err != nil || n.CompactProfileInstallationResult == nil {
+		e.t.Fatalf("compact Notification %+v, %v", n, err)
+	}
+
+	return n.CompactProfileInstallationResult.SeqNumber
+}
+
+func TestCompactPIRAfterSessionExpiry(t *testing.T) {
+	t.Parallel()
+
+	e, s := newDownloadEnv(t, ipasim.BindingASN1, rspasn1.IpaFeatureIndirectRspServerCommunication, rspasn1.IpaFeatureMinimizeEsipaBytes)
+	p, iccid, pir := e.lateCompactPIR(s)
+
+	e.advance(26 * time.Hour)
+
+	if _, err := e.db.DeleteExpiredEimRSPSessions(t.Context(), e.now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if st := e.state(p.ID); st != db.EimPackageFailed {
+		t.Fatalf("package %s after the session expired", st)
+	}
+
+	sessions, err := e.db.ListEimRSPSessions(t.Context(), p.ID)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("restore data %+v, %v", sessions, err)
+	}
+
+	if _, err := e.db.GetEimRSPSession(t.Context(), sessions[0].TransactionID, e.now()); !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("the relay session outlived its lifetime: %v", err)
+	}
+
+	seq := e.notificationSeq(pir)
+
+	if resp := e.provideNotifications(pir); !acked(resp, seq) {
+		t.Fatalf("acks %+v", resp.EimAcknowledgements)
+	}
+
+	if resp := e.provideNotifications(pir); !acked(resp, seq) {
+		t.Fatalf("acks of the resent Notification %+v", resp.EimAcknowledgements)
+	}
+
+	if st := e.state(p.ID); st != db.EimPackageDone {
+		t.Fatalf("package %s, outcome %+v", st, e.outcome(p.ID))
+	}
+
+	if r := e.results(p.ID); len(r) != 1 {
+		t.Fatalf("results %+v", r)
+	}
+
+	if got := e.inventory()[iccid]; got.State != db.EimProfileDisabled || got.Source != db.EimProfileFromDownload || got.Name == nil {
+		t.Fatalf("installed profile %+v", got)
+	}
+
+	e.forward()
+
+	if st := s.state(iccid); st != db.StateInstalled {
+		t.Fatalf("SM-DP+ state %s", st)
+	}
+}
+
+func TestCompactPIRAfterRetention(t *testing.T) {
+	t.Parallel()
+
+	e, s := newDownloadEnv(t, ipasim.BindingASN1, rspasn1.IpaFeatureIndirectRspServerCommunication, rspasn1.IpaFeatureMinimizeEsipaBytes)
+	p, iccid, pir := e.lateCompactPIR(s)
+
+	e.advance(31 * 24 * time.Hour)
+
+	if n, err := e.db.DeleteExpiredEimRSPSessions(t.Context(), e.now()); err != nil || n != 1 {
+		t.Fatalf("pruned %d sessions, %v", n, err)
+	}
+
+	if resp := e.provideNotifications(pir); !acked(resp, e.notificationSeq(pir)) {
+		t.Fatalf("an unrecoverable Notification is not acknowledged: %+v", resp.EimAcknowledgements)
+	}
+
+	ns, err := e.db.ListEimNotifications(t.Context(), e.eid, db.EimNotificationFailed)
+	if err != nil || len(ns) != 1 || ns[0].LastError == "" {
+		t.Fatalf("stored %+v, %v", ns, err)
+	}
+
+	if st := e.state(p.ID); st != db.EimPackageFailed {
+		t.Fatalf("package %s", st)
+	}
+
+	if _, ok := e.inventory()[iccid]; ok {
+		t.Fatal("an unrestored result changed the inventory")
+	}
+}
+
+func TestDownloadRefusedBySMDP(t *testing.T) {
+	t.Parallel()
+
+	e, _ := newDownloadEnv(t, ipasim.BindingASN1, rspasn1.IpaFeatureIndirectRspServerCommunication)
+
+	p, dl := e.download(eim.DownloadRequest{SMDPAddress: labSMDP, MatchingID: "UNKNOWN-MATCHING-ID"})
+	if dl.Failure == nil {
+		t.Fatalf("download with an unknown matching ID %+v", dl)
+	}
+
+	if st := e.state(p.ID); st != db.EimPackageFailed {
+		t.Fatalf("package %s", st)
+	}
+
+	if o := e.outcome(p.ID); o.Status != eim.StatusDownloadFailed || !strings.Contains(o.Detail, "AuthenticateClient failed at the SM-DP+") {
+		t.Fatalf("outcome %+v", o)
+	}
+
+	sessions, err := e.db.ListEimRSPSessions(t.Context(), p.ID)
+	if err != nil || len(sessions) != 1 || sessions[0].State != db.EimRSPSessionFailed {
+		t.Fatalf("sessions %+v, %v", sessions, err)
+	}
+
+	if step := e.poll(); step.Outcome != ipasim.OutcomeNoPackage {
+		t.Fatalf("the failed download is delivered again: %+v", step)
 	}
 }

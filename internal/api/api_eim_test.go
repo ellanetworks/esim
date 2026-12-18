@@ -30,8 +30,8 @@ import (
 const (
 	eimPKIData    = "../pki/testdata/variant_o/"
 	testEimID     = "eim.example.com"
-	testEID       = "89049032123451234512345678900001"
-	otherEID      = "89049032123451234512345678901299"
+	testEID       = "89049032123451234512345678900168"
+	otherEID      = "89049032123451234512345678901332"
 	eimICCID      = "8901000000000000001"
 	eimOtherICCID = "8901000000000000002"
 	testESipa     = "0.0.0.0:5051"
@@ -207,7 +207,7 @@ func TestEIMRegisterEUICC(t *testing.T) {
 func TestEIMListAndGetEUICCs(t *testing.T) {
 	e := newEIMTestAPI(t)
 
-	for _, eid := range []string{testEID, otherEID, "89049032000000000000000000000001"} {
+	for _, eid := range []string{testEID, otherEID, "89049032000000000000000000000066"} {
 		e.register(t, `{"eid": "`+eid+`"}`)
 	}
 
@@ -238,7 +238,7 @@ func TestEIMListAndGetEUICCs(t *testing.T) {
 		t.Fatalf("get = %d %+v", code, got)
 	}
 
-	for _, eid := range []string{"89049032123451234512345678900000", "abc"} {
+	for _, eid := range []string{"89049032123451234512345678900071", "abc"} {
 		if code, _, _ := e.do(t, http.MethodGet, "/api/v1/euiccs/"+eid, ""); code != http.StatusNotFound {
 			t.Errorf("get %s = %d", eid, code)
 		}

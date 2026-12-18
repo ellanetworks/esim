@@ -1,9 +1,11 @@
 package eim_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/eim"
 	"github.com/ellanetworks/esim/internal/ipasim"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
@@ -158,5 +160,92 @@ func TestStaleSequenceNumberDiscarded(t *testing.T) {
 
 	if rs := e.results(first.ID); len(rs) != 0 {
 		t.Fatalf("stale result recorded: %+v", rs)
+	}
+}
+
+func TestReplayErrorOfDuplicateDeliveryKeepsResult(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, ipasim.BindingASN1, false)
+	e.firstContact()
+
+	p := e.psmos(rspasn1.Psmo{GetRAT: true})
+	executed := e.deliver()
+
+	eid, _ := e.euicc.EID()
+
+	if resp, err := e.core.GetEimPackage(t.Context(), &rspasn1.GetEimPackageRequest{EID: eid}); err != nil || resp.EuiccPackageRequest != nil {
+		t.Fatalf("a concurrent poll got the package again: %+v, %v", resp, err)
+	}
+
+	e.advance(db.EimPackageClaim)
+
+	resp, err := e.core.GetEimPackage(t.Context(), &rspasn1.GetEimPackageRequest{EID: eid})
+	if err != nil || resp.EuiccPackageRequest == nil {
+		t.Fatalf("redelivery %+v, %v", resp, err)
+	}
+
+	der, err := resp.EuiccPackageRequest.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := e.euicc.LoadEuiccPackage(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	replayed, err := rspasn1.DecodeEuiccPackageResult(out)
+	if err != nil || replayed.ErrorSigned == nil || replayed.ErrorSigned.Data.ErrorCode != rspasn1.EuiccPackageErrorReplay {
+		t.Fatalf("second execution %+v, %v", replayed, err)
+	}
+
+	e.provide(rspasn1.EimPackageResult{EuiccPackageResult: replayed})
+
+	if st := e.state(p.ID); st != db.EimPackageFailed {
+		t.Fatalf("package %s after the replay error", st)
+	}
+
+	e.provide(rspasn1.EimPackageResult{EuiccPackageResult: executed})
+
+	if st, o := e.state(p.ID), e.outcome(p.ID); st != db.EimPackageDone || o.Status != eim.StatusExecuted {
+		t.Fatalf("package %s, outcome %+v", st, o)
+	}
+}
+
+func TestCancelDeliveredPackageKeepsLateResult(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, ipasim.BindingASN1, false)
+	e.firstContact()
+
+	p := e.psmos(rspasn1.Psmo{Enable: &rspasn1.PsmoEnable{ICCID: iccidB}})
+	executed := e.deliver()
+
+	if err := e.db.DeleteIdleManagedEUICC(t.Context(), e.eid); !errors.Is(err, db.ErrEUICCBusy) {
+		t.Fatalf("deleted an eUICC with a delivered package: %v", err)
+	}
+
+	if err := e.core.Cancel(t.Context(), p.ID); err != nil {
+		t.Fatalf("cancel a delivered package: %v", err)
+	}
+
+	pkg, err := e.db.GetEimPackage(t.Context(), p.ID)
+	if err != nil || pkg.State != db.EimPackageCancelled || pkg.Reason != db.EimPackageCancelledAfterDelivery {
+		t.Fatalf("cancelled package %+v, %v", pkg, err)
+	}
+
+	e.provide(rspasn1.EimPackageResult{EuiccPackageResult: executed})
+
+	if st := e.state(p.ID); st != db.EimPackageDone {
+		t.Fatalf("package %s after its late result", st)
+	}
+
+	if b := e.inventory()[iccid(iccidB)]; b.State != db.EimProfileEnabled {
+		t.Fatalf("profile B after the late result %+v", b)
+	}
+
+	if err := e.db.DeleteIdleManagedEUICC(t.Context(), e.eid); err != nil {
+		t.Fatalf("delete the eUICC: %v", err)
 	}
 }

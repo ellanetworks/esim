@@ -1,5 +1,5 @@
 ---
-description: Reference of the measured capacity and performance of Ella eSIM.
+description: Reference of the measured capacity and performance of Ella SM-DP+.
 ---
 
 # Performance
@@ -45,7 +45,7 @@ Download time: from InitiateAuthentication to the response to HandleNotification
 
 | Item | Value |
 | ---- | ----- |
-| Version | Ella eSIM built from source, after v0.0.1 |
+| Version | Ella SM-DP+ built from source, after v0.0.1 |
 | Configuration | Default limits, `info` logs, ES9+ on port 443 |
 | Host | Google Cloud `n2-custom-2-4096`: 2 vCPU, 4 GB RAM, 30 GB `pd-balanced` disk |
 | Operating system | Ubuntu 26.04.1, Linux 7.0 |

@@ -84,10 +84,18 @@ func (d *IPAd) jsonInitiateAuthentication(ctx context.Context, req *rspasn1.Init
 	}
 
 	ok := &rspasn1.InitiateAuthenticationOkEsipa{
-		TransactionID: txid, ServerSigned1: *signed1, ServerSignature1: out.ServerSignature1,
-		EUICCCIPKIDToBeUsed: append([]byte{}, out.EUICCCIPKIdentifierToBeUsed...), ServerCertificate: out.ServerCertificate,
-		MatchingID: out.MatchingID,
+		TransactionID: txid, ServerSigned1: *signed1, ServerCertificate: out.ServerCertificate, MatchingID: out.MatchingID,
 	}
+
+	if ok.ServerSignature1, err = rspasn1.DecodeSignatureTLV(out.ServerSignature1); err != nil {
+		return nil, err
+	}
+
+	if ok.EUICCCIPKIDToBeUsed, err = rspasn1.DecodeOctetStringTLV(out.EUICCCIPKIdentifierToBeUsed); err != nil {
+		return nil, err
+	}
+
+	ok.EUICCCIPKIDToBeUsed = append([]byte{}, ok.EUICCCIPKIDToBeUsed...)
 
 	if out.CtxParams1 != nil {
 		if ok.CtxParams1, err = rspasn1.DecodeCtxParams1(out.CtxParams1); err != nil {
@@ -128,10 +136,21 @@ func (d *IPAd) jsonAuthenticateClient(ctx context.Context, req *rspasn1.Authenti
 		return nil, err
 	}
 
-	return &rspasn1.EsipaMessageFromEimToIpa{AuthenticateClient: &rspasn1.AuthenticateClientResponseEsipa{OkDP: &rspasn1.AuthenticateClientOkDPEsipa{
-		TransactionID: txid, ProfileMetadata: out.ProfileMetadata, SmdpSigned2: out.SmdpSigned2, SmdpSignature2: out.SmdpSignature2,
-		SmdpCertificate: out.SmdpCertificate, HashCc: out.HashCc,
-	}}}, nil
+	dp := &rspasn1.AuthenticateClientOkDPEsipa{
+		TransactionID: txid, ProfileMetadata: out.ProfileMetadata, SmdpSigned2: out.SmdpSigned2, SmdpCertificate: out.SmdpCertificate,
+	}
+
+	if dp.SmdpSignature2, err = rspasn1.DecodeSignatureTLV(out.SmdpSignature2); err != nil {
+		return nil, err
+	}
+
+	if out.HashCc != nil {
+		if dp.HashCc, err = rspasn1.DecodeOctetStringTLV(out.HashCc); err != nil {
+			return nil, err
+		}
+	}
+
+	return &rspasn1.EsipaMessageFromEimToIpa{AuthenticateClient: &rspasn1.AuthenticateClientResponseEsipa{OkDP: dp}}, nil
 }
 
 // SGP.32 v1.3 section 6.4.1.3

@@ -5,19 +5,18 @@ import {
   json,
   profileTypePath,
   send,
+  WORKER,
 } from "../api";
 
-const NAME = "e2e-created-type";
-
-test.beforeEach(async ({ request }) => {
-  await deleteProfileTypeIfPresent(request, await adminToken(request), NAME);
-});
+const NAME = `e2e-created-type-${WORKER}`;
+const INVALID_NAME = `e2e-invalid-type-${WORKER}`;
 
 test("an admin creates a profile type, edits each card, and deletes it", async ({
   page,
   request,
 }) => {
   const token = await adminToken(request);
+  await deleteProfileTypeIfPresent(request, token, NAME);
 
   await page.goto("/profile-types");
   await page.getByRole("button", { name: "Create" }).click();
@@ -182,7 +181,7 @@ test("the API rejects an invalid profile type with the reason", async ({
   const response = await send(request, "post", "/api/v1/profile-types", {
     token,
     data: {
-      name: NAME,
+      name: INVALID_NAME,
       suci_protection_scheme: "profile_c",
       pin: { pin_attempts: 3, puk_attempts: 10 },
     },

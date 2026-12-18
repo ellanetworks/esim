@@ -4,7 +4,7 @@ description: RESTful API reference for audit logs.
 
 # Audit Logs
 
-In addition to system logs output, Ella eIM exposes audit logs through its API.
+An audit log is a record of an action a user took in Ella eIM.
 
 ## List Audit Logs
 
@@ -20,10 +20,10 @@ This path returns the list of audit logs, newest first.
 | ---------- | ----- | ------ | ------- | ------- | --------------------------------------------------------------------------- |
 | `page`     | query | int    | `1`     | `>= 1`  | 1-based page index.                                                         |
 | `per_page` | query | int    | `25`    | `1…100` | Number of items per page.                                                   |
-| `user`     | query | string | —       | —       | Filter audit logs by user email. When omitted, all audit logs are returned.  |
-| `action`   | query | string | —       | —       | Filter audit logs by action identifier (e.g. `queue_psmos`, `auth_login`). When omitted, all actions are returned. |
-| `start`    | query | string | —       | —       | Inclusive lower bound, RFC3339 (e.g. `2006-01-02T15:04:05Z`). Unbounded when omitted. |
-| `end`      | query | string | —       | —       | Exclusive upper bound, RFC3339. Unbounded when omitted.                      |
+| `user`     | query | string | —       | —       | User email.                                                                 |
+| `action`   | query | string | —       | —       | Action identifier, e.g. `queue_psmos` or `auth_login`. |
+| `start`    | query | string | —       | —       | Inclusive lower bound, in RFC 3339. |
+| `end`      | query | string | —       | —       | Exclusive upper bound, in RFC 3339. |
 
 ### Sample Response
 
@@ -50,7 +50,7 @@ This path returns the list of audit logs, newest first.
 
 ## Get Audit Log Retention Policy
 
-This path returns the current audit log retention policy.
+This path returns the audit log retention policy.
 
 | Method | Path                           |
 | ------ | ------------------------------ |
@@ -80,7 +80,7 @@ This path updates the audit log retention policy.
 
 ### Parameters
 
-- `days` (integer): The number of days to retain audit logs, from 1 to 3650.
+- `days` (integer): The number of days to retain audit logs.
 
 ### Sample Response
 

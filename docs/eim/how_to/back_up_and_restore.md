@@ -95,8 +95,17 @@ Restoring will overwrite all existing data in your Ella eIM installation. A back
 
     ```shell
     curl http://<host>:5050/api/v1/restore -H "Authorization: Bearer $TOKEN" \
-      -H "Content-Type: application/gzip" --data-binary @esim-backup-<time>.tar.gz
+      -H "Content-Type: application/gzip" --data-binary @eim-backup-<time>.tar.gz
     ```
 
 !!! note
     See the [restore API documentation](../reference/api/restore.md) for more information.
+
+## Re-register the eUICCs
+
+After a restore, re-register each eUICC that received packages after the backup:
+
+1. In the UI, go to **eUICCs**, open the eUICC, and note its **Counter value**.
+2. Select **Delete**, then **Delete**.
+3. In **eUICCs**, select **Register**, enter the **EID**, and set **Counter value** to the noted value plus the number of packages the eUICC received after the backup, or more, such as plus `1000`.
+4. Select **Register**.

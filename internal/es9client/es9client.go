@@ -23,9 +23,10 @@ const (
 )
 
 const (
-	DefaultAdminProtocol = "gsma/rsp/v2.5.0"
+	DefaultAdminProtocol = "gsma/rsp/v2.1.0"
+	UserAgent            = "gsma-rsp-lpad"
 	contentTypeASN1      = "application/x-gsma-rsp-asn1"
-	contentTypeJSON      = "application/json"
+	contentTypeJSON      = "application/json;charset=UTF-8"
 	pathASN1             = "/gsma/rsp2/asn1"
 	pathJSON             = "/gsma/rsp2/es9plus/"
 	statusSuccess        = "Executed-Success"
@@ -36,6 +37,7 @@ var ErrUnexpectedResponse = errors.New("unexpected response alternative")
 type Failure struct {
 	Subject string
 	Reason  string
+	Message string
 	Code    int64
 	HTTP    int
 }
@@ -76,6 +78,7 @@ func (c *Client) httpClient() *http.Client {
 	return http.DefaultClient
 }
 
+// SGP.22 v3.1 section 6.2
 func (c *Client) do(ctx context.Context, path, contentType string, body []byte) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
@@ -83,6 +86,7 @@ func (c *Client) do(ctx context.Context, path, contentType string, body []byte) 
 	}
 
 	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("X-Admin-Protocol", c.adminProtocol())
 
 	resp, err := c.httpClient().Do(req)
@@ -127,6 +131,7 @@ func (c *Client) postJSON(ctx context.Context, function string, in, out any) (*F
 				StatusCodeData struct {
 					SubjectCode string `json:"subjectCode"`
 					ReasonCode  string `json:"reasonCode"`
+					Message     string `json:"message"`
 				} `json:"statusCodeData"`
 			} `json:"functionExecutionStatus"`
 		} `json:"header"`
@@ -138,7 +143,7 @@ func (c *Client) postJSON(ctx context.Context, function string, in, out any) (*F
 
 	st := header.Header.FunctionExecutionStatus
 	if st.Status != statusSuccess {
-		return &Failure{Subject: st.StatusCodeData.SubjectCode, Reason: st.StatusCodeData.ReasonCode}, nil
+		return &Failure{Subject: st.StatusCodeData.SubjectCode, Reason: st.StatusCodeData.ReasonCode, Message: st.StatusCodeData.Message}, nil
 	}
 
 	if out == nil {

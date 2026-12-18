@@ -8,7 +8,7 @@ The commands of the `smdpp` binary. The snap installs it as `ella-esim.smdpp`.
 
 ## `smdpp`
 
-Runs Ella eSIM.
+Runs Ella SM-DP+.
 
 - `--config` (string, optional): The path to the [configuration file](config_file.md). Default `smdpp.yaml`.
 

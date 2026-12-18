@@ -19,7 +19,7 @@ func generateKey(args []string, stdout, stderr io.Writer) error {
 	out := fs.String("out", "", "path of the PEM private key to write")
 	force := fs.Bool("force", false, "overwrite an existing file")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 

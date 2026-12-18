@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
-import { Link } from "@mui/material";
+import { Link, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { EimPackageStateChip } from "@/components/chips";
 import DetailTable, { type DetailColumn } from "@/components/DetailTable";
-import { eimPackageKindLabels, type EimPackage } from "@/queries/eim";
+import {
+  eimPackageKindLabels,
+  eimPackageReasonLabel,
+  type EimPackage,
+} from "@/queries/eim";
 import { formatTimestamp } from "@/utils/dates";
 
 export default function PackageTable({
@@ -32,7 +36,29 @@ export default function PackageTable({
       ),
     },
     { header: "Kind", cell: (p) => eimPackageKindLabels[p.kind] ?? p.kind },
-    { header: "State", cell: (p) => <EimPackageStateChip state={p.state} /> },
+    {
+      header: "State",
+      cell: (p) => {
+        const reason = eimPackageReasonLabel(p);
+        return (
+          <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
+            <EimPackageStateChip state={p.state} />
+            {reason && (
+              <Typography
+                variant="caption"
+                sx={{
+                  color: "text.secondary",
+                  whiteSpace: "normal",
+                  maxWidth: 220,
+                }}
+              >
+                {reason}
+              </Typography>
+            )}
+          </Stack>
+        );
+      },
+    },
     {
       header: "Counter value",
       cell: (p) => p.counter_value ?? "—",

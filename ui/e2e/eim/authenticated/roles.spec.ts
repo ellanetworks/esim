@@ -4,7 +4,7 @@ import { adminToken, json } from "../../api";
 import { AUDITOR, ROLES } from "../../roles";
 import { ensureEUICC } from "../api";
 
-const EID = "89049032123451234512345678900022";
+const EID = "89049032123451234512345678900265";
 
 let packageId = 0;
 
@@ -44,12 +44,17 @@ for (const [name, role] of Object.entries(ROLES)) {
       await expect(
         page.getByRole("region", { name: "eUICC", exact: true }),
       ).toContainText(EID);
-      for (const label of ["Download a Profile", "Queue PSMO", "Delete"]) {
+      for (const label of [
+        "Refresh profiles",
+        "Download a Profile",
+        "Device Settings",
+        "Delete",
+      ]) {
         const button = page.getByRole("button", { name: label, exact: true });
         if (writes) await expect(button).toBeEnabled();
         else await expect(button).toBeDisabled();
       }
-      const eco = page.getByRole("button", { name: "Queue eCO" });
+      const eco = page.getByRole("button", { name: "Manage eIMs" });
       await expect(eco).toBeDisabled();
       await eco.locator("..").hover();
       await expect(page.getByRole("tooltip")).toContainText(
@@ -92,7 +97,9 @@ test.describe("Auditor", () => {
 test.describe("Admin", () => {
   test("can queue eCOs, and reads the platform pages", async ({ page }) => {
     await page.goto(`/euiccs/${EID}`);
-    await expect(page.getByRole("button", { name: "Queue eCO" })).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: "Manage eIMs" }),
+    ).toBeEnabled();
 
     for (const [path, heading] of [
       ["/users", /^Users/],

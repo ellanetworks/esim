@@ -4,7 +4,7 @@ description: RESTful API reference for logging in to Ella eIM.
 
 # Authentication
 
-This section describes the RESTful API for user authentication.
+Authentication is how a user gets an access token for the API.
 
 ## Log In
 
@@ -18,7 +18,7 @@ This path logs a user in, returns an access token and sets the session cookie.
 
 | Field      | Type   | Required | Description |
 | ---------- | ------ | -------- | ----------- |
-| `email`    | string | Yes      | Email address, in any case. |
+| `email`    | string | Yes      | Email address. |
 | `password` | string | Yes      | Password. |
 
 ### Response Fields
@@ -55,7 +55,7 @@ This path returns a new access token for the session of the cookie.
 
 ## Log Out
 
-This path ends the session of the cookie, clears the cookie, and answers `204 No Content`. For a single sign-on session, it returns the identity provider's logout URL.
+This path ends the session of the cookie.
 
 | Method | Path                  |
 | ------ | --------------------- |
@@ -115,7 +115,7 @@ This path redirects the browser to the identity provider.
 
 | Name   | In    | Type   | Description |
 | ------ | ----- | ------ | ----------- |
-| `link` | query | string | `1` links the identity provider account to the user of the session cookie, and redirects to `/profile`, or `/profile?error=<error>`. |
+| `link` | query | string | `1` links the identity provider account to the user of the session cookie. |
 
 ## Return From the Identity Provider
 
@@ -124,23 +124,6 @@ This path is the redirect URL of the identity provider.
 | Method | Path                         |
 | ------ | ---------------------------- |
 | GET    | `/api/v1/auth/oidc/callback` |
-
-### Errors
-
-| Error                | Description |
-| -------------------- | ----------- |
-| `rate_limited`       | Too many logins from the address. |
-| `unavailable`        | Single sign-on is off, or the identity provider cannot be reached. |
-| `failed`             | The login expired, was already used or is invalid, the single sign-on settings changed during it, or the identity provider returned an error. |
-| `denied`             | The user or the identity provider refused access. |
-| `not_set_up`         | The identity provider gives no email, or no user has it and no group mapping is set. |
-| `email_not_verified` | The identity provider marks the email as not verified, or does not say and [`trust_unverified_email`](oidc.md#update-the-oidc-settings) is off. |
-| `linked_elsewhere`   | The user with the email is linked to another account at the identity provider. |
-| `link_required`      | The user has a password and must link the account from their profile. |
-| `no_group`           | None of the user's groups is mapped to a role. |
-| `groups_overage`     | The user is in too many groups for the identity provider to list them. |
-| `too_many_users`     | 50 users exist. |
-| `error`              | Internal error. |
 
 ## Session Cookie
 

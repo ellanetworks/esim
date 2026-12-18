@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiFetch, withQuery } from "@/queries/utils";
+import { ApiError, apiFetch, shouldRetry, withQuery } from "@/queries/utils";
 
 const stubFetch = (status: number, body: string, statusText = "") => {
   const fetchMock = vi.fn(
@@ -110,5 +110,18 @@ describe("withQuery", () => {
     expect(withQuery("/api/v1/users", { search: "a+b@example.com" })).toBe(
       "/api/v1/users?search=a%2Bb%40example.com",
     );
+  });
+});
+
+describe("shouldRetry", () => {
+  it("does not retry a client error", () => {
+    expect(shouldRetry(0, new ApiError("http", "Not found", 404))).toBe(false);
+    expect(shouldRetry(0, new ApiError("forbidden", "No", 403))).toBe(false);
+  });
+
+  it("retries a server or network error a few times", () => {
+    expect(shouldRetry(0, new ApiError("http", "Boom", 500))).toBe(true);
+    expect(shouldRetry(0, new ApiError("network", "Down"))).toBe(true);
+    expect(shouldRetry(3, new ApiError("http", "Boom", 500))).toBe(false);
   });
 });

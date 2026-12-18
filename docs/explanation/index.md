@@ -1,6 +1,6 @@
 # Explanation
 
-These explanations provide context on how Ella eSIM works.
+These explanations provide context on how Ella SM-DP+ works.
 
 - [Architecture](architecture.md)
 - [Security](security.md)

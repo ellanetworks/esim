@@ -1,14 +1,14 @@
 ---
-description: Reference for observability features in Ella eSIM.
+description: Reference for observability features in Ella SM-DP+.
 ---
 
 # Observability
 
-Ella eSIM supports four observability pillars: Metrics, Logs, Traces, and Profiles.
+Ella SM-DP+ supports four observability pillars: Metrics, Logs, Traces, and Profiles.
 
 ## 1. Metrics
 
-Ella eSIM exposes [Prometheus](https://prometheus.io/) metrics. See the [metrics API](api/metrics.md).
+Ella SM-DP+ exposes [Prometheus](https://prometheus.io/) metrics. See the [metrics API](api/metrics.md).
 
 ### Default Go metrics
 
@@ -16,7 +16,7 @@ Go runtime and process metrics, with the `go_` and `process_` prefixes.
 
 ### Custom metrics
 
-Ella eSIM metrics, with the `ellaesim_` prefix.
+Ella SM-DP+ metrics, with the `ellaesim_` prefix.
 
 | Metric | Description | Type |
 | --- | --- | --- |
@@ -35,18 +35,18 @@ Ella eSIM metrics, with the `ellaesim_` prefix.
 | `ellaesim_es12_request_duration_seconds` | Duration of ES12 requests to SM-DSs, labeled by `function`. | Histogram |
 | `ellaesim_profile_installations_total` | Profile installations reported by eUICCs, labeled by `result`. | Counter |
 | `ellaesim_api_request_duration_seconds` | Duration of API requests, labeled by `method`, `route` and `code`. | Histogram |
-| `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, or a [login error](api/auth.md#errors). | Counter |
+| `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, `rate_limited`, `unavailable`, `failed`, `denied`, `not_set_up`, `email_not_verified`, `linked_elsewhere`, `link_required`, `no_group`, `groups_overage`, `too_many_users` or `error`. | Counter |
 | `ellaesim_database_query_duration_seconds` | Duration of database calls, labeled by `pool`. | Histogram |
 | `ellaesim_database_query_errors_total` | Failed database calls, labeled by `pool`. | Counter |
 | `ellaesim_database_storage_bytes` | Size of the database on disk, labeled by `file`. | Gauge |
 | `ellaesim_ready_check` | 1 when a readiness check passes, labeled by `check`. | Gauge |
-| `ellaesim_encryption_node_locked` | 1 when Ella eSIM is locked. | Gauge |
+| `ellaesim_encryption_node_locked` | 1 when Ella SM-DP+ is locked. | Gauge |
 | `ellaesim_encryption_key_available` | 1 when the encryption key is available. | Gauge |
 | `ellaesim_encryption_undecryptable_reads_total` | Secrets that could not be decrypted. | Counter |
 
 ## 2. Logs
 
-Ella eSIM produces two types of logs:
+Ella SM-DP+ produces two types of logs:
 
  - **System Logs**: General operational information about the system.
  - **Audit Logs**: Logs of user and system actions for security and compliance. You can view audit logs and manage their retention via the [API](api/audit_logs.md) and the Web UI.
@@ -57,8 +57,8 @@ Each audit record is written to standard output as an `audit event` log line.
 
 ## 3. Traces
 
-Ella eSIM exports [OpenTelemetry](https://opentelemetry.io/) traces over [OTLP (gRPC)](https://opentelemetry.io/docs/specs/otlp/) for API requests, ES9+, ES2+ and ES12 functions, ES2+ notifications and database queries. See the [configuration file](config_file.md).
+Ella SM-DP+ exports [OpenTelemetry](https://opentelemetry.io/) traces over [OTLP (gRPC)](https://opentelemetry.io/docs/specs/otlp/) for API requests, ES9+, ES2+ and ES12 functions, ES2+ notifications and database queries. See the [configuration file](config_file.md).
 
 ## 4. Profiles
 
-Ella eSIM exposes the [net/http/pprof](https://pkg.go.dev/net/http/pprof) API. See the [pprof API](api/pprof.md).
+Ella SM-DP+ exposes the [net/http/pprof](https://pkg.go.dev/net/http/pprof) API. See the [pprof API](api/pprof.md).

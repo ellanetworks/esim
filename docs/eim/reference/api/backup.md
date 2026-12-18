@@ -4,7 +4,7 @@ description: RESTful API reference for managing database backups.
 
 # Backup
 
-The backup archive holds the secrets encrypted, but not the encryption key. Store and transfer it encrypted.
+A backup is an archive of the Ella eIM database.
 
 ## Create a Backup
 
@@ -20,4 +20,4 @@ None
 
 ### Sample Response
 
-The response contains the backup file as a downloadable attachment.
+The response is the backup file, such as `eim-backup-20261104T120000Z.tar.gz`, as an attachment.

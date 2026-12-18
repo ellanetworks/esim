@@ -1,14 +1,13 @@
 ---
-description: Step-by-step instructions to upgrade Ella eSIM to a new release.
+description: Step-by-step instructions to upgrade Ella SM-DP+ to a new release.
 ---
 
 # Upgrade
 
-This guide upgrades Ella eSIM to a new release.
+This guide upgrades Ella SM-DP+ to a new release.
 
 ## Prerequisites
 
-- **Ella eSIM**: installed, as in [Install](install.md).
 - **Target release**: its version, such as `v0.0.2`.
 
 ## 1. Upgrade
@@ -73,7 +72,7 @@ This guide upgrades Ella eSIM to a new release.
     cd ella-smdpp-linux-amd64
     ```
 
-    Stop Ella eSIM, then start it:
+    Stop Ella SM-DP+, then start it:
 
     ```sh
     ./smdpp --config smdpp.yaml

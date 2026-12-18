@@ -23,6 +23,12 @@ type Status struct {
 	Reason  string
 }
 
+type RelayedStatus struct {
+	Subject string
+	Reason  string
+	Message string
+}
+
 var undefinedStatus = Status{Subject: "8", Reason: "4.2"}
 
 // SGP.32 v1.3 section 6.3.2.1
@@ -64,6 +70,18 @@ func ESipaCode(f Function, s Status) int64 {
 	}
 
 	return codeUndefined
+}
+
+// SGP.32 v1.3 section 5.14.1
+// SGP.32 v1.3 section 5.14.2
+// SGP.32 v1.3 section 5.14.3
+// SGP.32 v1.3 section 5.14.8
+func relayedStatus(failure *es9client.Failure) *RelayedStatus {
+	if failure == nil || failure.HTTP != 0 || failure.Subject == "" {
+		return nil
+	}
+
+	return &RelayedStatus{Subject: failure.Subject, Reason: failure.Reason, Message: failure.Message}
 }
 
 func relayCode(f Function, failure *es9client.Failure) int64 {

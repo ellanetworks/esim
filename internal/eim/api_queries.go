@@ -21,7 +21,7 @@ type Registration struct {
 }
 
 func (m *EIM) Register(ctx context.Context, r Registration) error {
-	if _, err := ParseEID(r.EID); err != nil {
+	if err := checkEID(r.EID); err != nil {
 		return err
 	}
 

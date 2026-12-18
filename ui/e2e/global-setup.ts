@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
+import { AUTH_DIR } from "./api";
 
 export default function globalSetup() {
-  rmSync("e2e/.auth", { recursive: true, force: true });
+  rmSync(AUTH_DIR, { recursive: true, force: true });
 }

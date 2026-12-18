@@ -4,7 +4,7 @@ description: RESTful API reference for managing profiles and their download orde
 
 # Profiles
 
-A profile is the subscription of one subscriber, generated from a [profile type](profile_types.md). A download order lets one eUICC download a profile.
+A profile is the subscription of one subscriber, generated from a [profile type](profile_types.md) and released for download by a download order.
 
 ## List Profiles
 
@@ -63,14 +63,14 @@ This path creates a new profile.
 - `imsi` (string): The IMSI.
 - `mnc_length` (int): The number of digits of the MNC in the IMSI.
 - `profile_type` (string): The name of the profile type.
-- `ki` (string): The subscriber key, 32 hexadecimal digits.
-- `opc` (string): The operator variant key OPc, 32 hexadecimal digits.
-- `last_used_sqn` (int, optional): The highest SQN already used for the subscriber. Defaults to `0`.
-- `msisdn` (string, optional): The MSISDN. Required when the profile type has an ISIM.
+- `ki` (string): The subscriber key, in hexadecimal.
+- `opc` (string): The operator variant key OPc, in hexadecimal.
+- `last_used_sqn` (int, optional): The highest SQN already used for the subscriber. Default `0`.
+- `msisdn` (string, optional): The MSISDN.
 - `ims_domain` (string, optional): The IMS home network domain name.
 - `suci` (object, optional): The home network public key: `key_id` (int), `public_key` (string, hexadecimal) and `routing_indicator` (string).
-- `pin1` (string, optional): PIN1. Defaults to `0000`.
-- `puk1`, `pin2`, `puk2`, `adm1` (string, optional): Generated when absent.
+- `pin1` (string, optional): PIN1. Default `0000`.
+- `puk1`, `pin2`, `puk2`, `adm1` (string, optional): PUK1, PIN2, PUK2 and ADM1. Default: generated.
 
 ### Sample Response
 
@@ -175,7 +175,7 @@ This path releases a profile for download.
 
 - `eid` (string, optional): The EID of the only eUICC that may download the profile.
 - `confirmation_code` (string, optional): The code the end user enters to download the profile.
-- `expires_at` (string, optional): The RFC 3339 time at which the order expires, in the future. Downloads of an expired order fail with `8.8.5` `4.10`. Default: the order does not expire.
+- `expires_at` (string, optional): The expiry time of the order, in RFC 3339. Default: none.
 
 ### Sample Response
 
@@ -314,8 +314,6 @@ This path returns the download progress notifications of a profile to the ES2+ c
 ```
 
 ## Profile States
-
-The states of a profile, from creation to installation.
 
 | State         | Description |
 | ------------- | ----------- |

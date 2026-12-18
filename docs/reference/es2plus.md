@@ -1,5 +1,5 @@
 ---
-description: Paths, status codes, notifications and limits of the ES2+ interface of Ella eSIM.
+description: Paths, status codes, notifications and limits of the ES2+ interface of Ella SM-DP+.
 ---
 
 # ES2+
@@ -8,7 +8,7 @@ The paths, status codes, notifications and limits of the ES2+ interface, which o
 
 ## Paths
 
-Ella eSIM serves these paths on the [`es2plus` listener](config_file.md).
+Ella SM-DP+ serves these paths on the [`es2plus` listener](config_file.md).
 
 | Function | Method | Path |
 | -------- | ------ | ---- |
@@ -17,7 +17,7 @@ Ella eSIM serves these paths on the [`es2plus` listener](config_file.md).
 | CancelOrder | POST | `/gsma/rsp2/es2plus/cancelOrder` |
 | ReleaseProfile | POST | `/gsma/rsp2/es2plus/releaseProfile` |
 
-Ella eSIM calls this path on the `notification_url` of the [ES2+ client](api/es2plus_clients.md).
+Ella SM-DP+ calls this path on the `notification_url` of the [ES2+ client](api/es2plus_clients.md).
 
 | Function | Method | Path |
 | -------- | ------ | ---- |

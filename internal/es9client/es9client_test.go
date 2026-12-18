@@ -43,26 +43,28 @@ func TestHTTPFailure(t *testing.T) {
 }
 
 func TestJSONStatusFailure(t *testing.T) {
-	var gotPath, gotProtocol, gotType string
+	var gotPath, gotProtocol, gotType, gotAgent string
 
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotProtocol, gotType = r.URL.Path, r.Header.Get("X-Admin-Protocol"), r.Header.Get("Content-Type")
+		gotPath, gotProtocol, gotType, gotAgent = r.URL.Path, r.Header.Get("X-Admin-Protocol"), r.Header.Get("Content-Type"),
+			r.Header.Get("User-Agent")
 
-		_, _ = w.Write([]byte(`{"header":{"functionExecutionStatus":{"status":"Failed","statusCodeData":{"subjectCode":"8.1","reasonCode":"3.8"}}}}`))
+		_, _ = w.Write([]byte(`{"header":{"functionExecutionStatus":{"status":"Failed","statusCodeData":{"subjectCode":"8.1","reasonCode":"3.8",` +
+			`"message":"refused"}}}}`))
 	})
-	c.AdminProtocol = "gsma/rsp/v3.1.0"
 
 	f, err := c.CancelSession(t.Context(), &rspasn1.CancelSessionRequestEs9{TransactionID: []byte{0xab}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if f == nil || f.Subject != "8.1" || f.Reason != "3.8" || f.Error() != "8.1/3.8" {
+	if f == nil || f.Subject != "8.1" || f.Reason != "3.8" || f.Message != "refused" || f.Error() != "8.1/3.8" {
 		t.Fatalf("failure = %+v", f)
 	}
 
-	if gotPath != "/gsma/rsp2/es9plus/cancelSession" || gotProtocol != "gsma/rsp/v3.1.0" || gotType != "application/json" {
-		t.Fatalf("request path %q, protocol %q, content type %q", gotPath, gotProtocol, gotType)
+	if gotPath != "/gsma/rsp2/es9plus/cancelSession" || gotProtocol != "gsma/rsp/v2.1.0" || gotType != "application/json;charset=UTF-8" ||
+		gotAgent != "gsma-rsp-lpad" {
+		t.Fatalf("request path %q, protocol %q, content type %q, user agent %q", gotPath, gotProtocol, gotType, gotAgent)
 	}
 }
 

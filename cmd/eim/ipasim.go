@@ -90,7 +90,7 @@ func ipaSimInit(args []string, stdout, stderr io.Writer) error {
 	ciCert := fs.String("ci-cert", "", "path to the test CI certificate (PEM or DER)")
 	force := fs.Bool("force", false, "overwrite an existing state file")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -274,7 +274,7 @@ func ipaSimAddEim(args []string, stdout, stderr io.Writer) error {
 	state := stateFlag(fs)
 	configData := fs.String("config-data", "", "path to the eIM Configuration Data, as written by \"eim config-data export\" (hex or DER)")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -382,7 +382,7 @@ func ipaSimPoll(args []string, stdout, stderr io.Writer) error {
 	eimURL := fs.String("eim", "", "ESipa URL of the eIM, such as https://eim.example.com:5051; default: from the eIM Configuration Data")
 	direct := fs.Bool("direct", false, "download profiles from the SM-DP+ directly, not through the eIM")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -518,7 +518,7 @@ func ipaSimProfiles(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	state := stateFlag(fs)
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 

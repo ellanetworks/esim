@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,10 +39,10 @@ type testNode struct {
 func newTestNode(t *testing.T, previous *keymanager.KeySource) *testNode {
 	t.Helper()
 
-	return newSchemaNode(t, db.SMDP, previous)
+	return newProductNode(t, db.SMDP, "smdpp", previous)
 }
 
-func newSchemaNode(t *testing.T, schema db.Schema, previous *keymanager.KeySource) *testNode {
+func newProductNode(t *testing.T, schema db.Schema, product string, previous *keymanager.KeySource) *testNode {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -67,7 +68,7 @@ func newSchemaNode(t *testing.T, schema db.Schema, previous *keymanager.KeySourc
 	n := &testNode{db: d, keys: keys, keyPath: keyPath, path: filepath.Join(dir, "esim.db")}
 	n.svc = &encryptionService{
 		db: d, keys: keys, scratch: filepath.Join(dir, "scratch"), now: time.Now,
-		logger: slog.New(slog.DiscardHandler), changed: func(context.Context) { n.changes++ },
+		logger: slog.New(slog.DiscardHandler), changed: func(context.Context) { n.changes++ }, product: product,
 	}
 
 	return n
@@ -439,7 +440,7 @@ func TestRestoreKeepsTheAuditLogs(t *testing.T) {
 func TestRestoreAcrossProducts(t *testing.T) {
 	t.Parallel()
 
-	eim := newSchemaNode(t, db.EIM, nil)
+	eim := newProductNode(t, db.EIM, "eim", nil)
 
 	if err := eim.db.CreateManagedEUICC(t.Context(), db.ManagedEUICC{EID: "89049032123451234512345678901235", CounterValue: 7}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -447,17 +448,34 @@ func TestRestoreAcrossProducts(t *testing.T) {
 
 	archive := eim.backup(t)
 
-	if err := newTestNode(t, nil).svc.Restore(t.Context(), bytes.NewReader(archive)); !errors.Is(err, api.ErrInvalidBackup) {
+	if err := newTestNode(t, nil).svc.Restore(t.Context(), bytes.NewReader(archive)); !errors.Is(err, api.ErrInvalidBackup) ||
+		!strings.Contains(err.Error(), "a backup of the eim application") {
 		t.Fatalf("restore of an eIM backup on an SM-DP+ = %v", err)
 	}
 
-	if err := newSchemaNode(t, db.EIM, nil).svc.Restore(t.Context(), bytes.NewReader(newTestNode(t, nil).backup(t))); !errors.Is(err, api.ErrInvalidBackup) {
+	names := map[string]bool{}
+
+	rewrite(t, archive, func(name string, body []byte) []byte {
+		names[name] = true
+
+		if name == "manifest.json" && !bytes.Contains(body, []byte(`"product": "eim"`)) {
+			t.Errorf("manifest %s", body)
+		}
+
+		return body
+	})
+
+	if !names["eim.db"] {
+		t.Fatalf("eIM backup files %v", names)
+	}
+
+	if err := newProductNode(t, db.EIM, "eim", nil).svc.Restore(t.Context(), bytes.NewReader(newTestNode(t, nil).backup(t))); !errors.Is(err, api.ErrInvalidBackup) {
 		t.Fatalf("restore of an SM-DP+ backup on an eIM = %v", err)
 	}
 
 	previous := keymanager.KeySource{Type: keymanager.TypeFile, Path: eim.keyPath}
 
-	other := newSchemaNode(t, db.EIM, &previous)
+	other := newProductNode(t, db.EIM, "eim", &previous)
 	if err := other.svc.Restore(t.Context(), bytes.NewReader(archive)); err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,12 @@
 ---
-description: How Ella eSIM fits in Remote SIM Provisioning, how a profile download works, and how it is built.
+description: How Ella SM-DP+ fits in Remote SIM Provisioning, how a profile download works, and how it is built.
 ---
 
 # Architecture
 
 ## Remote SIM Provisioning
 
-Ella eSIM is an SM-DP+: the server that prepares eSIM profiles and delivers them to phones. The phone's Local Profile Assistant (LPA) relays messages between Ella eSIM and the eSIM chip (eUICC). Operators order profiles through the UI, the API or ES2+.
+Ella SM-DP+ is the server that prepares eSIM profiles and delivers them to phones. The phone's Local Profile Assistant (LPA) relays messages between Ella SM-DP+ and the eSIM chip (eUICC). Operators order profiles through the UI, the API or ES2+.
 
 <figure markdown="span">
   ![Remote SIM Provisioning](../images/esim_arch.svg){ width="700" }
@@ -15,7 +15,7 @@ Ella eSIM is an SM-DP+: the server that prepares eSIM profiles and delivers them
 
 ## Profile download
 
-A profile download moves a subscriber's eSIM profile from Ella eSIM to the eUICC. The steps follow SGP.22.
+A profile download moves a subscriber's eSIM profile from Ella SM-DP+ to the eUICC. The steps follow SGP.22.
 
 ### Order
 
@@ -25,15 +25,15 @@ The operator gives the end user an activation code, often as a QR code. It tells
 
 ### Authentication
 
-The eUICC and Ella eSIM prove their identity to each other with certificates. Each side trusts certificates from a certificate issuer (CI). See [Security](security.md).
+The eUICC and Ella SM-DP+ prove their identity to each other with certificates. Each side trusts certificates from a certificate issuer (CI). See [Security](security.md).
 
 ### Eligibility
 
-Ella eSIM finds the order and checks that this eUICC may download it. The LPA asks the end user for consent.
+Ella SM-DP+ finds the order and checks that this eUICC may download it. The LPA asks the end user for consent.
 
 ### Binding
 
-Ella eSIM encrypts each profile once, when it is created. At binding, it adds the keys to decrypt it, readable by this eUICC only, and signs the package. The profile becomes `downloaded`.
+Ella SM-DP+ encrypts each profile once, when it is created. At binding, it adds the keys to decrypt it, readable by this eUICC only, and signs the package. The profile becomes `downloaded`.
 
 With an [HSM](../how_to/use_an_hsm.md), the signing and key agreement keys stay on the HSM.
 
@@ -53,10 +53,10 @@ However, a phone's eSIM chip only accepts profiles from servers that the GSMA ha
 - **A GSMA-approved SM-DP+** that delivers the profiles. GSMA has an expensive and opaque audit process to approve eSIM operators.
 - **A private SM-DP+** that delivers the profiles. This requires eUICCs that trust the private SM-DP+'s certificate issuer, such as test eUICCs or eUICCs built for the operator.
 
-Ella eSIM can serve as either: a private SM-DP+, or a GSMA-approved one once the GSMA has audited the operator that runs it and issued its certificates.
+Ella SM-DP+ can serve as either: a private SM-DP+, or a GSMA-approved one once the GSMA has audited the operator that runs it and issued its certificates.
 
 IoT devices have no user to start a download. They need an eIM as well, which tells them which profiles to download and enable. Ella eSIM's [eIM](../eim/explanation/architecture.md) does this, and needs no GSMA certificate.
 
 ## A single binary
 
-Ella eSIM is one binary that embeds its web UI, its HTTP API and its SQLite database.
+Ella SM-DP+ is one binary that embeds its web UI, its HTTP API and its SQLite database.

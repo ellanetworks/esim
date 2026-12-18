@@ -24,13 +24,15 @@ const PEM_INPUT = {
 const counterProblem = counterError(MAX_REGISTER_COUNTER);
 
 export default function RegisterEUICCDialog({
+  initialEid = "",
   onClose,
 }: {
+  initialEid?: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const { showSnackbar } = useSnackbar();
-  const [eid, setEid] = useState("");
+  const [eid, setEid] = useState(initialEid);
   const [counter, setCounter] = useState("");
   const [euiccCert, setEuiccCert] = useState("");
   const [eumCert, setEumCert] = useState("");

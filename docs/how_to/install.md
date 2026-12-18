@@ -1,5 +1,5 @@
 ---
-description: Install Ella eSIM with snap, Docker, Kubernetes, or a binary.
+description: Install Ella SM-DP+ with snap, Docker, Kubernetes, or a binary.
 ---
 
 # Install
@@ -100,7 +100,7 @@ Choose one of the installation methods below.
     cd ella-smdpp-linux-amd64
     ```
 
-    Start Ella eSIM:
+    Start Ella SM-DP+:
 
     ```sh
     ./smdpp --config smdpp.yaml

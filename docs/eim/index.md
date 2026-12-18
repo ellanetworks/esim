@@ -10,7 +10,7 @@ description: An eIM for remote eSIM management of IoT devices - easy to operate,
 
 **Ella eIM** manages the eSIM profiles of IoT devices over the air. It is an eIM for GSMA SGP.32 IoT Remote SIM Provisioning.
 
-The eIM works with any SM-DP+: [Ella eSIM's SM-DP+](../index.md) or a third-party one. Use it with the Ella SM-DP+ to run both ends of IoT provisioning yourself, or on its own to manage devices whose profiles come from an operator's SM-DP+.
+The eIM works with any SM-DP+: [Ella SM-DP+](../index.md) or a third-party one. Use it with the Ella SM-DP+ to run both ends of IoT provisioning yourself, or on its own to manage devices whose profiles come from an operator's SM-DP+.
 
 ## Key features
 

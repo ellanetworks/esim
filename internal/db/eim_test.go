@@ -9,7 +9,7 @@ import (
 
 const (
 	testManagedEID    = "89049032123451234512345678901235"
-	unknownManagedEID = "89049032123451234512345678901299"
+	unknownManagedEID = "89049032123451234512345678901332"
 )
 
 func openEIM(t *testing.T) (*DB, string) {
@@ -140,7 +140,7 @@ func TestManagedEUICC(t *testing.T) {
 		t.Fatalf("updated eUICC = %+v", e)
 	}
 
-	if err := d.UpdateManagedEUICC(ctx, "89049032123451234512345678900000", ManagedEUICCUpdate{Seen: true}, time.Now()); !errors.Is(err, ErrNotFound) {
+	if err := d.UpdateManagedEUICC(ctx, "89049032123451234512345678900071", ManagedEUICCUpdate{Seen: true}, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update unknown = %v", err)
 	}
 
@@ -194,7 +194,7 @@ func TestQueueEimPackageCounter(t *testing.T) {
 		t.Fatalf("past the maximum = %v", err)
 	}
 
-	if _, err := d.QueueEimPackage(ctx, NewEimPackage{EID: "89049032123451234512345678900000", Kind: EimPackagePSMO, TransactionID: []byte{6}},
+	if _, err := d.QueueEimPackage(ctx, NewEimPackage{EID: "89049032123451234512345678900071", Kind: EimPackagePSMO, TransactionID: []byte{6}},
 		func(ManagedEUICC, int64) ([]byte, error) { return []byte{1}, nil }, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown EID = %v", err)
 	}
@@ -246,8 +246,13 @@ func TestNextEimPackage(t *testing.T) {
 		t.Fatalf("first delivery = %+v", p)
 	}
 
-	if p := next(); p.ID != data.ID || p.Deliveries != 2 {
-		t.Fatalf("redelivery = %+v", p)
+	if _, err := d.NextEimPackage(ctx, testManagedEID, testBackground, time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("concurrent poll = %v", err)
+	}
+
+	if p, err := d.NextEimPackage(ctx, testManagedEID, testBackground, time.Now().Add(EimPackageClaim)); err != nil || p.ID != data.ID ||
+		p.Deliveries != 2 {
+		t.Fatalf("redelivery = %+v, %v", p, err)
 	}
 
 	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
@@ -533,5 +538,45 @@ func TestEimNotifications(t *testing.T) {
 
 	if err := d.StoreEimNotifications(ctx, "", []NewEimNotification{{SeqNumber: 1, DER: []byte{1}, Destination: "a"}}, now); err != nil {
 		t.Fatalf("Notification of an unidentified eUICC: %v", err)
+	}
+}
+
+func TestEimPackageDeliveryLimit(t *testing.T) {
+	d, _ := openEIM(t)
+	ctx := t.Context()
+
+	newManaged(t, d, ManagedEUICC{})
+
+	first := queue(t, d, EimPackagePSMO, 1)
+	second := queue(t, d, EimPackagePSMO, 2)
+	now := time.Now()
+
+	for i := range MaxEimPackageDeliveries {
+		now = now.Add(EimPackageClaim)
+
+		if p, err := d.NextEimPackage(ctx, testManagedEID, testBackground, now); err != nil || p.ID != first.ID || p.Deliveries != i+1 {
+			t.Fatalf("delivery %d = %+v, %v", i+1, p, err)
+		}
+	}
+
+	now = now.Add(EimPackageClaim)
+
+	if p, err := d.NextEimPackage(ctx, testManagedEID, testBackground, now); err != nil || p.ID != second.ID {
+		t.Fatalf("after the delivery limit = %+v, %v", p, err)
+	}
+
+	p, err := d.GetEimPackage(ctx, first.ID)
+	if err != nil || p.State != EimPackageFailed || p.Reason != EimPackageDeliveryLimit || !p.UnsignedFailure {
+		t.Fatalf("package over the delivery limit = %+v, %v", p, err)
+	}
+
+	if _, err := d.RecordEimResult(ctx, NewEimResult{EimResult: EimResult{
+		EID: testManagedEID, PackageID: first.ID, Kind: EimResultEuiccPackage, DER: []byte{1}, Verified: true, Outcome: []byte(`{}`),
+	}, State: EimPackageDone}, now); err != nil {
+		t.Fatalf("late verified result = %v", err)
+	}
+
+	if p, err = d.GetEimPackage(ctx, first.ID); err != nil || p.State != EimPackageDone || p.Reason != "" {
+		t.Fatalf("package after its late result = %+v, %v", p, err)
 	}
 }

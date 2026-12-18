@@ -46,7 +46,7 @@ func labCerts(args []string, stdout, stderr io.Writer) error {
 	dppbPublic := fs.String("dppb-public-key", "", "path to the public key (PEM or DER) of an SK.DPpb.ECDSA held elsewhere, "+
 		"such as on an HSM: no dppb.key is written")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 

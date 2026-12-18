@@ -4,13 +4,16 @@ import type {
   EimPackage,
   EimPackageDetail,
   EUICC,
+  EUICCProfiles,
+  ProfileOperation,
 } from "@/queries/eim";
 import { page } from "@/test/fixtures";
 import { json, stubApi } from "@/test/render";
 
-export const EID = "89049032123451234512345678900001";
-export const OTHER_EID = "89049032123451234512345678901299";
+export const EID = "89049032123451234512345678900168";
+export const OTHER_EID = "89049032123451234512345678901332";
 export const ICCID = "8901000000000000001";
+export const OTHER_ICCID = "8901000000000000019";
 
 export const PEM =
   "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
@@ -83,6 +86,13 @@ export const listed: EimPackageDetail = {
           service_provider_name: "Ella",
           fallback_attribute: true,
         },
+        {
+          iccid: OTHER_ICCID,
+          state: "disabled",
+          class: "test",
+          name: "Ella Test",
+          fallback_attribute: false,
+        },
       ],
       der: "vy0DAgEB",
     },
@@ -104,17 +114,67 @@ export interface Call {
   body?: unknown;
 }
 
+export const inventory = (): EUICCProfiles => ({
+  listed_at: "2026-12-02T09:05:00.000Z",
+  profiles: [
+    {
+      iccid: ICCID,
+      isdp_aid: "A0000005591010FFFFFFFF8900001100",
+      state: "enabled",
+      class: "operational",
+      name: "Ella IoT",
+      service_provider_name: "Ella",
+      fallback_attribute: true,
+      updated_at: "2026-12-02T09:05:00.000Z",
+      source: "list",
+      source_package_id: 2,
+      pending: [],
+    },
+    {
+      iccid: OTHER_ICCID,
+      state: "disabled",
+      class: "test",
+      name: "Ella Test",
+      fallback_attribute: false,
+      updated_at: "2026-12-02T09:10:00.000Z",
+      source: "result",
+      source_package_id: 5,
+      pending: [],
+    },
+  ],
+});
+
+const PSMO_OPERATIONS: Record<string, ProfileOperation> = {
+  enable: "enable",
+  disable: "disable",
+  delete: "delete",
+  set_fallback_attribute: "set_fallback_attribute",
+  unset_fallback_attribute: "unset_fallback_attribute",
+};
+
 export interface EimApi {
   packages?: EimPackage[];
+  profiles?: EUICCProfiles;
+  euiccPatch?: Partial<EUICC>;
   deleteStatus?: number;
 }
 
-export const serveEim = ({ packages, deleteStatus = 200 }: EimApi = {}) => {
+export const serveEim = ({
+  packages,
+  profiles = inventory(),
+  euiccPatch = {},
+  deleteStatus = 200,
+}: EimApi = {}) => {
   const all = packages ?? [
     pkg(4, { kind: "download", state: "queued", counter_value: undefined }),
     pkg(3, { state: "queued" }),
     pkg(2),
-    pkg(1, { kind: "eco", state: "failed" }),
+    pkg(1, {
+      kind: "eco",
+      state: "failed",
+      reason: "delivery_limit",
+      deliveries: 3,
+    }),
   ];
   const calls: Call[] = [];
   const record = (url: URL, init?: RequestInit) =>
@@ -150,10 +210,26 @@ export const serveEim = ({ packages, deleteStatus = 200 }: EimApi = {}) => {
                 "The eUICC has eIM Packages that are queued or waiting for a result",
             });
       }
-      return json(200, { result: euicc });
+      return json(200, { result: { ...euicc, ...euiccPatch } });
     },
+    [`/api/v1/euiccs/${EID}/profiles`]: () => json(200, { result: profiles }),
     [`/api/v1/euiccs/${EID}/psmos`]: (url, init) => {
       record(url, init);
+      const body = JSON.parse(String(init?.body)) as {
+        psmos: Record<string, { iccid?: string }>[];
+      };
+      for (const psmo of body.psmos) {
+        for (const [name, args] of Object.entries(psmo)) {
+          const operation = PSMO_OPERATIONS[name];
+          if (!operation) continue;
+          const target = profiles.profiles.find((p) =>
+            operation === "unset_fallback_attribute"
+              ? p.fallback_attribute
+              : p.iccid === args.iccid,
+          );
+          target?.pending.push({ package_id: 9, operation, state: "queued" });
+        }
+      }
       return queued(9, "psmo");
     },
     [`/api/v1/euiccs/${EID}/ecos`]: (url, init) => {

@@ -145,7 +145,7 @@ sudo snap start --enable ella-esim.eimd
 
 ## 5. Create a profile on the SM-DP+
 
-Open your browser and navigate to `http://10.0.0.10:5040/`. The **Initialize Ella eSIM** page opens. Enter an email and a password, and click **Create**.
+Open your browser and navigate to `http://10.0.0.10:5040/`. The **Initialize Ella SM-DP+** page opens. Enter an email and a password, and click **Create**.
 
 Go to the **Profile Types** page, and click **Create**. Create a profile type with the following values:
 
@@ -224,28 +224,11 @@ In the eIM, on the **eUICCs** page, click **Register**. Set **EID** to `89049032
 
 The eUICC shows in the list.
 
-Make the simulated IoT device poll the eIM:
-
-```shell
-sudo ella-esim.eim ipa-sim poll \
-  -state /var/snap/ella-esim/common/ipa-sim/euicc.json \
-  -eim https://eim.example.com:5051
-```
-
-You should see the following output:
-
-```
-sent the eUICC data to the eIM
-no eIM Package left
-```
-
-Refresh the **eUICCs** page. The **Last seen** column of the eUICC shows the time of the poll.
-
 ## 9. Download the profile
 
 Click the eUICC, then click **Download a Profile**. Keep **Activation code** selected, paste the activation code of step 5 in **Activation code**, and click **Queue**.
 
-The **Downloads** section shows the download, in the **Queued** state.
+The **Packages** section shows the download, in the **Queued** state.
 
 Make the simulated IoT device poll the eIM:
 
@@ -259,39 +242,19 @@ You should see the following output:
 
 ```
 downloaded and installed the profile 8900010100000000017
+sent the eUICC data to the eIM
 no eIM Package left
 ```
 
-Refresh the page of the eUICC. The download is in the **Done** state.
+On the page of the eUICC, in the **Packages** section, the download is in the **Done** state. The **Profiles** section shows the profile `8900010100000000017`, named `private-5g`, in the **Disabled** state.
 
 In the SM-DP+, go to the **Profiles** page. The profile is in the **Installed** state.
 
-## 10. List the profiles of the eUICC
+## 10. Enable the profile
 
-In the eIM, on the page of the eUICC, click **Queue PSMO**. Keep **List profiles** as the **Operation**, and click **Queue**.
+In the eIM, on the page of the eUICC, click the **Enable** icon of the profile in the **Profiles** section, and click **Queue**.
 
-Make the simulated IoT device poll the eIM:
-
-```shell
-sudo ella-esim.eim ipa-sim poll \
-  -state /var/snap/ella-esim/common/ipa-sim/euicc.json \
-  -eim https://eim.example.com:5051
-```
-
-You should see the following output:
-
-```
-ran an eUICC Package: listProfileInfo ok
-no eIM Package left
-```
-
-Refresh the page of the eUICC. The **Profiles** section shows the profile `8900010100000000017`, named `private-5g`, in the **Disabled** state.
-
-## 11. Enable the profile
-
-Click **Queue PSMO**. Set **Operation** to **Enable profile** and **ICCID** to `8900010100000000017`, and click **Queue**.
-
-Click **Queue PSMO** again. Keep **List profiles** as the **Operation**, and click **Queue**.
+The **Packages** section shows the PSMO, in the **Queued** state.
 
 Make the simulated IoT device poll the eIM:
 
@@ -305,11 +268,10 @@ You should see the following output:
 
 ```
 ran an eUICC Package: enable ok
-ran an eUICC Package: listProfileInfo ok
 no eIM Package left
 ```
 
-Refresh the page of the eUICC. The **Profiles** section shows the profile in the **Enabled** state.
+On the page of the eUICC, the **Profiles** section shows the profile in the **Enabled** state.
 
 !!! success
 

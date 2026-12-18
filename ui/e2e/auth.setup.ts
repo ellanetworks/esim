@@ -4,14 +4,15 @@ import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
   adminToken,
+  AUTH_DIR,
   ensureInitialized,
   ensureUser,
   send,
 } from "./api";
 import { AUDITOR, ROLES, ROLE_PASSWORD } from "./roles";
 
-const SESSION_FILE = "e2e/.auth/admin.json";
-const TOKEN_FILE = "e2e/.auth/admin-token.txt";
+const SESSION_FILE = `${AUTH_DIR}/admin.json`;
+const TOKEN_FILE = `${AUTH_DIR}/admin-token.txt`;
 
 setup("authenticate", async ({ request }) => {
   await ensureInitialized(request);
@@ -30,7 +31,7 @@ setup("authenticate", async ({ request }) => {
 
   const { result } = (await response.json()) as { result: { token: string } };
 
-  mkdirSync("e2e/.auth", { recursive: true });
+  mkdirSync(AUTH_DIR, { recursive: true });
   writeFileSync(TOKEN_FILE, result.token);
 });
 

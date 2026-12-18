@@ -136,8 +136,9 @@ for (const [name, role] of Object.entries(ROLES)) {
         .getByRole("grid", { name: "ES2+ clients" })
         .getByRole("link", { name: CLIENT })
         .click();
+      await expect(page).toHaveURL(new RegExp(`/es2plus-clients/${CLIENT}$`));
       await expect(
-        page.getByRole("region", { name: "ES2+ Client" }),
+        page.getByRole("region", { name: "ES2+ Client", exact: true }),
       ).toContainText("1.3.6.1.4.1.99999.102");
       for (const label of ["Edit", "Delete"]) {
         const button = page.getByRole("button", { name: label, exact: true });

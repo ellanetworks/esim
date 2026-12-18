@@ -34,7 +34,7 @@ func exportConfigData(args []string, stdout, stderr io.Writer) error {
 	ciPKID := fs.String("euicc-ci-pkid", "", "hex SubjectKeyIdentifier of the CI the eUICC uses for this eIM")
 	request := fs.Bool("add-initial-eim-request", false, "wrap the configuration in an AddInitialEimRequest")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 

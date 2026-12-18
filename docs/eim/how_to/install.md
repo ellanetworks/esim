@@ -4,14 +4,6 @@ description: Install Ella eIM with snap, Docker, Kubernetes, or a binary.
 
 # Install
 
-## Prerequisites
-
-- **eIM ID**: the FQDN that IPAs reach Ella eIM at, such as `eim.example.com`.
-- **ESipa TLS certificate**: CERT.EIM.TLS for the eIM ID, with a NIST P-256 key, in `esipa.pem` and `esipa.key`.
-- **CI certificate**: the certificate issuer (CI) of the eUICCs, in `ci.pem`.
-
-## Install
-
 Choose one of the installation methods below.
 
 === "Snap"
@@ -22,7 +14,7 @@ Choose one of the installation methods below.
     sudo snap install ella-esim
     ```
 
-    Copy the certificates:
+    Copy the ESipa TLS certificate and key, and the CI certificate of your eUICCs:
 
     ```sh
     sudo cp esipa.pem esipa.key ci.pem /var/snap/ella-esim/common/eim/
@@ -38,7 +30,7 @@ Choose one of the installation methods below.
 
 === "Docker"
 
-    Copy the certificates to `eim/`, and generate the eIM signing key:
+    Copy the ESipa TLS certificate and key, and the CI certificate of your eUICCs, to `eim/`, and generate the eIM signing key:
 
     ```sh
     mkdir eim
@@ -117,7 +109,7 @@ Choose one of the installation methods below.
     cd ella-eim-linux-amd64
     ```
 
-    Copy the certificates, and generate the eIM signing key:
+    Copy the ESipa TLS certificate and key, and the CI certificate of your eUICCs, and generate the eIM signing key:
 
     ```sh
     sudo install -d -m 0700 -o "$USER" /etc/eim

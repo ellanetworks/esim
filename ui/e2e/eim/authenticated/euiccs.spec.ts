@@ -3,7 +3,7 @@ import { assertNoA11yViolations } from "../../a11y";
 import { adminToken } from "../../api";
 import { resetEUICC } from "../api";
 
-const EID = "89049032123451234512345678900011";
+const EID = "89049032123451234512345678900168";
 const ACTIVATION_CODE = "1$smdp.e2e.example$E2E-MATCHING-ID";
 
 test.beforeEach(async ({ request }) => {
@@ -36,25 +36,35 @@ test("registers an eUICC, queues a PSMO and a download, and cancels the download
   const card = page.getByRole("region", { name: "eUICC", exact: true });
   await expect(card).toContainText("Never");
   await expect(page.getByRole("table", { name: "Profiles" })).toContainText(
-    "No verified profile list yet.",
+    "No profiles known yet.",
   );
   await assertNoA11yViolations(page, "eUICC");
 
-  await page.getByRole("button", { name: "Queue PSMO" }).click();
-  const psmo = page.getByRole("dialog", { name: "Queue PSMO" });
-  await assertNoA11yViolations(page, "Queue PSMO");
-  await psmo.getByRole("button", { name: "Queue" }).click();
+  await page.getByRole("button", { name: "Device Settings" }).click();
+  const psmo = page.getByRole("dialog", { name: "Device Settings" });
+  await psmo.getByRole("combobox", { name: /^Setting/ }).click();
+  await expect(page.getByRole("option")).toHaveText([
+    "Configure immediate enable",
+    "Set default SM-DP+ address",
+  ]);
+  await page.keyboard.press("Escape");
+  await assertNoA11yViolations(page, "Device Settings");
+  await psmo.getByRole("button", { name: "Cancel" }).click();
   await expect(psmo).toBeHidden();
-  const pending = page.getByRole("table", { name: "Pending packages" });
-  await expect(pending.getByRole("row")).toHaveCount(2);
-  await expect(pending).toContainText("PSMO");
-  await expect(pending).toContainText("Queued");
+
+  await page.getByRole("button", { name: "Refresh profiles" }).click();
+  await expect(page.getByText(/^PSMO queued in package \d+\.$/)).toBeVisible();
+  const section = page.getByRole("region", { name: "Packages" });
+  const packages = section.getByRole("table", { name: "Packages" });
+  await expect(packages.getByRole("row")).toHaveCount(2);
+  await expect(packages).toContainText("PSMO");
+  await expect(packages).toContainText("Queued");
   await expect(card).toContainText("Counter value3");
 
-  await page.getByRole("button", { name: "Queue eCO" }).click();
-  await assertNoA11yViolations(page, "Queue eCO");
+  await page.getByRole("button", { name: "Manage eIMs" }).click();
+  await assertNoA11yViolations(page, "Manage eIMs");
   await page
-    .getByRole("dialog", { name: "Queue eCO" })
+    .getByRole("dialog", { name: "Manage eIMs" })
     .getByRole("button", { name: "Cancel" })
     .click();
 
@@ -66,18 +76,24 @@ test("registers an eUICC, queues a PSMO and a download, and cancels the download
     .fill(ACTIVATION_CODE);
   await download.getByRole("button", { name: "Queue" }).click();
   await expect(download).toBeHidden();
-  const downloads = page.getByRole("table", { name: "Downloads" });
-  await expect(downloads).toContainText("Queued");
-  const id = (await downloads.getByRole("link").first().textContent()) ?? "";
+  await expect(packages.getByRole("row")).toHaveCount(3);
+  await expect(packages.getByRole("row").nth(1)).toContainText("Download");
+  const id = (await packages.getByRole("link").first().textContent()) ?? "";
 
-  await downloads.getByRole("button", { name: `Cancel package ${id}` }).click();
+  await packages.getByRole("button", { name: `Cancel package ${id}` }).click();
   const confirm = page.getByRole("dialog", { name: "Cancel Package" });
   await assertNoA11yViolations(page, "Cancel Package");
   await confirm.getByRole("button", { name: "Cancel package" }).click();
-  await expect(downloads).toContainText("Cancelled");
-  await expect(
-    downloads.getByRole("button", { name: /^Cancel package/ }),
-  ).toHaveCount(0);
+  await expect(packages).toContainText("Cancelled");
+  const cancelled = packages.getByRole("button", {
+    name: `Cancel package ${id}`,
+  });
+  await expect(cancelled).toBeDisabled();
+  await cancelled.locator("..").hover();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Only queued or delivered packages and downloads in progress can be cancelled.",
+  );
+  await expect(section.getByRole("combobox")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page
@@ -86,7 +102,9 @@ test("registers an eUICC, queues a PSMO and a download, and cancels the download
     .click();
   await expect(page.getByText(/^Cannot delete the eUICC:/)).toBeVisible();
 
-  await page.getByRole("link", { name: "All packages of this eUICC" }).click();
+  await section
+    .getByRole("link", { name: "All packages of this eUICC" })
+    .click();
   await expect(page).toHaveURL(new RegExp(`/packages\\?eid=${EID}$`));
   const grid = page.getByRole("grid", { name: "Packages" });
   await expect(grid.getByRole("row")).toHaveCount(3);

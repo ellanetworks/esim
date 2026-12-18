@@ -4,6 +4,7 @@ import {
   type Page,
   type PageParams,
 } from "@/queries/utils";
+import { EID_CHECK_DIGITS, validEIDCheckDigits } from "@/utils/eid";
 
 export interface EUICC {
   eid: string;
@@ -20,6 +21,8 @@ export interface EUICC {
   created_at: string;
   updated_at: string;
   last_seen_at?: string;
+  associated?: boolean;
+  disassociated_at?: string;
 }
 
 export interface RegisterEUICCParams {
@@ -51,13 +54,6 @@ export const eimPackageStateLabels: Record<EimPackageState, string> = {
   cancelled: "Cancelled",
 };
 
-export const PENDING_STATES: EimPackageState[] = [
-  "queued",
-  "delivered",
-  "running",
-  "unverified",
-];
-
 export const EIM_PACKAGE_KINDS = [
   "psmo",
   "eco",
@@ -74,6 +70,27 @@ export const eimPackageKindLabels: Record<EimPackageKind, string> = {
   download: "Download",
 };
 
+export type EimPackageReason =
+  | "rolled_back"
+  | "disassociated"
+  | "cancelled_after_delivery"
+  | "delivery_limit";
+
+export const eimPackageReasonLabel = (p: EimPackage): string | undefined => {
+  switch (p.reason) {
+    case "rolled_back":
+      return "Rolled back by the device";
+    case "disassociated":
+      return "The eIM was removed from this device";
+    case "cancelled_after_delivery":
+      return "Cancelled after delivery: the device may still run it";
+    case "delivery_limit":
+      return `No result after ${p.deliveries} ${p.deliveries === 1 ? "delivery" : "deliveries"}`;
+    default:
+      return undefined;
+  }
+};
+
 export interface EimPackage {
   id: number;
   eid: string;
@@ -83,6 +100,7 @@ export interface EimPackage {
   transaction_id: string;
   association_token?: number;
   deliveries: number;
+  reason?: EimPackageReason;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -215,7 +233,8 @@ export const CANCELLABLE_STATES: EimPackageState[] = [
 
 export const cancellable = (p: EimPackage) =>
   p.state === "queued" ||
-  (p.kind === "download" && CANCELLABLE_STATES.includes(p.state));
+  p.state === "delivered" ||
+  (p.kind === "download" && p.state === "running");
 
 export const activationCodeError = (v: string): string | undefined => {
   const parts = v.replace(/^LPA:/, "").split("$");
@@ -250,28 +269,24 @@ export interface ConfigurationData {
 
 const EID = /^[0-9]{32}$/;
 const EID_PREFIX = /^[0-9]{1,32}$/;
-const ICCID = /^89[0-9]{16,18}$/;
 const HEX = /^([0-9A-Fa-f]{2})+$/;
-const AID = /^([0-9A-Fa-f]{2}){5,16}$/;
 const OID = /^[0-2](\.(0|[1-9][0-9]*))+$/;
 
 export const MAX_REGISTER_COUNTER = 8388606;
 export const MAX_EXPORT_COUNTER = 8388607;
 
 export const eidError = (v: string): string | undefined =>
-  EID.test(v) ? undefined : "32 digits.";
+  !EID.test(v)
+    ? "32 digits."
+    : validEIDCheckDigits(v)
+      ? undefined
+      : EID_CHECK_DIGITS;
 
 export const eidPrefixError = (v: string): string | undefined =>
   v === "" || EID_PREFIX.test(v) ? undefined : "Up to 32 digits.";
 
-export const iccidError = (v: string): string | undefined =>
-  ICCID.test(v) ? undefined : "18 to 20 digits, starting with 89.";
-
 export const hexError = (v: string): string | undefined =>
   HEX.test(v) ? undefined : "Hex bytes, such as 0A1B.";
-
-export const aidError = (v: string): string | undefined =>
-  AID.test(v) ? undefined : "5 to 16 hex bytes.";
 
 export const oidError = (v: string): string | undefined =>
   OID.test(v) ? undefined : "A dotted OID, such as 2.999.1.";
@@ -360,55 +375,43 @@ export const getEimPackage = (id: number | string) =>
     `/api/v1/packages/${encodeURIComponent(String(id))}`,
   );
 
-export const listPendingPackages = async (
-  eid: string,
-  kind?: EimPackageKind,
-): Promise<EimPackage[]> => {
-  const pages = await Promise.all(
-    PENDING_STATES.map((state) =>
-      listEimPackages({ eid, state, kind, perPage: 100 }),
-    ),
-  );
-  return pages.flatMap((p) => p.items).sort((a, b) => b.id - a.id);
-};
+export type ProfileOperation =
+  | "enable"
+  | "disable"
+  | "delete"
+  | "set_fallback_attribute"
+  | "unset_fallback_attribute";
 
-export interface ListedProfiles {
-  package: EimPackage;
-  result: EimPackageResult;
-  profiles: ProfileInfo[];
+export interface PendingProfileChange {
+  package_id: number;
+  operation: ProfileOperation;
+  state: "queued" | "delivered" | "running";
 }
 
-const listedProfiles = (
-  detail: EimPackageDetail,
-): ListedProfiles | undefined => {
-  for (const result of [...detail.results].reverse()) {
-    const listed = result.outcome.commands?.some(
-      (c) => c.command === "listProfileInfo" && c.ok,
-    );
-    if (result.verified && listed) {
-      return { package: detail, result, profiles: result.profiles ?? [] };
-    }
-  }
-  return undefined;
-};
+export interface EUICCProfile {
+  iccid: string;
+  isdp_aid?: string | null;
+  state?: "disabled" | "enabled" | null;
+  class?: "test" | "provisioning" | "operational" | null;
+  name?: string | null;
+  service_provider_name?: string | null;
+  nickname?: string | null;
+  fallback_attribute?: boolean | null;
+  fallback_allowed?: boolean | null;
+  ecall_indication?: boolean | null;
+  updated_at: string;
+  source: "list" | "result" | "download";
+  source_package_id?: number | null;
+  pending: PendingProfileChange[];
+}
 
-export const LAST_PROFILES_SCAN = 10;
+export interface EUICCProfiles {
+  listed_at?: string | null;
+  profiles: EUICCProfile[];
+}
 
-export const getLastListedProfiles = async (
-  eid: string,
-): Promise<ListedProfiles | null> => {
-  const { items } = await listEimPackages({
-    eid,
-    kind: "psmo",
-    perPage: LAST_PROFILES_SCAN,
-  });
-  for (const pkg of items) {
-    if (pkg.state !== "done" && pkg.state !== "failed") continue;
-    const found = listedProfiles(await getEimPackage(pkg.id));
-    if (found) return found;
-  }
-  return null;
-};
+export const getEUICCProfiles = (eid: string) =>
+  apiFetch<EUICCProfiles>(`${euiccPath(eid)}/profiles`);
 
 export const getEimIdentity = () => apiFetch<EimIdentity>("/api/v1/eim");
 

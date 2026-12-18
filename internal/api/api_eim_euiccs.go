@@ -37,6 +37,8 @@ type EUICC struct {
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
 	LastSeenAt       string `json:"last_seen_at,omitempty"`
+	Associated       bool   `json:"associated"`
+	DisassociatedAt  string `json:"disassociated_at,omitempty"`
 }
 
 type ListEUICCsResponse struct {
@@ -51,11 +53,15 @@ func euiccResponse(e db.ManagedEUICC) EUICC {
 		EID: e.EID, CounterValue: e.CounterValue, MaxCounterValue: e.MaxCounterValue, AssociationToken: e.AssociationToken,
 		EUICCCertificate: pemCertificate(e.EUICCCertificate), EUMCertificate: pemCertificate(e.EUMCertificate),
 		EUICCInfo1: e.EUICCInfo1, EUICCInfo2: e.EUICCInfo2, IpaCapabilities: e.IpaCapabilities, MaxPackageSize: e.MaxPackageSize,
-		LastSeqNumber: e.LastSeqNumber, CreatedAt: formatTime(e.CreatedAt), UpdatedAt: formatTime(e.UpdatedAt),
+		LastSeqNumber: e.LastSeqNumber, CreatedAt: formatTime(e.CreatedAt), UpdatedAt: formatTime(e.UpdatedAt), Associated: e.Associated(),
 	}
 
 	if !e.LastSeenAt.IsZero() {
 		out.LastSeenAt = formatTime(e.LastSeenAt)
+	}
+
+	if !e.Associated() {
+		out.DisassociatedAt = formatTime(e.DisassociatedAt)
 	}
 
 	return out
@@ -172,7 +178,7 @@ func (h *eimHandlers) registerEUICC() http.Handler {
 
 		switch {
 		case errors.Is(err, eim.ErrInvalidEID):
-			h.t.WriteError(r.Context(), w, http.StatusBadRequest, "eid must be 32 decimal digits", err)
+			h.t.WriteError(r.Context(), w, http.StatusBadRequest, "eid must be 32 decimal digits with valid check digits", err)
 			return
 		case errors.Is(err, eim.ErrInvalidCounter):
 			h.t.WriteError(r.Context(), w, http.StatusBadRequest, fmt.Sprintf("counter_value must be 0 to %d", db.DefaultMaxCounterValue-1), err)

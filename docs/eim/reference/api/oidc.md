@@ -4,7 +4,7 @@ description: RESTful API reference for configuring single sign-on through OpenID
 
 # Single Sign-On
 
-These paths require Admin. [Update the OIDC settings](#update-the-oidc-settings) also requires an access token.
+The OIDC settings configure single sign-on through an OpenID Connect identity provider.
 
 ## Get the OIDC Settings
 
@@ -26,13 +26,13 @@ This path returns the OIDC settings.
 | `client_id`                | string  | Client ID. |
 | `client_secret_set`        | boolean | A client secret is stored. |
 | `display_name`             | string  | Name on the login button. |
-| `scopes`                   | array   | Scopes. Default `openid`, `email`, `profile`. |
-| `session_lifetime_seconds` | int     | Session lifetime. Default `86400`. |
+| `scopes`                   | array   | Scopes. |
+| `session_lifetime_seconds` | int     | Session lifetime. |
 | `trust_unverified_email`   | boolean | Accept emails without `email_verified`. |
 | `ca_certificate`           | string  | PEM CA certificates of the identity provider. |
 | `ca_certificates`          | array   | `subject` and `not_after` (RFC 3339) of each certificate in `ca_certificate`. |
 | `groups_claim`             | string  | Claim holding the user's groups. |
-| `group_roles`              | array   | `group` to `role_id` mappings. See [Group Roles](#group-roles). |
+| `group_roles`              | array   | `group` to `role_id` mappings. |
 
 ### Sample Response
 
@@ -73,22 +73,15 @@ This path replaces the OIDC settings.
 
 | Field                      | Type    | Required           | Description |
 | -------------------------- | ------- | ------------------ | ----------- |
-| `enabled`                  | boolean | Yes                | `true` is refused unless the discovery document of `issuer` can be fetched. |
-| `external_url`             | string  | When enabled       | https URL with no path. |
-| `issuer`                   | string  | When enabled       | https URL with no query or fragment. |
-| `client_id`                | string  | When enabled       | At most 255 characters. |
-| `client_secret`            | string  | When enabled       | At most 255 characters. Empty keeps the stored secret, unless `issuer` or `client_id` changes. |
-| `display_name`             | string  | When enabled       | At most 64 characters. |
-| `scopes`                   | array   | Yes                | At most 20. Includes `openid` and `email`. |
-| `session_lifetime_seconds` | int     | Yes                | `300` to `2592000`. |
-| `trust_unverified_email`   | boolean | No                 | Default `false`. |
-| `ca_certificate`           | string  | No                 | PEM certificates. |
-| `groups_claim`             | string  | With `group_roles` | Claim name. |
-| `group_roles`              | array   | No                 | At most 100 `{group, role_id}` objects. Each group at most once. `role_id` is `1` to `4`. |
-
-### Group Roles
-
-| `group_roles` | Role at login through the identity provider |
-| ------------- | ------------------------------------------- |
-| Empty         | Set by an Admin. A user must exist. |
-| Not empty     | The highest role among the user's mapped groups: Admin, then Network Manager, then Read Only, then Auditor. A user in no mapped group is refused. A user is created if none exists. The last Admin with a password stays an Admin. |
+| `enabled`                  | boolean | Yes                | Single sign-on is enabled. |
+| `external_url`             | string  | When enabled       | URL of Ella eIM. |
+| `issuer`                   | string  | When enabled       | Issuer URL. |
+| `client_id`                | string  | When enabled       | Client ID. |
+| `client_secret`            | string  | When enabled       | Client secret. |
+| `display_name`             | string  | When enabled       | Name on the login button. |
+| `scopes`                   | array   | Yes                | Scopes. |
+| `session_lifetime_seconds` | int     | Yes                | Session lifetime. |
+| `trust_unverified_email`   | boolean | No                 | Accept emails without `email_verified`. Default `false`. |
+| `ca_certificate`           | string  | No                 | PEM CA certificates of the identity provider. |
+| `groups_claim`             | string  | With `group_roles` | Claim holding the user's groups. |
+| `group_roles`              | array   | No                 | `{group, role_id}` mappings. |

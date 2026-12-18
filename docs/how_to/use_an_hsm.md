@@ -1,5 +1,5 @@
 ---
-description: Step-by-step instructions to keep the encryption key and the profile binding key of Ella eSIM on a hardware security module.
+description: Step-by-step instructions to keep the encryption key and the profile binding key of Ella SM-DP+ on a hardware security module.
 ---
 
 # Use an HSM
@@ -8,7 +8,7 @@ This guide keeps the [encryption key](../explanation/encryption_at_rest.md) and 
 
 ## Prerequisites
 
-- Ella eSIM installed from the binary, with Docker or on Kubernetes, and never started.
+- Ella SM-DP+ installed from the binary, with Docker or on Kubernetes, and never started.
 - A Thales Luna HSM:
     - A partition labelled `ella-esim`, without FIPS restrictions.
     - The Luna client installed and configured for the partition.
@@ -17,7 +17,7 @@ This guide keeps the [encryption key](../explanation/encryption_at_rest.md) and 
 
 ## 1. Store the HSM PIN
 
-Store the partition's Crypto Officer password in a file that Ella eSIM can read:
+Store the partition's Crypto Officer password in a file that Ella SM-DP+ can read:
 
 ```shell
 echo -n 'password' | sudo install -D -m 0600 /dev/stdin /etc/ella-esim/hsm.pin
@@ -25,7 +25,7 @@ echo -n 'password' | sudo install -D -m 0600 /dev/stdin /etc/ella-esim/hsm.pin
 
 Replace `password` with your password.
 
-## 2. Configure Ella eSIM to use the HSM
+## 2. Configure Ella SM-DP+ to use the HSM
 
 Add the `encryption` block to `smdpp.yaml`:
 
@@ -61,6 +61,6 @@ signing:
 
 ## 4. Verify
 
-Ella eSIM logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`, then `smdpp started`.
+Ella SM-DP+ logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`, then `smdpp started`.
 
-Ella eSIM also logs `SK.DPpb key agreement on the HSM`, with `session_keys` set to `hsm`.
+Ella SM-DP+ also logs `SK.DPpb key agreement on the HSM`, with `session_keys` set to `hsm`.

@@ -4,11 +4,11 @@ description: RESTful API reference for the runtime profiles of Ella eIM.
 
 # Pprof
 
-These paths serve the [net/http/pprof](https://pkg.go.dev/net/http/pprof) API. They require Admin, and accept an API token.
+The pprof endpoints serve the [net/http/pprof](https://pkg.go.dev/net/http/pprof) runtime profiles of Ella eIM.
 
 ## Profiling Endpoints
 
-The profiles that Ella eIM serves.
+These paths return the runtime profiles.
 
 | Method | Path | Description |
 | ------ | ---- | ----------- |
@@ -28,6 +28,6 @@ The profiles that Ella eIM serves.
 | Parameter | Paths | Description |
 | --------- | ----- | ----------- |
 | `seconds` | `profile`, `trace` | Duration of the capture. |
-| `seconds` | `allocs`, `goroutine`, `heap` | Returns the difference of the profile over this duration. |
+| `seconds` | `allocs`, `goroutine`, `heap` | Duration of the delta profile. |
 | `debug` | `allocs`, `goroutine`, `heap`, `threadcreate` | `0`: protobuf. `1`: text. `2` (`goroutine`): stack traces in the format of a panic. |
-| `gc` | `heap` | `1`: runs a garbage collection first. |
+| `gc` | `heap` | `1`: garbage collection before the capture. |

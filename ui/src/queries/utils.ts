@@ -31,6 +31,17 @@ export class ApiError extends Error {
   }
 }
 
+export const MAX_RETRIES = 3;
+
+export const shouldRetry = (failures: number, error: unknown) =>
+  failures < MAX_RETRIES &&
+  !(
+    error instanceof ApiError &&
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+
 export interface Page<T> {
   items: T[];
   page: number;

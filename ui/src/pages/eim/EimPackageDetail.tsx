@@ -11,8 +11,8 @@ import PageHeader from "@/components/PageHeader";
 import QueryAlert from "@/components/QueryAlert";
 import SectionHeader from "@/components/SectionHeader";
 import {
-  cancellable,
   eimPackageKindLabels,
+  eimPackageReasonLabel,
   getEimPackage,
   type CommandOutcome,
   type EimPackageDetail as Detail,
@@ -40,10 +40,7 @@ const commandDetail = (c: CommandOutcome) =>
 
 function PackageCard({ pkg }: { pkg: Detail }) {
   return (
-    <InfoCard
-      title="Package"
-      action={cancellable(pkg) && <CancelPackageButton pkg={pkg} />}
-    >
+    <InfoCard title="Package" action={<CancelPackageButton pkg={pkg} />}>
       <InfoRow label="ID">{pkg.id}</InfoRow>
       <InfoRow label="EID">
         <Link
@@ -60,6 +57,7 @@ function PackageCard({ pkg }: { pkg: Detail }) {
       <InfoRow label="State">
         <EimPackageStateChip state={pkg.state} />
       </InfoRow>
+      <InfoRow label="Reason">{eimPackageReasonLabel(pkg) ?? "—"}</InfoRow>
       <InfoRow label="Counter value">{pkg.counter_value ?? "—"}</InfoRow>
       <InfoRow label="Transaction ID">{pkg.transaction_id}</InfoRow>
       <InfoRow label="Association token">

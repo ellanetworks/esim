@@ -31,6 +31,7 @@ type Config struct {
 	AuditLogs      AuditLogStore
 	SMDPAddress    string
 	Encryption     Encryption
+	BackupPrefix   string
 	EncryptionKey  string
 	JWTSecret      func() []byte
 	SecureCookie   bool

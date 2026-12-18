@@ -45,10 +45,9 @@ describe("EUICCs", () => {
       "Last seen",
       "Registered",
     ]);
-    expect(within(grid).getByRole("link", { name: EID })).toHaveAttribute(
-      "href",
-      `/euiccs/${EID}`,
-    );
+    expect(
+      await within(grid).findByRole("link", { name: EID }),
+    ).toHaveAttribute("href", `/euiccs/${EID}`);
     const [, first, second] = within(grid).getAllByRole("row");
     expect(first).toHaveTextContent("Known");
     expect(first).toHaveTextContent("2026-12-02 08:30:00");

@@ -165,7 +165,7 @@ func Serve(ctx context.Context, cfg Platform, product Product) (err error) {
 
 	encryptionSvc := &encryptionService{
 		db: database, keys: keys, scratch: filepath.Join(filepath.Dir(cfg.DBPath), "scratch"), now: time.Now,
-		logger: cfg.Logger, changed: refresh,
+		logger: cfg.Logger, changed: refresh, product: product.Name,
 	}
 
 	services := &Services{}
@@ -195,6 +195,7 @@ func Serve(ctx context.Context, cfg Platform, product Product) (err error) {
 		Now:            time.Now,
 		Logger:         cfg.Logger,
 		Product:        product.API,
+		BackupPrefix:   productBackup(product.Name).prefix,
 	}
 
 	if product.APIConfig != nil {

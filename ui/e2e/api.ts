@@ -1,7 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 
-const TOKEN_FILE = "e2e/.auth/admin-token.txt";
+export const AUTH_DIR = process.env.ELLA_E2E_AUTH_DIR ?? "e2e/.auth";
+const TOKEN_FILE = `${AUTH_DIR}/admin-token.txt`;
 
 export const ADMIN_EMAIL = "e2e-admin@ellanetworks.com";
 export const ADMIN_PASSWORD = "E2eAdminPassw0rd!";
@@ -197,6 +198,16 @@ export const iccidWithCheckDigit = (body: string) => {
   }
   return body + String((10 - (sum % 10)) % 10);
 };
+
+export const WORKER = (process.env.TEST_PARALLEL_INDEX ?? "0").padStart(2, "0");
+
+export const workerIccid = (file: string, seq: number) =>
+  iccidWithCheckDigit(
+    `8900010000${file}0${WORKER}${String(seq).padStart(4, "0")}`,
+  );
+
+export const workerImsi = (file: string, seq: number) =>
+  `001010${file}0${WORKER}${String(seq).padStart(4, "0")}`;
 
 export const profilePath = (iccid: string) =>
   `/api/v1/profiles/${encodeURIComponent(iccid)}`;

@@ -4,7 +4,7 @@ description: RESTful API reference for managing profile types.
 
 # Profile Types
 
-A profile type is the template of the profiles Ella eSIM generates.
+A profile type is the template of the profiles Ella SM-DP+ generates.
 
 ## List Profile Types
 
@@ -74,19 +74,19 @@ This path creates a new profile type.
 - `isim` (boolean, optional): Whether the profile has an ISIM application.
 - `suci_protection_scheme` (string): `none`, `null`, `profile_a` or `profile_b`.
 - `spn` (string, optional): The SIM service provider name, in EF.SPN.
-- `smsc_address` (string): The SMS service centre address, an E.164 number without `+`.
+- `smsc_address` (string): The SMS service centre address, an E.164 number.
 - `hplmnwact` (array, optional): The home PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
 - `oplmnwact` (array, optional): The operator controlled PLMNs, each with `mcc`, `mnc` and `access_technologies` (`ngran`, `eutran`).
 - `fplmn` (array, optional): The forbidden PLMNs, each with `mcc` and `mnc`.
 - `usim_services` (array, optional): Additional USIM service numbers.
 - `isim_services` (array, optional): ISIM service numbers.
 - `pin` (object): The PIN policy: `pin1_enabled` (boolean), `pin_attempts` (int) and `puk_attempts` (int).
-- `allow_field_test_euiccs` (boolean, optional): Whether downloads to Field-Test eUICCs, those with ppVersion `255.255.255`, are allowed. Default `true`.
-- `metadata` (object, optional): The profile metadata of the device:
+- `allow_field_test_euiccs` (boolean, optional): Whether downloads to Field-Test eUICCs are allowed. Default `true`.
+- `metadata` (object, optional): The profile metadata:
     - `service_provider_name` (string, optional): The service provider name. Default: `spn`.
     - `profile_name` (string, optional): The profile name. Default: `name`.
     - `icon` (string, optional): The PNG or JPEG icon, in base64. Default: none.
-    - `profile_owner` (boolean, optional): Whether the profile owner, the MCC and MNC of the IMSI, is included. Default `false`.
+    - `profile_owner` (boolean, optional): Whether the profile owner is included. Default `false`.
     - `profile_policy_rules` (array, optional): `ppr1` and `ppr2`. Default `[]`.
     - `notifications` (array, optional): The notification addresses, each with `address` and `events` (`install`, `enable`, `disable`, `delete`). Default: `smdp.address` with `enable`, `disable` and `delete`.
 

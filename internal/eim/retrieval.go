@@ -129,6 +129,11 @@ func (m *EIM) requestCertificates(ctx context.Context, eid string) error {
 
 func (m *EIM) requestData(ctx context.Context, eid string) error {
 	_, err := m.QueueIpaEuiccDataRequest(ctx, eid, rspasn1.IpaEuiccDataRequest{TagList: defaultDataTags}, systemActor)
+	if errors.Is(err, ErrDisassociated) {
+		m.cfg.Logger.InfoContext(ctx, "no eUICC data request: this eIM is no longer associated with the eUICC", slog.String("eid", eid))
+		return nil
+	}
+
 	return err
 }
 
@@ -286,7 +291,7 @@ func awaiting(p *db.EimPackage) bool {
 	switch p.State {
 	case db.EimPackageDelivered, db.EimPackageQueued, db.EimPackageUnverified, db.EimPackageRunning:
 		return true
-	case db.EimPackageFailed:
+	case db.EimPackageFailed, db.EimPackageCancelled:
 		return p.UnsignedFailure
 	}
 

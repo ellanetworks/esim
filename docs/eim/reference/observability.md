@@ -24,7 +24,7 @@ Ella eIM metrics, with the `ellaeim_` prefix, and the metrics it shares with the
 | `ellaesim_build_info` | Version of the running build. | Gauge |
 | `ellaesim_crl_next_update_timestamp_seconds` | Expiry time of the CRL held for each distribution point, labeled by `url`. `0` when no CRL is held. | Gauge |
 | `ellaesim_api_request_duration_seconds` | Duration of API requests, labeled by `method`, `route` and `code`. | Histogram |
-| `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, or a [login error](api/auth.md#errors). | Counter |
+| `ellaesim_oidc_logins_total` | Logins through the identity provider, labeled by `outcome`: `success`, `rate_limited`, `unavailable`, `failed`, `denied`, `not_set_up`, `email_not_verified`, `linked_elsewhere`, `link_required`, `no_group`, `groups_overage`, `too_many_users` or `error`. | Counter |
 | `ellaesim_database_query_duration_seconds` | Duration of database calls, labeled by `pool`. | Histogram |
 | `ellaesim_database_query_errors_total` | Failed database calls, labeled by `pool`. | Counter |
 | `ellaesim_database_storage_bytes` | Size of the database on disk, labeled by `file`. | Gauge |

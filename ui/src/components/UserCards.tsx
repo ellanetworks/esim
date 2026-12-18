@@ -26,6 +26,7 @@ import {
   Delete as DeleteIcon,
 } from "@mui/icons-material";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import ActionButton from "@/components/ActionButton";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { EditButton } from "@/components/InfoCard";
 import { errorMessage, useSnackbar } from "@/contexts/SnackbarContext";
@@ -40,6 +41,7 @@ import {
 import { RoleID, roleLabels, type User } from "@/queries/users";
 import { formatTimestamp } from "@/utils/dates";
 import { TABLE_CONTAINER_SX } from "@/utils/layout";
+import { ALREADY_LINKED, NOT_LINKED } from "@/utils/reasons";
 
 const roleChipColor = (role: RoleID): "primary" | "success" | "default" => {
   switch (role) {
@@ -155,24 +157,27 @@ export function UserAccountCard({
               )}
             </Stack>
             <Box sx={{ flex: 1 }} />
-            {onUnlink && user.oidc_linked && (
-              <Tooltip title={unlinkReason ?? ""}>
-                <span>
-                  <Button
-                    size="small"
-                    color="error"
-                    onClick={onUnlink}
-                    disabled={unlinkReason !== undefined}
-                  >
-                    Unlink
-                  </Button>
-                </span>
-              </Tooltip>
+            {onUnlink && (
+              <ActionButton
+                size="small"
+                color="error"
+                onClick={onUnlink}
+                reason={
+                  unlinkReason ?? (user.oidc_linked ? undefined : NOT_LINKED)
+                }
+              >
+                Unlink
+              </ActionButton>
             )}
-            {link && !user.oidc_linked && (
-              <Button size="small" href={link.href} onClick={link.onClick}>
+            {link && (
+              <ActionButton
+                size="small"
+                href={user.oidc_linked ? undefined : link.href}
+                onClick={link.onClick}
+                reason={user.oidc_linked ? ALREADY_LINKED : undefined}
+              >
                 {link.label}
-              </Button>
+              </ActionButton>
             )}
           </InfoRow>
         </Box>
@@ -187,12 +192,14 @@ export function UserPasswordCard({
   onRemovePassword,
   changeLabel = "Change Password",
   disabledReason,
+  removeReason,
 }: {
   description: string;
   onChangePassword?: () => void;
   onRemovePassword?: () => void;
   changeLabel?: string;
   disabledReason?: string;
+  removeReason?: string;
 }) {
   return (
     <Card variant="outlined" sx={{ height: "100%" }}>
@@ -219,18 +226,14 @@ export function UserPasswordCard({
             </Tooltip>
           )}
           {onRemovePassword && (
-            <Tooltip title={disabledReason ?? ""}>
-              <span>
-                <Button
-                  variant="outlined"
-                  color="error"
-                  onClick={onRemovePassword}
-                  disabled={disabledReason !== undefined}
-                >
-                  Remove Password
-                </Button>
-              </span>
-            </Tooltip>
+            <ActionButton
+              variant="outlined"
+              color="error"
+              onClick={onRemovePassword}
+              reason={disabledReason ?? removeReason}
+            >
+              Remove Password
+            </ActionButton>
           )}
         </Stack>
       </CardContent>

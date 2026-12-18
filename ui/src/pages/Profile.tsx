@@ -21,7 +21,7 @@ import {
   oidcLinkError,
   rememberLinking,
 } from "@/queries/oidc";
-import { SELF_ROLE_REASON } from "@/utils/reasons";
+import { OWN_NO_PASSWORD, SELF_ROLE_REASON } from "@/utils/reasons";
 
 type LinkResult = { error: string } | { linked: true } | null;
 
@@ -117,7 +117,11 @@ export default function Profile() {
           <Skeleton variant="rounded" height={140} />
         )}
         {user.data?.password_set === false ? (
-          <UserPasswordCard description="You sign in with single sign-on, and have no password." />
+          <UserPasswordCard
+            description="You sign in with single sign-on, and have no password."
+            onChangePassword={() => {}}
+            disabledReason={OWN_NO_PASSWORD}
+          />
         ) : (
           <UserPasswordCard
             description="Changing your password ends your other sessions."

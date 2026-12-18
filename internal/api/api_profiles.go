@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ellanetworks/esim/internal/db"
+	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/ellanetworks/esim/internal/upp"
 )
 
@@ -436,8 +437,8 @@ func CreateOrder(a *auth) http.Handler {
 			return
 		}
 
-		if params.EID != "" && !eidRE.MatchString(params.EID) {
-			writeError(ctx, w, http.StatusBadRequest, "eid must be 32 decimal digits", nil, cfg.Logger)
+		if params.EID != "" && !rspasn1.ValidEID(params.EID) {
+			writeError(ctx, w, http.StatusBadRequest, "eid must be 32 decimal digits with valid check digits", nil, cfg.Logger)
 			return
 		}
 

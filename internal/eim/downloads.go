@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/ellanetworks/esim/internal/signer"
@@ -45,6 +46,10 @@ func ParseActivationCode(code string) (ActivationCode, error) {
 
 	if len(parts) < 3 || parts[0] != "1" || parts[1] == "" || len(code) > maxActivationCodeLength {
 		return ActivationCode{}, fmt.Errorf("%w: invalid activation code", ErrInvalidPackage)
+	}
+
+	if !config.ValidAddress(parts[1]) {
+		return ActivationCode{}, fmt.Errorf("%w: the SM-DP+ address must be an FQDN, optionally with a port", ErrInvalidPackage)
 	}
 
 	ac := ActivationCode{Address: parts[1], MatchingID: parts[2]}
@@ -205,6 +210,10 @@ func (m *EIM) downloadTriggerResult(ctx context.Context, e db.ManagedEUICC, r *r
 		}
 
 		verifiedPIR(&result, &outcome, err)
+
+		if result.Verified {
+			result.Profiles = installedProfile(pir.ProfileInstallationResult, result.PackageID, nil)
+		}
 	default:
 		outcome.Status, outcome.Detail = StatusDownloadFailed, "empty result"
 		result.UnsignedFailure = true
@@ -299,6 +308,10 @@ func (m *EIM) resolveDownload(ctx context.Context, e db.ManagedEUICC, stored db.
 
 	verifiedPIR(&result, &outcome, err)
 
+	if result.Verified {
+		result.Profiles = installedProfile(pir, stored.PackageID, m.sessionMetadata(ctx, pir))
+	}
+
 	if awaiting(p) && p.Kind == db.EimPackageDownload {
 		result.State = downloadState(outcome.Status)
 	}
@@ -314,6 +327,15 @@ func (m *EIM) resolveDownload(ctx context.Context, e db.ManagedEUICC, stored db.
 	}
 
 	return m.settleSession(ctx, pir.Data.TransactionID, outcome.Status)
+}
+
+func (m *EIM) sessionMetadata(ctx context.Context, pir *rspasn1.ProfileInstallationResult) []byte {
+	s, err := m.cfg.DB.GetRetainedEimRSPSession(ctx, pir.Data.TransactionID, m.cfg.Now())
+	if err != nil {
+		return nil
+	}
+
+	return s.ProfileMetadata
 }
 
 func storedPIR(der []byte, mode string) (*rspasn1.ProfileInstallationResult, error) {
@@ -394,7 +416,7 @@ func pirOutcome(o *Outcome, pir *rspasn1.ProfileInstallationResult) {
 
 // SGP.32 v1.3 section 3.2.3.2
 func (m *EIM) installationResult(ctx context.Context, eid string, pir *rspasn1.ProfileInstallationResult, s *db.EimRSPSession) error {
-	if s == nil || s.PackageID == 0 {
+	if s == nil || s.PackageID == 0 || s.State == db.EimRSPSessionInstalled || s.State == db.EimRSPSessionFailed {
 		return nil
 	}
 
@@ -438,6 +460,7 @@ func (m *EIM) installationResult(ctx context.Context, eid string, pir *rspasn1.P
 	}
 
 	result.Verified, result.Outcome, result.State = true, outcome.marshal(), state
+	result.Profiles = installedProfile(pir, s.PackageID, s.ProfileMetadata)
 
 	return m.record(ctx, result)
 }

@@ -4,9 +4,11 @@ description: RESTful API reference for viewing the identity of Ella eIM and expo
 
 # eIM Identity
 
+The eIM identity is how eUICCs know Ella eIM.
+
 ## Get the eIM Identity
 
-This path returns how eUICCs know Ella eIM.
+This path returns the eIM identity.
 
 | Method | Path          |
 | ------ | ------------- |
@@ -16,7 +18,7 @@ This path returns how eUICCs know Ella eIM.
 
 | Field           | Type   | Description |
 | --------------- | ------ | ----------- |
-| `eim_id`        | string | The eIM ID. The `eim.id` of the [configuration file](../config_file.md). |
+| `eim_id`        | string | The eIM ID. |
 | `eim_id_type`   | string | `oid`, `fqdn` or `proprietary`. |
 | `fqdn`          | string | The FQDN the IPA reaches the eIM at. |
 | `esipa_address` | string | The address the ESipa server listens on. |
@@ -38,7 +40,7 @@ This path returns how eUICCs know Ella eIM.
 
 ## Export the eIM Configuration Data
 
-This path returns the eIM Configuration Data to load on an eUICC. It changes nothing. The eIM Configuration Data always allows indirect profile download (`indirectProfileDownload`).
+This path returns the eIM Configuration Data to load on an eUICC.
 
 | Method | Path                             |
 | ------ | -------------------------------- |
@@ -46,10 +48,10 @@ This path returns the eIM Configuration Data to load on an eUICC. It changes not
 
 ### Parameters
 
-- `counter_value` (int, optional): The initial `counterValue` of the eIM on the eUICC, from `0` to `8388607`. Default `0`.
+- `counter_value` (int, optional): The initial `counterValue` of the eIM on the eUICC. Default `0`.
 - `association_token` (boolean, optional): Asks the eUICC to generate an association token. Default `false`.
-- `trusted_tls_certificate` (string, optional): The PEM certificate the IPA trusts for the ESipa TLS server. Absent, the IPA uses its own trust anchors.
-- `euicc_ci_pkid` (string, optional): The SubjectKeyIdentifier of the CI the eUICC uses for this eIM, in hex.
+- `trusted_tls_certificate` (string, optional): The PEM certificate the IPA trusts for the ESipa TLS server. Default: none.
+- `euicc_ci_pkid` (string, optional): The SubjectKeyIdentifier of the CI the eUICC uses for this eIM, in hexadecimal.
 - `add_initial_eim_request` (boolean, optional): Wraps the configuration in an `AddInitialEimRequest`. Default `false`.
 
 ### Sample Request

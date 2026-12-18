@@ -172,6 +172,11 @@ func (m *EIM) verifiedResult(e db.ManagedEUICC, p *db.EimPackage, r *rspasn1.Eui
 		}
 	} else {
 		outcome = Outcome{Status: StatusErrorSigned, ErrorCode: &r.ErrorSigned.Data.ErrorCode}
+
+		if r.ErrorSigned.Data.ErrorCode == rspasn1.EuiccPackageErrorReplay {
+			outcome.Detail = "the eUICC already used this counter value: the package may have run from an earlier delivery"
+			result.UnsignedFailure = true
+		}
 	}
 
 	if p != nil {
@@ -183,6 +188,14 @@ func (m *EIM) verifiedResult(e db.ManagedEUICC, p *db.EimPackage, r *rspasn1.Eui
 			if r.Signed != nil {
 				result.State, result.EUICC = m.applyResult(*p, &outcome)
 			}
+		}
+
+		if r.Signed != nil && rolledBack(outcome) && (awaiting(p) || p.State == db.EimPackageDone) {
+			result.State, result.Reason = db.EimPackageFailed, db.EimPackageRolledBack
+		}
+
+		if r.Signed != nil && p.Kind == db.EimPackagePSMO {
+			result.Profiles = profileUpdate(*p, &r.Signed.Data)
 		}
 	}
 
@@ -357,6 +370,18 @@ func (m *EIM) record(ctx context.Context, r db.NewEimResult) error {
 	return err
 }
 
+// SGP.32 v1.3 section 3.3.2
+// SGP.32 v1.3 section 5.9.16
+func rolledBack(o Outcome) bool {
+	for _, c := range o.Commands {
+		if c.Command == "rollback" && c.OK {
+			return true
+		}
+	}
+
+	return false
+}
+
 // SGP.32 v1.3 section 3.5.1.1
 // SGP.32 v1.3 section 3.5.1.3
 func (m *EIM) applyResult(p db.EimPackage, outcome *Outcome) (db.EimPackageState, *db.ManagedEUICCUpdate) {
@@ -372,6 +397,11 @@ func (m *EIM) applyResult(p db.EimPackage, outcome *Outcome) (db.EimPackageState
 
 	for i, eco := range req.Signed.Ecos {
 		if i >= len(outcome.Commands) || !outcome.Commands[i].OK {
+			break
+		}
+
+		if eco.DeleteEim != nil && *eco.DeleteEim == m.cfg.ID {
+			update = &db.ManagedEUICCUpdate{Disassociate: true}
 			break
 		}
 

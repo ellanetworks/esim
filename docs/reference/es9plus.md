@@ -1,5 +1,5 @@
 ---
-description: Limits and session lifetimes of the ES9+ interface of Ella eSIM.
+description: Limits and session lifetimes of the ES9+ interface of Ella SM-DP+.
 ---
 
 # ES9+
@@ -8,7 +8,7 @@ The limits and session lifetimes of the ES9+ interface, which LPAs use to downlo
 
 ## Limits
 
-Ella eSIM refuses ES9+ requests above these limits. A download order that reaches its download or confirmation code limit is terminated.
+Ella SM-DP+ refuses ES9+ requests above these limits. A download order that reaches its download or confirmation code limit is terminated.
 
 | Limit | Value | Response |
 | ----- | ----- | -------- |
@@ -20,7 +20,7 @@ Ella eSIM refuses ES9+ requests above these limits. A download order that reache
 
 ## Session lifetimes
 
-Ella eSIM ends an RSP session when its lifetime passes.
+Ella SM-DP+ ends an RSP session when its lifetime passes.
 
 | RSP session | Lifetime |
 | ----------- | -------- |

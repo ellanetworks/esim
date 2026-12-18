@@ -2,6 +2,7 @@ package eim
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -16,20 +17,23 @@ import (
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
 
-const rspSessionLifetime = 30 * time.Minute
+const (
+	rspSessionLifetime  = 30 * time.Minute
+	rspRestoreRetention = 30 * 24 * time.Hour
+)
 
-func (m *EIM) relayFailure(ctx context.Context, f Function, address string, failure *es9client.Failure, err error) int64 {
+func (m *EIM) relayFailure(ctx context.Context, f Function, address string, failure *es9client.Failure, err error) (int64, *RelayedStatus) {
 	if err != nil {
 		m.cfg.Logger.WarnContext(ctx, "the SM-DP+ is unreachable", slog.String("function", string(f)), slog.String("smdp_address", address),
 			slog.Any("error", err))
 
-		return codeUndefined
+		return codeUndefined, nil
 	}
 
 	m.cfg.Logger.InfoContext(ctx, "the SM-DP+ returned an error", slog.String("function", string(f)), slog.String("smdp_address", address),
 		slog.String("error", failure.Error()))
 
-	return relayCode(f, failure)
+	return relayCode(f, failure), relayedStatus(failure)
 }
 
 type downloadContext struct {
@@ -68,25 +72,37 @@ func (m *EIM) downloadFor(ctx context.Context, txid rspasn1.TransactionID) (*dow
 // SGP.32 v1.3 section 3.2.3.2
 // SGP.32 v1.3 section 5.14.1
 // SGP.32 v1.3 section 6.3.2.1
-func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
-	fail := func(c int64) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
-		return &rspasn1.InitiateAuthenticationResponseEsipa{Error: c}, nil
-	}
+func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, *RelayedStatus, error) {
+	var (
+		d       *downloadContext
+		address string
+	)
 
-	var d *downloadContext
+	relayed := func(c int64, st *RelayedStatus) (*rspasn1.InitiateAuthenticationResponseEsipa, *RelayedStatus, error) {
+		resp := &rspasn1.InitiateAuthenticationResponseEsipa{Error: c}
+		if d == nil {
+			return resp, st, nil
+		}
+
+		err := m.abortDownload(ctx, d.pkg.EID, d.pkg.ID, cmp.Or(address, d.ac.Address), nil,
+			&rspasn1.EsipaMessageFromEimToIpa{InitiateAuthentication: resp}, FunctionInitiateAuthentication, c, st)
+
+		return resp, st, err
+	}
+	fail := func(c int64) (*rspasn1.InitiateAuthenticationResponseEsipa, *RelayedStatus, error) {
+		return relayed(c, nil)
+	}
 
 	if len(req.EimTransactionID) > 0 {
 		var err error
 		if d, err = m.downloadFor(ctx, req.EimTransactionID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if d == nil {
 			return fail(rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID)
 		}
 	}
-
-	var address string
 
 	switch {
 	case req.SMDPAddress != nil && d != nil && !strings.EqualFold(*req.SMDPAddress, d.ac.Address):
@@ -104,7 +120,7 @@ func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateA
 	if info1 == nil && d != nil && d.euic.EUICCInfo1 != nil {
 		var err error
 		if info1, err = rspasn1.DecodeEUICCInfo1(d.euic.EUICCInfo1); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -116,7 +132,7 @@ func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateA
 		EUICCChallenge: req.EUICCChallenge, SMDPAddress: address, EUICCInfo1: *info1,
 	})
 	if err != nil || failure != nil {
-		return fail(m.relayFailure(ctx, FunctionInitiateAuthentication, address, failure, err))
+		return relayed(m.relayFailure(ctx, FunctionInitiateAuthentication, address, failure, err))
 	}
 
 	if !strings.EqualFold(ok.ServerSigned1.ServerAddress, address) {
@@ -138,6 +154,7 @@ func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateA
 	session := db.EimRSPSession{
 		TransactionID: ok.TransactionID, SMDPAddress: address, ServerSigned1: ok.ServerSigned1.Raw,
 		ServerCertificate: ok.ServerCertificate, ExpiresAt: m.cfg.Now().Add(rspSessionLifetime),
+		RetainUntil: m.cfg.Now().Add(rspRestoreRetention),
 	}
 
 	if d != nil {
@@ -155,10 +172,10 @@ func (m *EIM) InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateA
 	}
 
 	if err := m.cfg.DB.CreateEimRSPSession(ctx, session, m.cfg.Now()); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return &rspasn1.InitiateAuthenticationResponseEsipa{Ok: resp}, nil
+	return &rspasn1.InitiateAuthenticationResponseEsipa{Ok: resp}, nil, nil
 }
 
 // SGP.32 v1.3 section 5.14.1
@@ -265,14 +282,20 @@ func minimized(e db.ManagedEUICC, txid rspasn1.TransactionID) rspasn1.Transactio
 
 // SGP.32 v1.3 section 5.14.3
 // SGP.32 v1.3 section 6.3.2.2
-func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error) {
-	fail := func(c int64) (*rspasn1.AuthenticateClientResponseEsipa, error) {
-		return &rspasn1.AuthenticateClientResponseEsipa{Error: &c}, nil
+func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, *RelayedStatus, error) {
+	var s *db.EimRSPSession
+
+	fail := func(c int64) (*rspasn1.AuthenticateClientResponseEsipa, *RelayedStatus, error) {
+		return &rspasn1.AuthenticateClientResponseEsipa{Error: &c}, nil, nil
+	}
+	relayed := func(c int64, st *RelayedStatus) (*rspasn1.AuthenticateClientResponseEsipa, *RelayedStatus, error) {
+		resp := &rspasn1.AuthenticateClientResponseEsipa{Error: &c}
+		return resp, st, m.abortSession(ctx, s, &rspasn1.EsipaMessageFromEimToIpa{AuthenticateClient: resp}, FunctionAuthenticateClient, c, st)
 	}
 
 	s, e, err := m.session(ctx, req.TransactionID, db.EimRSPSessionInitiated)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if s == nil {
@@ -289,7 +312,7 @@ func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateC
 	if asr.Compact != nil {
 		signed1, err := rspasn1.DecodeServerSigned1(s.ServerSigned1)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if full, err = asr.Restore(rspasn1.AuthenticateRestoreData{
@@ -297,7 +320,7 @@ func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateC
 			EUMCertificate: e.EUMCertificate,
 		}); err != nil {
 			m.cfg.Logger.WarnContext(ctx, "cannot restore a compact AuthenticateServerResponse", slog.String("eid", s.EID), slog.Any("error", err))
-			return fail(codeUndefined)
+			return relayed(codeUndefined, nil)
 		}
 	}
 
@@ -305,14 +328,14 @@ func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateC
 		TransactionID: s.TransactionID, AuthenticateServerResponse: full,
 	})
 	if err != nil || failure != nil {
-		return fail(m.relayFailure(ctx, FunctionAuthenticateClient, s.SMDPAddress, failure, err))
+		return relayed(m.relayFailure(ctx, FunctionAuthenticateClient, s.SMDPAddress, failure, err))
 	}
 
 	if err := m.cfg.DB.UpdateEimRSPSession(ctx, s.TransactionID, db.EimRSPSessionUpdate{
 		State: db.EimRSPSessionAuthenticated, SmdpSigned2: ok.SmdpSigned2, SmdpCertificate: ok.SmdpCertificate,
 		ProfileMetadata: ok.ProfileMetadata,
 	}, m.cfg.Now()); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	resp := &rspasn1.AuthenticateClientOkDPEsipa{
@@ -329,7 +352,7 @@ func (m *EIM) AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateC
 		resp.ProfileMetadata = nil
 	}
 
-	return &rspasn1.AuthenticateClientResponseEsipa{OkDP: resp}, nil
+	return &rspasn1.AuthenticateClientResponseEsipa{OkDP: resp}, nil, nil
 }
 
 // SGP.32 v1.3 section 3.2.3.2
@@ -354,14 +377,22 @@ func verifyMetadata(der []byte) error {
 
 // SGP.32 v1.3 section 5.14.2
 // SGP.32 v1.3 section 6.3.2.3
-func (m *EIM) GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
-	fail := func(c int64) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
-		return &rspasn1.GetBoundProfilePackageResponseEsipa{Error: c}, nil
+func (m *EIM) GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, *RelayedStatus, error) {
+	var s *db.EimRSPSession
+
+	fail := func(c int64) (*rspasn1.GetBoundProfilePackageResponseEsipa, *RelayedStatus, error) {
+		return &rspasn1.GetBoundProfilePackageResponseEsipa{Error: c}, nil, nil
+	}
+	relayed := func(c int64, st *RelayedStatus) (*rspasn1.GetBoundProfilePackageResponseEsipa, *RelayedStatus, error) {
+		resp := &rspasn1.GetBoundProfilePackageResponseEsipa{Error: c}
+		msg := &rspasn1.EsipaMessageFromEimToIpa{GetBoundProfilePackage: resp}
+
+		return resp, st, m.abortSession(ctx, s, msg, FunctionGetBoundProfilePackage, c, st)
 	}
 
 	s, e, err := m.session(ctx, req.TransactionID, db.EimRSPSessionAuthenticated)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if s == nil {
@@ -378,12 +409,12 @@ func (m *EIM) GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundP
 	if pdr.Compact != nil {
 		signed2, err := rspasn1.DecodeSmdpSigned2(s.SmdpSigned2)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if full, err = pdr.Restore(rspasn1.PrepareDownloadRestoreData{SmdpSigned2: signed2, HashCC: s.HashCC}); err != nil {
 			m.cfg.Logger.WarnContext(ctx, "cannot restore a compact PrepareDownloadResponse", slog.String("eid", s.EID), slog.Any("error", err))
-			return fail(codeUndefined)
+			return relayed(codeUndefined, nil)
 		}
 	}
 
@@ -391,30 +422,33 @@ func (m *EIM) GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundP
 		TransactionID: s.TransactionID, PrepareDownloadResponse: full,
 	})
 	if err != nil || failure != nil {
-		return fail(m.relayFailure(ctx, FunctionGetBoundProfilePackage, s.SMDPAddress, failure, err))
+		return relayed(m.relayFailure(ctx, FunctionGetBoundProfilePackage, s.SMDPAddress, failure, err))
 	}
 
 	if err := m.cfg.DB.UpdateEimRSPSession(ctx, s.TransactionID, db.EimRSPSessionUpdate{State: db.EimRSPSessionBound}, m.cfg.Now()); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return &rspasn1.GetBoundProfilePackageResponseEsipa{Ok: &rspasn1.GetBoundProfilePackageOkEsipa{
 		TransactionID: minimized(e, ok.TransactionID), BoundProfilePackage: ok.BoundProfilePackage,
-	}}, nil
+	}}, nil, nil
 }
 
 // SGP.32 v1.3 section 3.2.3.3
 // SGP.32 v1.3 section 5.14.8
 // SGP.32 v1.3 section 6.3.2.5
-func (m *EIM) CancelSession(ctx context.Context, req *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error) {
-	fail := func(c int64) (*rspasn1.CancelSessionResponseEsipa, error) {
-		return &rspasn1.CancelSessionResponseEsipa{Error: c}, nil
+func (m *EIM) CancelSession(ctx context.Context, req *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, *RelayedStatus, error) {
+	fail := func(c int64) (*rspasn1.CancelSessionResponseEsipa, *RelayedStatus, error) {
+		return &rspasn1.CancelSessionResponseEsipa{Error: c}, nil, nil
+	}
+	relayed := func(c int64, st *RelayedStatus) (*rspasn1.CancelSessionResponseEsipa, *RelayedStatus, error) {
+		return &rspasn1.CancelSessionResponseEsipa{Error: c}, st, nil
 	}
 
 	s, _, err := m.session(ctx, req.TransactionID, db.EimRSPSessionInitiated, db.EimRSPSessionAuthenticated, db.EimRSPSessionBound,
 		db.EimRSPSessionCancelled)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if s == nil {
@@ -431,7 +465,7 @@ func (m *EIM) CancelSession(ctx context.Context, req *rspasn1.CancelSessionReque
 	if csr.Compact != nil {
 		chain, err := m.cfg.CIs.VerifyServerCertificate(s.ServerCertificate, pki.RoleDPAuth, m.cfg.Now())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if full, err = csr.Restore(rspasn1.CancelSessionRestoreData{TransactionID: s.TransactionID, SMDPOID: chain.SMDPOID}); err != nil {
@@ -445,14 +479,56 @@ func (m *EIM) CancelSession(ctx context.Context, req *rspasn1.CancelSessionReque
 	})
 
 	if err := m.cancelled(ctx, s, full); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err != nil || failure != nil {
-		return fail(m.relayFailure(ctx, FunctionCancelSession, s.SMDPAddress, failure, err))
+		return relayed(m.relayFailure(ctx, FunctionCancelSession, s.SMDPAddress, failure, err))
 	}
 
-	return &rspasn1.CancelSessionResponseEsipa{Ok: true}, nil
+	return &rspasn1.CancelSessionResponseEsipa{Ok: true}, nil, nil
+}
+
+func (m *EIM) abortSession(ctx context.Context, s *db.EimRSPSession, msg *rspasn1.EsipaMessageFromEimToIpa, f Function, c int64,
+	st *RelayedStatus,
+) error {
+	if s == nil || s.PackageID == 0 || s.EID == "" {
+		return nil
+	}
+
+	if err := m.cfg.DB.UpdateEimRSPSession(ctx, s.TransactionID, db.EimRSPSessionUpdate{State: db.EimRSPSessionFailed}, m.cfg.Now()); err != nil {
+		return err
+	}
+
+	return m.abortDownload(ctx, s.EID, s.PackageID, s.SMDPAddress, s.TransactionID, msg, f, c, st)
+}
+
+// SGP.32 v1.3 section 3.2.3.2
+func (m *EIM) abortDownload(ctx context.Context, eid string, packageID int64, address string, txid []byte, msg *rspasn1.EsipaMessageFromEimToIpa,
+	f Function, c int64, st *RelayedStatus,
+) error {
+	der, err := msg.Encode()
+	if err != nil {
+		return err
+	}
+
+	outcome := Outcome{Status: StatusDownloadFailed, Mode: ModeIndirect, SMDPAddress: address, ErrorCode: &c}
+	if txid != nil {
+		outcome.TransactionID = fmt.Sprintf("%X", txid)
+	}
+
+	outcome.Detail = fmt.Sprintf("%s failed with error code %d", f, c)
+	if st != nil {
+		outcome.Detail = fmt.Sprintf("%s failed at the SM-DP+: subject code %s, reason code %s", f, st.Subject, st.Reason)
+		if st.Message != "" {
+			outcome.Detail += ": " + st.Message
+		}
+	}
+
+	return m.record(ctx, db.NewEimResult{
+		EimResult: db.EimResult{EID: eid, PackageID: packageID, Kind: db.EimResultDownload, DER: der, Outcome: outcome.marshal()},
+		State:     db.EimPackageFailed, UnsignedFailure: true,
+	})
 }
 
 func (m *EIM) cancelled(ctx context.Context, s *db.EimRSPSession, full []byte) error {
@@ -528,7 +604,7 @@ func (m *EIM) notificationEUICC(ctx context.Context, der []byte) (db.ManagedEUIC
 	}
 
 	if txid != nil {
-		if s, err := m.cfg.DB.GetEimRSPSession(ctx, txid, m.cfg.Now()); err == nil {
+		if s, err := m.cfg.DB.GetRetainedEimRSPSession(ctx, txid, m.cfg.Now()); err == nil {
 			eid = s.EID
 		}
 	}

@@ -1,24 +1,24 @@
 ---
-description: Step-by-step instructions to let users log in to Ella eSIM through an OpenID Connect identity provider, such as Keycloak.
+description: Step-by-step instructions to let users log in to Ella SM-DP+ through an OpenID Connect identity provider, such as Keycloak.
 ---
 
 # Configure Single Sign-On
 
-This guide lets users log in to the Ella eSIM UI through an OpenID Connect identity provider.
+This guide lets users log in to the Ella SM-DP+ UI through an OpenID Connect identity provider.
 
 ## Prerequisites
 
-- An OpenID Connect identity provider, reachable from Ella eSIM over HTTPS.
+- An OpenID Connect identity provider, reachable from Ella SM-DP+ over HTTPS.
 
 The examples use these values:
 
 | Value | Role |
 |---|---|
-| `https://esim.example.com` | Ella eSIM's external URL |
+| `https://esim.example.com` | Ella SM-DP+'s external URL |
 | `https://esim.example.com/api/v1/auth/oidc/callback` | Redirect URL: the external URL followed by `/api/v1/auth/oidc/callback` |
 | `https://esim.example.com/login` | Post-logout redirect URL: the external URL followed by `/login` |
 
-## 1. Register Ella eSIM at the identity provider
+## 1. Register Ella SM-DP+ at the identity provider
 
 === "Keycloak"
 
@@ -40,7 +40,7 @@ The examples use these values:
 
     If the provider does not send `email_verified`, turn on **Trust email addresses from this provider** in step 2.
 
-## 2. Configure Ella eSIM
+## 2. Configure Ella SM-DP+
 
 In the UI, go to **Single Sign-On**.
 
@@ -66,4 +66,4 @@ On the **Single Sign-On** page, turn on **Enabled**.
 
 1. Give a user access: [create their user](manage_single_sign_on_users.md#give-a-user-access), or [map their groups to a role](manage_single_sign_on_users.md#map-groups-to-roles).
 2. In a private browser window, open `https://esim.example.com`, and click **Log in with** your display name.
-3. Log in at the identity provider. Ella eSIM opens.
+3. Log in at the identity provider. Ella SM-DP+ opens.

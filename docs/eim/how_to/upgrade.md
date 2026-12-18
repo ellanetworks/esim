@@ -8,7 +8,6 @@ This guide upgrades Ella eIM to a new release.
 
 ## Prerequisites
 
-- **Ella eIM**: installed, as in [Install](install.md).
 - **Target release**: its version, such as `v0.0.2`.
 
 ## 1. Upgrade

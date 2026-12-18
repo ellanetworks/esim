@@ -46,6 +46,8 @@ type EIMStore interface {
 	GetEimPackage(ctx context.Context, id int64) (db.EimPackage, error)
 	ListEimPackagePage(ctx context.Context, f db.EimPackageFilter, page, perPage int) ([]db.EimPackage, int, error)
 	ListEimResults(ctx context.Context, packageID int64) ([]db.EimResult, error)
+	ListEimPackages(ctx context.Context, eid string, states ...db.EimPackageState) ([]db.EimPackage, error)
+	GetEimProfiles(ctx context.Context, eid string) (db.EimProfileInventory, error)
 }
 
 type EIMConfig struct {
@@ -77,6 +79,7 @@ func eimRoutes(t *Toolkit, c EIMConfig) []Route {
 		{"POST /api/v1/euiccs", PermWriteEUICCs, h.registerEUICC()},
 		{"GET /api/v1/euiccs/{eid}", PermReadEUICCs, h.getEUICC()},
 		{"DELETE /api/v1/euiccs/{eid}", PermWriteEUICCs, h.deleteEUICC()},
+		{"GET /api/v1/euiccs/{eid}/profiles", PermReadEUICCs, h.getEUICCProfiles()},
 		{"POST /api/v1/euiccs/{eid}/psmos", PermQueuePSMOs, h.queuePSMOs()},
 		{"POST /api/v1/euiccs/{eid}/ecos", PermQueueECOs, h.queueECOs()},
 		{"POST /api/v1/euiccs/{eid}/downloads", PermQueueDownloads, h.queueDownload()},

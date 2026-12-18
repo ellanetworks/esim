@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ellanetworks/esim/internal/eim"
 	"github.com/ellanetworks/esim/internal/eim/esipa"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
@@ -17,9 +18,12 @@ import (
 const testEID = "89049032123451234512345678901235"
 
 type fakeCore struct {
-	get      *rspasn1.GetEimPackageRequest
-	provided *rspasn1.ProvideEimPackageResult
-	response *rspasn1.GetEimPackageResponse
+	get          *rspasn1.GetEimPackageRequest
+	provided     *rspasn1.ProvideEimPackageResult
+	response     *rspasn1.GetEimPackageResponse
+	initiate     *rspasn1.InitiateAuthenticationResponseEsipa
+	authenticate *rspasn1.AuthenticateClientResponseEsipa
+	relayed      *eim.RelayedStatus
 }
 
 func (f *fakeCore) GetEimPackage(_ context.Context, r *rspasn1.GetEimPackageRequest) (*rspasn1.GetEimPackageResponse, error) {
@@ -32,21 +36,30 @@ func (f *fakeCore) ProvideEimPackageResult(_ context.Context, r *rspasn1.Provide
 	return &rspasn1.ProvideEimPackageResultResponse{EimAcknowledgements: &rspasn1.EimAcknowledgements{SeqNumbers: []int64{5}}}, nil
 }
 
-func (f *fakeCore) InitiateAuthentication(context.Context, *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, error) {
-	return &rspasn1.InitiateAuthenticationResponseEsipa{Error: rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID}, nil
+func (f *fakeCore) InitiateAuthentication(context.Context, *rspasn1.InitiateAuthenticationRequestEsipa) (*rspasn1.InitiateAuthenticationResponseEsipa, *eim.RelayedStatus, error) {
+	if f.initiate != nil {
+		return f.initiate, nil, nil
+	}
+
+	return &rspasn1.InitiateAuthenticationResponseEsipa{Error: rspasn1.InitiateAuthenticationErrorInvalidEimTransactionID}, nil, nil
 }
 
-func (f *fakeCore) AuthenticateClient(context.Context, *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, error) {
+func (f *fakeCore) AuthenticateClient(context.Context, *rspasn1.AuthenticateClientRequestEsipa) (*rspasn1.AuthenticateClientResponseEsipa, *eim.RelayedStatus, error) {
+	if f.authenticate != nil {
+		return f.authenticate, nil, nil
+	}
+
 	code := rspasn1.AuthenticateClientErrorPPRNotAllowed
-	return &rspasn1.AuthenticateClientResponseEsipa{Error: &code}, nil
+
+	return &rspasn1.AuthenticateClientResponseEsipa{Error: &code}, f.relayed, nil
 }
 
-func (f *fakeCore) GetBoundProfilePackage(context.Context, *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, error) {
-	return &rspasn1.GetBoundProfilePackageResponseEsipa{Error: rspasn1.GetBoundProfilePackageErrorMetadataMismatch}, nil
+func (f *fakeCore) GetBoundProfilePackage(context.Context, *rspasn1.GetBoundProfilePackageRequestEsipa) (*rspasn1.GetBoundProfilePackageResponseEsipa, *eim.RelayedStatus, error) {
+	return &rspasn1.GetBoundProfilePackageResponseEsipa{Error: rspasn1.GetBoundProfilePackageErrorMetadataMismatch}, nil, nil
 }
 
-func (f *fakeCore) CancelSession(context.Context, *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, error) {
-	return &rspasn1.CancelSessionResponseEsipa{Ok: true}, nil
+func (f *fakeCore) CancelSession(context.Context, *rspasn1.CancelSessionRequestEsipa) (*rspasn1.CancelSessionResponseEsipa, *eim.RelayedStatus, error) {
+	return &rspasn1.CancelSessionResponseEsipa{Ok: true}, nil, nil
 }
 
 func (f *fakeCore) HandleNotification(_ context.Context, r *rspasn1.HandleNotificationEsipa) error {
@@ -305,7 +318,7 @@ func TestJSON(t *testing.T) {
 		"initiateAuthentication": {map[string]any{"euiccChallenge": make([]byte, 16), "eimTransactionId": "0A0B"}, http.StatusOK, "8.31.2", "3.10"},
 		"authenticateClient":     {map[string]any{"transactionId": "0A0B", "authenticateServerResponse": []byte{1}}, http.StatusOK, "8.2.8", "1.2"},
 		"getBoundProfilePackage": {map[string]any{"transactionId": "0A0B", "prepareDownloadResponse": []byte{1}}, http.StatusOK, "8.2.9", "3.11"},
-		"cancelSession":          {map[string]any{"transactionId": "0A0B", "cancelSessionResponse": []byte{1}}, http.StatusNoContent, "", ""},
+		"cancelSession":          {map[string]any{"transactionId": "0A0B", "cancelSessionResponse": []byte{1}}, http.StatusOK, "", ""},
 	} {
 		resp, out := postJSON(t, h, function, tc.body)
 		if resp.Code != tc.code {
@@ -313,13 +326,17 @@ func TestJSON(t *testing.T) {
 			continue
 		}
 
-		if tc.subject == "" {
-			continue
-		}
-
 		header, _ := out["header"].(map[string]any)
 		status, _ := header["functionExecutionStatus"].(map[string]any)
 		data, _ := status["statusCodeData"].(map[string]any)
+
+		if tc.subject == "" {
+			if status["status"] != "Executed-Success" || resp.Header().Get("Content-Type") != esipa.ContentTypeJSON {
+				t.Errorf("%s: %v", function, out)
+			}
+
+			continue
+		}
 
 		if status["status"] != "Failed" || data["subjectCode"] != tc.subject || data["reasonCode"] != tc.reason {
 			t.Errorf("%s: %v", function, out)
@@ -334,5 +351,81 @@ func TestJSON(t *testing.T) {
 	if resp := post(t, h, esipa.PathJSON+"getEimPackage", "application/json", []byte(strings.Repeat(" ", 2<<20)), esipa.AdminProtocol); resp.Code !=
 		http.StatusBadRequest {
 		t.Fatalf("oversized body: HTTP %d", resp.Code)
+	}
+}
+
+func TestJSONRelaysSMDPStatus(t *testing.T) {
+	core := &fakeCore{relayed: &eim.RelayedStatus{Subject: "8.2", Reason: "1.2", Message: "the Profile is not released"}}
+	h := esipa.New(esipa.Config{Core: core}).Handler()
+
+	resp, out := postJSON(t, h, "authenticateClient", map[string]any{"transactionId": "0A0B", "authenticateServerResponse": []byte{1}})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("HTTP %d", resp.Code)
+	}
+
+	header, _ := out["header"].(map[string]any)
+	status, _ := header["functionExecutionStatus"].(map[string]any)
+	data, _ := status["statusCodeData"].(map[string]any)
+
+	if status["status"] != "Failed" || data["subjectCode"] != "8.2" || data["reasonCode"] != "1.2" || data["message"] != "the Profile is not released" {
+		t.Fatalf("statusCodeData %v", out)
+	}
+}
+
+func TestJSONFieldsIncludeTagAndLength(t *testing.T) {
+	signed1, err := (&rspasn1.ServerSigned1{TransactionID: []byte{0x0A, 0x0B}, ServerAddress: "smdp.example.com"}).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoded, err := rspasn1.DecodeServerSigned1(signed1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	core := &fakeCore{
+		initiate: &rspasn1.InitiateAuthenticationResponseEsipa{Ok: &rspasn1.InitiateAuthenticationOkEsipa{
+			ServerSigned1: *decoded, ServerSignature1: []byte{1, 2, 3}, EUICCCIPKIDToBeUsed: []byte{}, ServerCertificate: []byte{0x30, 0x00},
+		}},
+		authenticate: &rspasn1.AuthenticateClientResponseEsipa{OkDP: &rspasn1.AuthenticateClientOkDPEsipa{
+			SmdpSigned2: []byte{0x30, 0x00}, SmdpSignature2: []byte{4, 5}, SmdpCertificate: []byte{0x30, 0x00}, HashCc: bytes.Repeat([]byte{7}, 32),
+		}},
+	}
+	h := esipa.New(esipa.Config{Core: core}).Handler()
+
+	field := func(out map[string]any, name string) []byte {
+		t.Helper()
+
+		s, _ := out[name].(string)
+
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		return b
+	}
+
+	_, out := postJSON(t, h, "initiateAuthentication", map[string]any{"euiccChallenge": make([]byte, 16)})
+
+	for name, want := range map[string][]byte{
+		"serverSignature1":            {0x5F, 0x37, 0x03, 1, 2, 3},
+		"euiccCiPKIdentifierToBeUsed": {0x04, 0x00},
+		"serverSigned1":               signed1,
+	} {
+		if got := field(out, name); !bytes.Equal(got, want) {
+			t.Errorf("%s % X, want % X", name, got, want)
+		}
+	}
+
+	_, out = postJSON(t, h, "authenticateClient", map[string]any{"transactionId": "0A0B", "authenticateServerResponse": []byte{1}})
+
+	for name, want := range map[string][]byte{
+		"smdpSignature2": {0x5F, 0x37, 0x02, 4, 5},
+		"hashCc":         append([]byte{0x04, 0x20}, bytes.Repeat([]byte{7}, 32)...),
+	} {
+		if got := field(out, name); !bytes.Equal(got, want) {
+			t.Errorf("%s % X, want % X", name, got, want)
+		}
 	}
 }

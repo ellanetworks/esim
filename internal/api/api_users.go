@@ -15,6 +15,7 @@ const (
 	maxTokenNameLength = 50
 	defaultPerPage     = 25
 	maxPerPage         = 100
+	maxPage            = 1000000
 )
 
 type User struct {
@@ -691,8 +692,8 @@ func pagination(w http.ResponseWriter, r *http.Request, cfg Config) (int, int, b
 	q := r.URL.Query()
 
 	page, ok := atoiDefault(q.Get("page"), 1)
-	if !ok || page < 1 {
-		writeError(r.Context(), w, http.StatusBadRequest, "page must be an integer >= 1", nil, cfg.Logger)
+	if !ok || page < 1 || page > maxPage {
+		writeError(r.Context(), w, http.StatusBadRequest, "page must be an integer between 1 and 1000000", nil, cfg.Logger)
 		return 0, 0, false
 	}
 

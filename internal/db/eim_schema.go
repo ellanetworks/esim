@@ -20,6 +20,11 @@ const eimSchema = `CREATE TABLE euiccs (
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL,
 		last_seen_at INTEGER,
+		profiles_listed_at INTEGER,
+		profiles_listed_seq INTEGER,
+		rollback_package_id INTEGER,
+		rollback_iccid TEXT,
+		disassociated_at INTEGER,
 		CHECK (counter_value <= max_counter_value)
 	);
 	CREATE TABLE eim_packages (
@@ -33,6 +38,7 @@ const eimSchema = `CREATE TABLE euiccs (
 		signed_tokens TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(signed_tokens)),
 		unsigned_failure INTEGER NOT NULL DEFAULT 0 CHECK (unsigned_failure IN (0, 1)),
 		state TEXT NOT NULL CHECK (state IN ('queued', 'delivered', 'running', 'unverified', 'done', 'failed', 'cancelled')),
+		reason TEXT CHECK (reason IN ('rolled_back', 'disassociated', 'cancelled_after_delivery', 'delivery_limit')),
 		deliveries INTEGER NOT NULL DEFAULT 0,
 		created_by TEXT NOT NULL,
 		created_at INTEGER NOT NULL,
@@ -92,7 +98,30 @@ const eimSchema = `CREATE TABLE euiccs (
 		profile_metadata BLOB,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL,
-		expires_at INTEGER NOT NULL
+		expires_at INTEGER NOT NULL,
+		retain_until INTEGER NOT NULL,
+		CHECK (retain_until >= expires_at)
 	);
+	CREATE TABLE eim_profiles (
+		eid TEXT NOT NULL REFERENCES euiccs (eid) ON DELETE CASCADE,
+		iccid TEXT NOT NULL CHECK (iccid != ''),
+		isdp_aid BLOB,
+		state TEXT CHECK (state IN ('enabled', 'disabled')),
+		name TEXT,
+		service_provider_name TEXT,
+		nickname TEXT,
+		class INTEGER,
+		fallback_attribute INTEGER CHECK (fallback_attribute IN (0, 1)),
+		fallback_allowed INTEGER CHECK (fallback_allowed IN (0, 1)),
+		ecall_indication INTEGER CHECK (ecall_indication IN (0, 1)),
+		deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+		source TEXT NOT NULL CHECK (source IN ('list', 'result', 'download')),
+		source_package_id INTEGER REFERENCES eim_packages (id) ON DELETE SET NULL,
+		source_seq INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (eid, iccid)
+	);
+	CREATE INDEX eim_profiles_source_package_id ON eim_profiles (source_package_id);
 	CREATE INDEX eim_rsp_sessions_package_id ON eim_rsp_sessions (package_id);
-	CREATE INDEX eim_rsp_sessions_expires_at ON eim_rsp_sessions (expires_at);`
+	CREATE INDEX eim_rsp_sessions_expires_at ON eim_rsp_sessions (expires_at);
+	CREATE INDEX eim_rsp_sessions_retain_until ON eim_rsp_sessions (retain_until);`

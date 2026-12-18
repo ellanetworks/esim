@@ -1,12 +1,12 @@
 ---
-description: RESTful API reference for initializing Ella eSIM.
+description: RESTful API reference for initializing Ella SM-DP+.
 ---
 
 # Initialize
 
-This section describes the RESTful API for initializing Ella eSIM. Initialization consists of creating the first admin user. This user can then create other users and manage the system.
+Initialization creates the first user of Ella SM-DP+.
 
-## Initialize Ella eSIM
+## Initialize Ella SM-DP+
 
 This path creates the first user, an Admin, and logs it in.
 
@@ -18,7 +18,7 @@ This path creates the first user, an Admin, and logs it in.
 
 | Field      | Type   | Required | Description |
 | ---------- | ------ | -------- | ----------- |
-| `email`    | string | Yes      | Email address. ASCII letters are stored in lower case. |
+| `email`    | string | Yes      | Email address. |
 | `password` | string | Yes      | Password. |
 
 ### Response Fields

@@ -689,15 +689,15 @@ paths:
       operationId: backup
       summary: Back up the database
       description: >-
-        Returns a gzipped tar archive with manifest.json, SHA256SUMS and esim.db. Secrets in it are encrypted. It
-        leaves out the encryption key and the key that signs logins. Needs the Admin role. 503 while the encryption
-        keys are locked.
+        Returns a gzipped tar archive with manifest.json, SHA256SUMS and eim.db. The manifest names the eim product.
+        Secrets in it are encrypted. It leaves out the encryption key and the key that signs logins. Needs the Admin
+        role. 503 while the encryption keys are locked.
       responses:
         "200":
           description: The backup.
           headers:
             Content-Disposition:
-              description: The file name, such as esim-backup-20261104T120000Z.tar.gz.
+              description: The file name, such as eim-backup-20261104T120000Z.tar.gz.
               schema:
                 type: string
           content:
@@ -720,10 +720,11 @@ paths:
       operationId: restore
       summary: Restore a backup
       description: >-
-        Replaces every profile type, profile, user and setting with those of a backup from POST /api/v1/backup. The
-        node keeps its encryption keys, the key that signs logins, and its audit logs. Needs the Admin role and a login: an API token
-        gets 403. 400 when the archive is invalid. 409 when no configured encryption key opens the backup: configure
-        its key as encryption.previous_key. 503 while the encryption keys are locked.
+        Replaces every eUICC, eIM Package, result, Notification, user and setting with those of a backup of an eIM
+        from POST /api/v1/backup. The node keeps its encryption keys, the key that signs logins, and its audit logs.
+        Needs the Admin role and a login: an API token gets 403. 400 when the archive is invalid or is a backup of
+        the SM-DP+. 409 when no configured encryption key opens the backup: configure its key as
+        encryption.previous_key. 503 while the encryption keys are locked.
       requestBody:
         required: true
         content:
@@ -1197,7 +1198,9 @@ paths:
       description: >-
         Registers an eUICC that has the eIM Configuration Data of this eIM. The eIM answers only registered eUICCs. When
         the certificates are given, they must chain to a trusted CI and carry the EID. Without them, the eIM asks the IPA
-        for them on first contact.
+        for them on first contact. Registering an eUICC this eIM was deleted from associates it again, once the eUICC
+        holds this eIM's configuration again, from AddInitialEim or another eIM's addEim: the eIM keeps its packages and
+        results, uses the higher of its own and the given counter value, and forgets the association token.
       requestBody:
         required: true
         content:
@@ -1272,6 +1275,39 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/euiccs/{eid}/profiles:
+    get:
+      tags: [eUICCs]
+      operationId: getEUICCProfiles
+      summary: Get the Profiles of an eUICC
+      description: >-
+        Returns the Profiles the eIM knows to be on the eUICC. The inventory changes only on verified results: an
+        unfiltered listProfileInfo with the default tags replaces it, a filtered one or one with a tag list updates the
+        listed Profiles, and successful enable, disable, delete, setFallbackAttribute and unsetFallbackAttribute
+        results and Profile Installation Results update the targeted Profiles. A result older than the evidence a
+        Profile holds, by eUICC sequence number, does not change it.
+      parameters:
+        - $ref: "#/components/parameters/EID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result:
+                    $ref: "#/components/schemas/EUICCProfiles"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1367,6 +1403,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1451,8 +1489,10 @@ paths:
       operationId: cancelEimPackage
       summary: Cancel eIM Package
       description: >-
-        Cancels a queued eIM Package, or a download that is delivered or running. Cancelling a running download stops
-        the relay; the session at the SM-DP+ times out.
+        Cancels a queued or delivered eIM Package, or a running download. Cancelling a running download stops the
+        relay; the session at the SM-DP+ times out. A delivered package may still have run on the eUICC: it gets the
+        reason cancelled_after_delivery, and a verified result that arrives later replaces the cancellation and updates
+        the Profiles. Cancel the delivered packages of an eUICC before deleting it.
       parameters:
         - name: id
           in: path
@@ -1582,6 +1622,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 1000000
         default: 1
     PprofDebug:
       name: debug
@@ -2127,6 +2168,15 @@ components:
           type: string
           format: date-time
           description: When the IPA last contacted the eIM. Absent until then.
+        associated:
+          type: boolean
+          description: >-
+            False once a verified result shows that the eUICC deleted this eIM. The eIM then refuses new packages for
+            the eUICC with 409 until the eUICC is registered again.
+        disassociated_at:
+          type: string
+          format: date-time
+          description: When the eIM recorded that the eUICC deleted it. Absent while associated.
 
     ListEUICCsResponse:
       type: object
@@ -2212,6 +2262,8 @@ components:
               pattern: "^[0-2](\\.(0|[1-9][0-9]*))+$"
             default_smdp_address:
               type: string
+              maxLength: 259
+              description: An FQDN, optionally with a port other than 443. At most 253 characters for the FQDN.
         set_fallback_attribute:
           $ref: "#/components/schemas/ICCIDParams"
         unset_fallback_attribute:
@@ -2224,6 +2276,8 @@ components:
             address:
               type: string
               minLength: 1
+              maxLength: 259
+              description: An FQDN, optionally with a port other than 443. At most 253 characters for the FQDN.
 
     QueuePSMOsParams:
       type: object
@@ -2330,6 +2384,8 @@ components:
           examples: [1$smdp.example.com$04386-AGYFT-A74Y8-3F815]
         smdp_address:
           type: string
+          maxLength: 259
+          description: An FQDN, optionally with a port other than 443. At most 253 characters for the FQDN. The SM-DP+ address of an activation code follows the same rule.
         matching_id:
           type: string
 
@@ -2338,7 +2394,18 @@ components:
       enum: [queued, delivered, running, unverified, done, failed, cancelled]
       description: >-
         queued: waits for the IPA. delivered: sent to the IPA. running: a Profile download is in progress. unverified: has a result whose signature waits for the
-        eUICC certificates. done: executed. failed: refused, or a command failed. cancelled: cancelled before delivery.
+        eUICC certificates. done: executed. failed: refused, or a command failed. cancelled: cancelled by an operator.
+
+    EimPackageReason:
+      type: string
+      enum: [rolled_back, disassociated, cancelled_after_delivery, delivery_limit]
+      description: >-
+        Why a package ended failed or cancelled, when the state alone does not say. rolled_back: the eUICC executed
+        the package, then the IPA rolled the Profile state back because it could not report the result. disassociated:
+        the eUICC deleted this eIM before running the package. cancelled_after_delivery: an operator cancelled the
+        package after the IPA received it, so the eUICC may still have executed it. delivery_limit: the IPA received
+        the package too many times without returning a result. A later verified result replaces the state and the
+        reason. Absent otherwise.
 
     EimPackageKind:
       type: string
@@ -2356,6 +2423,8 @@ components:
           $ref: "#/components/schemas/EimPackageKind"
         state:
           $ref: "#/components/schemas/EimPackageState"
+        reason:
+          $ref: "#/components/schemas/EimPackageReason"
         counter_value:
           type: integer
           description: Absent for ipa_euicc_data.
@@ -2454,6 +2523,77 @@ components:
         detail:
           type: string
 
+    EUICCProfiles:
+      type: object
+      required: [profiles]
+      properties:
+        listed_at:
+          type: string
+          format: date-time
+          description: When the eIM recorded the last unfiltered listProfileInfo result. Absent until then.
+        profiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/EUICCProfile"
+
+    EUICCProfile:
+      type: object
+      required: [iccid, updated_at, source, pending]
+      description: A field is absent when the eIM does not know its value.
+      properties:
+        iccid:
+          type: string
+        isdp_aid:
+          type: string
+        state:
+          type: string
+          enum: [disabled, enabled]
+        class:
+          type: string
+          enum: [test, provisioning, operational]
+        name:
+          type: string
+        service_provider_name:
+          type: string
+        nickname:
+          type: string
+        fallback_attribute:
+          type: boolean
+        fallback_allowed:
+          type: boolean
+        ecall_indication:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [list, result, download]
+          description: >-
+            The last evidence that changed the Profile: a listProfileInfo result, another PSMO result, or a Profile
+            Installation Result.
+        source_package_id:
+          type: integer
+          description: The eIM Package of that evidence.
+        pending:
+          type: array
+          description: The queued, delivered or running PSMO packages that target the Profile.
+          items:
+            $ref: "#/components/schemas/PendingProfileChange"
+
+    PendingProfileChange:
+      type: object
+      required: [package_id, operation, state]
+      properties:
+        package_id:
+          type: integer
+        operation:
+          type: string
+          enum: [enable, disable, delete, set_fallback_attribute, unset_fallback_attribute]
+        state:
+          type: string
+          enum: [queued, delivered, running]
+
     ProfileInfo:
       type: object
       required: [fallback_attribute]
@@ -2550,7 +2690,7 @@ components:
         counter_value:
           type: integer
           minimum: 0
-          maximum: 8388607
+          maximum: 8388606
           default: 0
         association_token:
           type: boolean

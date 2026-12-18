@@ -11,6 +11,11 @@ import (
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
 
+var (
+	errMissingCertificates = errors.New("eim: the eUICC certificates are needed to restore a compact Notification")
+	errNoRestoreData       = errors.New("eim: no RSP session data to restore a compact Profile Installation Result")
+)
+
 type restoredNotification struct {
 	seq         int64
 	der         []byte
@@ -35,15 +40,31 @@ func (m *EIM) storeNotifications(ctx context.Context, e db.ManagedEUICC, list []
 			continue
 		}
 
-		acks = append(acks, n.seq)
+		if errors.Is(err, errMissingCertificates) {
+			m.cfg.Logger.InfoContext(ctx, "a pending Notification waits for the eUICC certificates", slog.String("eid", e.EID),
+				slog.Int64("seq_number", n.seq))
+
+			if e.EID != "" {
+				if err := m.requestCertificates(ctx, e.EID); err != nil {
+					return nil, err
+				}
+			}
+
+			continue
+		}
 
 		if err != nil {
 			m.cfg.Logger.WarnContext(ctx, "cannot restore a pending Notification", slog.String("eid", e.EID), slog.Any("error", err))
 			stored = append(stored, db.NewEimNotification{SeqNumber: n.seq, DER: der, Error: err.Error()})
 
+			if errors.Is(err, errNoRestoreData) {
+				acks = append(acks, n.seq)
+			}
+
 			continue
 		}
 
+		acks = append(acks, n.seq)
 		stored = append(stored, db.NewEimNotification{SeqNumber: n.seq, DER: n.der, Destination: n.destination})
 
 		if n.pir != nil {
@@ -72,7 +93,7 @@ func (m *EIM) restoreNotification(ctx context.Context, e db.ManagedEUICC, der []
 		out := restoredNotification{seq: c.TBSOtherNotification.SeqNumber, destination: c.TBSOtherNotification.NotificationAddress}
 
 		if e.EUICCCertificate == nil || e.EUMCertificate == nil {
-			return out, errors.New("eim: the eUICC certificates are needed to restore a compact Notification")
+			return out, errMissingCertificates
 		}
 
 		out.der, err = c.Expand(rspasn1.OtherSignedNotificationRestoreData{EUICCCertificate: e.EUICCCertificate, EUMCertificate: e.EUMCertificate})
@@ -92,7 +113,7 @@ func (m *EIM) restoreNotification(ctx context.Context, e db.ManagedEUICC, der []
 		pir := full.ProfileInstallationResult
 		out.seq, out.destination, out.pir = pir.Data.NotificationMetadata.SeqNumber, pir.Data.NotificationMetadata.NotificationAddress, pir
 
-		if s, err := m.cfg.DB.GetEimRSPSession(ctx, pir.Data.TransactionID, m.cfg.Now()); err == nil {
+		if s, err := m.cfg.DB.GetRetainedEimRSPSession(ctx, pir.Data.TransactionID, m.cfg.Now()); err == nil {
 			out.destination, out.session = s.SMDPAddress, &s
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return out, err
@@ -111,9 +132,9 @@ func (m *EIM) restoreNotification(ctx context.Context, e db.ManagedEUICC, der []
 func (m *EIM) restoreCompactPIR(ctx context.Context, c *rspasn1.CompactProfileInstallationResult) (restoredNotification, error) {
 	out := restoredNotification{seq: c.SeqNumber}
 
-	s, err := m.cfg.DB.GetEimRSPSession(ctx, c.TransactionID, m.cfg.Now())
+	s, err := m.cfg.DB.GetRetainedEimRSPSession(ctx, c.TransactionID, m.cfg.Now())
 	if errors.Is(err, db.ErrNotFound) {
-		return out, fmt.Errorf("eim: no RSP session %X to restore a compact Profile Installation Result", []byte(c.TransactionID))
+		return out, fmt.Errorf("%w: transaction %X", errNoRestoreData, []byte(c.TransactionID))
 	}
 
 	if err != nil {
@@ -123,7 +144,7 @@ func (m *EIM) restoreCompactPIR(ctx context.Context, c *rspasn1.CompactProfileIn
 	restore := rspasn1.ProfileInstallationResultRestoreData{NotificationAddress: s.SMDPAddress}
 
 	if s.SmdpCertificate != nil {
-		chain, err := m.cfg.CIs.VerifyServerCertificate(s.SmdpCertificate, pki.RoleDPPb, m.cfg.Now())
+		chain, err := m.cfg.CIs.VerifyServerCertificate(s.SmdpCertificate, pki.RoleDPPb, s.CreatedAt)
 		if err != nil {
 			return out, err
 		}

@@ -41,7 +41,7 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 	case msg.HandleNotification != nil:
 		return s.handleNotification(w, r, msg.HandleNotification)
 	case msg.InitiateAuthentication != nil:
-		resp, err := s.cfg.Core.InitiateAuthentication(ctx, msg.InitiateAuthentication)
+		resp, _, err := s.cfg.Core.InitiateAuthentication(ctx, msg.InitiateAuthentication)
 		if err != nil {
 			return s.internalError(w, r, FunctionInitiateAuthentication, err)
 		}
@@ -50,7 +50,7 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 
 		return s.writeASN1(w, r, FunctionInitiateAuthentication, outcome(resp.Ok != nil), &out)
 	case msg.AuthenticateClient != nil:
-		resp, err := s.cfg.Core.AuthenticateClient(ctx, msg.AuthenticateClient)
+		resp, _, err := s.cfg.Core.AuthenticateClient(ctx, msg.AuthenticateClient)
 		if err != nil {
 			return s.internalError(w, r, FunctionAuthenticateClient, err)
 		}
@@ -59,7 +59,7 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 
 		return s.writeASN1(w, r, FunctionAuthenticateClient, outcome(resp.Error == nil), &out)
 	case msg.GetBoundProfilePackage != nil:
-		resp, err := s.cfg.Core.GetBoundProfilePackage(ctx, msg.GetBoundProfilePackage)
+		resp, _, err := s.cfg.Core.GetBoundProfilePackage(ctx, msg.GetBoundProfilePackage)
 		if err != nil {
 			return s.internalError(w, r, FunctionGetBoundProfilePackage, err)
 		}
@@ -68,7 +68,7 @@ func (s *Server) asn1(w http.ResponseWriter, r *http.Request, body []byte) (stri
 
 		return s.writeASN1(w, r, FunctionGetBoundProfilePackage, outcome(resp.Ok != nil), &out)
 	case msg.CancelSession != nil:
-		resp, err := s.cfg.Core.CancelSession(ctx, msg.CancelSession)
+		resp, _, err := s.cfg.Core.CancelSession(ctx, msg.CancelSession)
 		if err != nil {
 			return s.internalError(w, r, FunctionCancelSession, err)
 		}
