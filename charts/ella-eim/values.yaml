@@ -1,0 +1,99 @@
+image:
+  repository: ghcr.io/ellanetworks/ella-eim
+  tag: ""
+  tagSuffix: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+config:
+  logging:
+    level: info
+
+service:
+  type: ClusterIP
+  externalTrafficPolicy: ""
+  annotations: {}
+
+api:
+  tls:
+    secretName: ""
+
+eim:
+  id: ""
+  idType: fqdn
+  fqdn: ""
+
+esipa:
+  tls:
+    secretName: ""
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    annotations: {}
+
+trust:
+  ci:
+    secretName: ""
+    certificates:
+      - ci.pem
+    crlFiles: []
+
+signing:
+  secretName: ""
+
+encryption:
+  secretName: ""
+  previousSecretName: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tls: []
+
+networkPolicy:
+  enabled: true
+  api:
+    from: []
+  esipa:
+    from: []
+
+persistence:
+  size: 10Gi
+  storageClassName: ""
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 256Mi
+  limits:
+    cpu: "2"
+    memory: 512Mi
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+tests:
+  image:
+    repository: registry.access.redhat.com/ubi10/ubi-minimal
+    tag: "10.2"

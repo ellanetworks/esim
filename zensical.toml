@@ -1,6 +1,6 @@
 [project]
 site_name = "Ella eSIM Documentation"
-site_description = "An SM-DP+ for remote eSIM provisioning - easy to operate, reliable, and secure."
+site_description = "eSIM provisioning: an SM-DP+ for phones and an eIM for IoT devices"
 site_url = "https://docs.ellanetworks.com/esim/"
 docs_dir = "docs"
 repo_url = "https://github.com/ellanetworks/esim"
@@ -11,62 +11,121 @@ exclude_docs = """
 overrides/
 """
 nav = [
-  { "Home" = "index.md" },
-  { "Tutorials" = [
-    "tutorials/index.md",
-    { "Provision Your First eSIM (with a Simulated eUICC)" = "tutorials/first_esim_simulated.md" },
-  ] },
-  { "How-to Guides" = [
-    "how_to/index.md",
-    { "Install" = "how_to/install.md" },
-    { "Deploy in the Cloud" = "how_to/deploy_in_the_cloud.md" },
-    { "Mint Lab Certificates" = "how_to/mint_lab_certificates.md" },
-    { "Connect an Operator" = "how_to/connect_an_operator.md" },
-    { "Configure Single Sign-On" = "how_to/configure_single_sign_on.md" },
-    { "Manage Single Sign-On Users" = "how_to/manage_single_sign_on_users.md" },
-    { "Backup and Restore" = "how_to/back_up_and_restore.md" },
-    { "Use an HSM" = "how_to/use_an_hsm.md" },
-    { "Change the Encryption Key" = "how_to/change_the_encryption_key.md" },
-    { "Upgrade" = "how_to/upgrade.md" },
-  ] },
-  { "Reference" = [
-    "reference/index.md",
-    { "API" = [
-      "reference/api/index.md",
-      { "Initialize" = "reference/api/initialize.md" },
-      { "Authentication" = "reference/api/auth.md" },
-      { "Users" = "reference/api/users.md" },
-      { "Single Sign-On" = "reference/api/oidc.md" },
-      { "Sessions" = "reference/api/sessions.md" },
-      { "Profile Types" = "reference/api/profile_types.md" },
-      { "Profiles" = "reference/api/profiles.md" },
-      { "ES2+ Clients" = "reference/api/es2plus_clients.md" },
-      { "Encryption" = "reference/api/encryption.md" },
-      { "Backup" = "reference/api/backup.md" },
-      { "Restore" = "reference/api/restore.md" },
-      { "Audit Logs" = "reference/api/audit_logs.md" },
-      { "Status" = "reference/api/status.md" },
-      { "Metrics" = "reference/api/metrics.md" },
-      { "Pprof" = "reference/api/pprof.md" },
+  { "SM-DP+" = [
+    "index.md",
+    { "Tutorials" = [
+      "tutorials/index.md",
+      { "Provision Your First eSIM (with a Simulated eUICC)" = "tutorials/first_esim_simulated.md" },
     ] },
-    { "CLI" = "reference/cli.md" },
-    { "Configuration File" = "reference/config_file.md" },
-    { "Connectivity" = "reference/connectivity.md" },
-    { "ES2+" = "reference/es2plus.md" },
-    { "ES9+" = "reference/es9plus.md" },
-    { "GSMA Compliance" = "reference/gsma_compliance.md" },
-    { "Observability" = "reference/observability.md" },
-    { "Performance" = "reference/performance.md" },
-    { "Production Hardening" = "reference/production_hardening.md" },
-    { "System Requirements" = "reference/system_reqs.md" },
+    { "How-to Guides" = [
+      "how_to/index.md",
+      { "Install" = "how_to/install.md" },
+      { "Deploy in the Cloud" = "how_to/deploy_in_the_cloud.md" },
+      { "Mint Lab Certificates" = "how_to/mint_lab_certificates.md" },
+      { "Connect an Operator" = "how_to/connect_an_operator.md" },
+      { "Configure Single Sign-On" = "how_to/configure_single_sign_on.md" },
+      { "Manage Single Sign-On Users" = "how_to/manage_single_sign_on_users.md" },
+      { "Backup and Restore" = "how_to/back_up_and_restore.md" },
+      { "Use an HSM" = "how_to/use_an_hsm.md" },
+      { "Change the Encryption Key" = "how_to/change_the_encryption_key.md" },
+      { "Upgrade" = "how_to/upgrade.md" },
+    ] },
+    { "Reference" = [
+      "reference/index.md",
+      { "API" = [
+        "reference/api/index.md",
+        { "Initialize" = "reference/api/initialize.md" },
+        { "Authentication" = "reference/api/auth.md" },
+        { "Users" = "reference/api/users.md" },
+        { "Single Sign-On" = "reference/api/oidc.md" },
+        { "Sessions" = "reference/api/sessions.md" },
+        { "Profile Types" = "reference/api/profile_types.md" },
+        { "Profiles" = "reference/api/profiles.md" },
+        { "ES2+ Clients" = "reference/api/es2plus_clients.md" },
+        { "Encryption" = "reference/api/encryption.md" },
+        { "Backup" = "reference/api/backup.md" },
+        { "Restore" = "reference/api/restore.md" },
+        { "Audit Logs" = "reference/api/audit_logs.md" },
+        { "Status" = "reference/api/status.md" },
+        { "Metrics" = "reference/api/metrics.md" },
+        { "Pprof" = "reference/api/pprof.md" },
+      ] },
+      { "CLI" = "reference/cli.md" },
+      { "Configuration File" = "reference/config_file.md" },
+      { "Connectivity" = "reference/connectivity.md" },
+      { "ES2+" = "reference/es2plus.md" },
+      { "ES9+" = "reference/es9plus.md" },
+      { "GSMA Compliance" = "reference/gsma_compliance.md" },
+      { "Observability" = "reference/observability.md" },
+      { "Performance" = "reference/performance.md" },
+      { "Production Hardening" = "reference/production_hardening.md" },
+      { "System Requirements" = "reference/system_reqs.md" },
+    ] },
+    { "Explanation" = [
+      "explanation/index.md",
+      { "Architecture" = "explanation/architecture.md" },
+      { "Security" = "explanation/security.md" },
+      { "Single Sign-On" = "explanation/single_sign_on.md" },
+      { "Encryption at Rest" = "explanation/encryption_at_rest.md" },
+      { "Operator Integration" = "explanation/operator_integration.md" },
+    ] },
   ] },
-  { "Explanation" = [
-    "explanation/index.md",
-    { "Architecture" = "explanation/architecture.md" },
-    { "Security" = "explanation/security.md" },
-    { "Single Sign-On" = "explanation/single_sign_on.md" },
-    { "Encryption at Rest" = "explanation/encryption_at_rest.md" },
-    { "Operator Integration" = "explanation/operator_integration.md" },
+  { "eIM" = [
+    "eim/index.md",
+    { "Tutorials" = [
+      "eim/tutorials/index.md",
+      { "Provision Your First IoT eSIM (with a Simulated eUICC)" = "eim/tutorials/first_iot_esim_simulated.md" },
+    ] },
+    { "How-to Guides" = [
+      "eim/how_to/index.md",
+      { "Install" = "eim/how_to/install.md" },
+      { "Onboard a Device" = "eim/how_to/onboard_a_device.md" },
+      { "Download a Profile" = "eim/how_to/download_a_profile.md" },
+      { "Hand Over a Device to Another eIM" = "eim/how_to/hand_over_a_device.md" },
+      { "Configure Single Sign-On" = "eim/how_to/configure_single_sign_on.md" },
+      { "Manage Single Sign-On Users" = "eim/how_to/manage_single_sign_on_users.md" },
+      { "Backup and Restore" = "eim/how_to/back_up_and_restore.md" },
+      { "Use an HSM" = "eim/how_to/use_an_hsm.md" },
+      { "Change the Encryption Key" = "eim/how_to/change_the_encryption_key.md" },
+      { "Upgrade" = "eim/how_to/upgrade.md" },
+    ] },
+    { "Reference" = [
+      "eim/reference/index.md",
+      { "API" = [
+        "eim/reference/api/index.md",
+        { "Initialize" = "eim/reference/api/initialize.md" },
+        { "Authentication" = "eim/reference/api/auth.md" },
+        { "Users" = "eim/reference/api/users.md" },
+        { "Single Sign-On" = "eim/reference/api/oidc.md" },
+        { "Sessions" = "eim/reference/api/sessions.md" },
+        { "eUICCs" = "eim/reference/api/euiccs.md" },
+        { "Packages" = "eim/reference/api/packages.md" },
+        { "Downloads" = "eim/reference/api/downloads.md" },
+        { "eIM Identity" = "eim/reference/api/identity.md" },
+        { "Encryption" = "eim/reference/api/encryption.md" },
+        { "Backup" = "eim/reference/api/backup.md" },
+        { "Restore" = "eim/reference/api/restore.md" },
+        { "Audit Logs" = "eim/reference/api/audit_logs.md" },
+        { "Status" = "eim/reference/api/status.md" },
+        { "Metrics" = "eim/reference/api/metrics.md" },
+        { "Pprof" = "eim/reference/api/pprof.md" },
+      ] },
+      { "CLI" = "eim/reference/cli.md" },
+      { "Configuration File" = "eim/reference/config_file.md" },
+      { "Connectivity" = "eim/reference/connectivity.md" },
+      { "ESipa" = "eim/reference/esipa.md" },
+      { "GSMA Compliance" = "eim/reference/gsma_compliance.md" },
+      { "Observability" = "eim/reference/observability.md" },
+      { "Production Hardening" = "eim/reference/production_hardening.md" },
+      { "System Requirements" = "eim/reference/system_reqs.md" },
+    ] },
+    { "Explanation" = [
+      "eim/explanation/index.md",
+      { "Architecture" = "eim/explanation/architecture.md" },
+      { "Security" = "eim/explanation/security.md" },
+      { "Single Sign-On" = "eim/explanation/single_sign_on.md" },
+      { "Encryption at Rest" = "eim/explanation/encryption_at_rest.md" },
+    ] },
   ] },
 ]
 
@@ -76,6 +135,7 @@ custom_dir = "docs/overrides"
 logo = "images/logo-mark.svg"
 favicon = "images/favicon.svg"
 features = [
+  "navigation.tabs",
   "navigation.sections",
   "navigation.footer",
   "navigation.indexes",
@@ -134,10 +194,15 @@ pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
 cards_layout_options.background_color = "#26374a"
 
 [project.plugins.llmstxt]
-markdown_description = "An SM-DP+ for remote eSIM provisioning - easy to operate, reliable, and secure."
+markdown_description = "eSIM provisioning: an SM-DP+ for phones and an eIM for IoT devices"
 full_output = "llms-full.txt"
-sections."Home" = ["index.md"]
-sections."Tutorials" = ["tutorials/*.md"]
-sections."How-to Guides" = ["how_to/*.md"]
-sections."Reference" = ["reference/*.md", "reference/api/*.md"]
-sections."Explanation" = ["explanation/*.md"]
+sections."SM-DP+" = ["index.md"]
+sections."SM-DP+ Tutorials" = ["tutorials/*.md"]
+sections."SM-DP+ How-to Guides" = ["how_to/*.md"]
+sections."SM-DP+ Reference" = ["reference/*.md", "reference/api/*.md"]
+sections."SM-DP+ Explanation" = ["explanation/*.md"]
+sections."eIM" = ["eim/index.md"]
+sections."eIM Tutorials" = ["eim/tutorials/*.md"]
+sections."eIM How-to Guides" = ["eim/how_to/*.md"]
+sections."eIM Reference" = ["eim/reference/*.md", "eim/reference/api/*.md"]
+sections."eIM Explanation" = ["eim/explanation/*.md"]

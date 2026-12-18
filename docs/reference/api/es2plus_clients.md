@@ -4,7 +4,7 @@ description: RESTful API reference for managing ES2+ clients.
 
 # ES2+ Clients
 
-An ES2+ client is an operator system that calls the ES2+ interface of Ella eSIM.
+An ES2+ client is an operator system that calls the ES2+ interface of Ella SM-DP+.
 
 ## List ES2+ Clients
 
@@ -58,7 +58,7 @@ This path creates a new ES2+ client.
 - `name` (string): The name of the ES2+ client.
 - `function_requester_identifier` (string): The `functionRequesterIdentifier` of the operator, an OID.
 - `trust_anchor` (string): The PEM certificate that issues the TLS certificates of the operator.
-- `notification_url` (string, optional): The `https://` URL that receives the download progress notifications. Default: none.
+- `notification_url` (string, optional): The URL that receives the download progress notifications. Default: none.
 
 ### Sample Response
 

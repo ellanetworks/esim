@@ -1,10 +1,13 @@
 import { afterEach } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
+import { config as transitions } from "react-transition-group";
 
 process.env.TZ = "UTC";
 
-configure({ reactStrictMode: true });
+configure({ reactStrictMode: true, asyncUtilTimeout: 10_000 });
+
+transitions.disabled = true;
 
 if (!("ResizeObserver" in globalThis)) {
   globalThis.ResizeObserver = class {

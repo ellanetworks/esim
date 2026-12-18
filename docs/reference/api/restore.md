@@ -4,11 +4,11 @@ description: RESTful API reference for managing database restores.
 
 # Restore
 
-Requires admin privileges and a [login](auth.md#log-in) session: API tokens are refused.
+A restore replaces the Ella SM-DP+ database with a backup.
 
 ## Restore a Backup
 
-This path restores the database from a backup file, uploaded as the request body.
+This path restores the database from a backup file.
 
 | Method | Path              |
 | ------ | ----------------- |
@@ -16,7 +16,7 @@ This path restores the database from a backup file, uploaded as the request body
 
 ### Parameters
 
-- Request body (file): The backup file to restore the database from, with `Content-Type: application/gzip`. It must be a valid backup of the database.
+- Request body (file): The backup file, with `Content-Type: application/gzip`.
 
 ### Sample Response
 

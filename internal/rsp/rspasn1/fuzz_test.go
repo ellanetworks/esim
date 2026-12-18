@@ -51,7 +51,7 @@ func FuzzDecodeEUICCInfo1(f *testing.F) {
 
 // SGP.22 v2.5 section 5.7.8
 func FuzzDecodeEUICCInfo2(f *testing.F) {
-	fuzzCodec(f, "EUICCInfo2", euiccInfo2Hex(), minimalEUICCInfo2Hex(), euiccInfo2Hex("900101", "9303030100"), euiccInfo2Hex(tlv("b1", tlv("04", skiOv3))))
+	fuzzCodec(f, "EUICCInfo2", euiccInfo2Hex(), minimalEUICCInfo2Hex(), euiccInfo2Hex("900101", "9303030100"), euiccInfo2Hex(tlv("b1", tlv("04", skiOv3))), iotInfo2Hex(oldExtHex))
 }
 
 // SGP.22 v2.5 section 4.2

@@ -1,5 +1,5 @@
 ---
-description: Step-by-step instructions to give, map, link, unlink and remove the access of users who log in to Ella eSIM through single sign-on.
+description: Step-by-step instructions to give, map, link, unlink and remove the access of users who log in to Ella SM-DP+ through single sign-on.
 ---
 
 # Manage Single Sign-On Users
@@ -20,7 +20,7 @@ Create a user so that they can log in through the identity provider.
 
 Map groups at the identity provider to roles so that their members get a role, and a user, when they log in.
 
-### 1. Send groups to Ella eSIM
+### 1. Send groups to Ella SM-DP+
 
 === "Keycloak"
 
@@ -33,7 +33,7 @@ Map groups at the identity provider to roles so that their members get a role, a
 
     Configure the provider to send the user's groups in a claim, such as `groups`, as a list of group names or IDs.
 
-### 2. Map the groups in Ella eSIM
+### 2. Map the groups in Ella SM-DP+
 
 1. Go to **Single Sign-On** and, in **Roles from groups**, click **Edit**.
 2. Set **Groups claim** to `groups`.
@@ -44,7 +44,7 @@ Map groups at the identity provider to roles so that their members get a role, a
 
 Link a user who has a password to their account at the identity provider.
 
-1. Log in to Ella eSIM with the password.
+1. Log in to Ella SM-DP+ with the password.
 2. Go to **Profile** and click **Link** *display name* **account**.
 3. Log in at the identity provider.
 
@@ -57,10 +57,10 @@ Unlink a user from their account at the identity provider.
 
 ## Offboard a user
 
-Offboard a user to end their access to Ella eSIM.
+Offboard a user to end their access to Ella SM-DP+.
 
 1. Remove or disable the user at the identity provider.
-2. In Ella eSIM, go to **Users**, open the user, and click **Delete**. This also deletes their API tokens.
+2. In Ella SM-DP+, go to **Users**, open the user, and click **Delete**. This also deletes their API tokens.
 
 To keep the user instead, open the user and:
 

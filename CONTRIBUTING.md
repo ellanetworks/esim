@@ -7,7 +7,7 @@
 ```sh
 npm install --prefix ui
 npm run build --prefix ui
-go build -o esim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=$(git rev-parse HEAD)" ./cmd/esim
+go build -o smdpp -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=$(git rev-parse HEAD)" ./cmd/smdpp
 ```
 
 ### Container Image
@@ -31,7 +31,7 @@ uvx --with-requirements requirements-docs.txt zensical build --strict
 ## Run
 
 ```sh
-./esim --config esim.yaml
+./smdpp --config smdpp.yaml
 ```
 
 ## Test

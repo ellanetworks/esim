@@ -92,7 +92,7 @@ describe("Users", () => {
       await screen.findByRole("heading", { level: 1, name: "Users (2)" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "noc@example.com" }),
+      await screen.findByRole("link", { name: "noc@example.com" }),
     ).toHaveAttribute("href", "/users/noc%40example.com");
     expect(screen.getByText("Read Only")).toBeInTheDocument();
   });
@@ -190,7 +190,7 @@ describe("UserDetail", () => {
       "href",
       "/users",
     );
-    expect(document.title).toBe("Users / admin@example.com · Ella eSIM");
+    expect(document.title).toBe("Users / admin@example.com · Ella SM-DP+");
 
     expect(await screen.findByText("Admin")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
@@ -205,8 +205,11 @@ describe("UserDetail", () => {
       screen.getByRole("button", { name: "Change Password" }),
     ).toBeDisabled();
     expect(
-      screen.getByLabelText("Change your own password on your profile."),
-    ).toContainElement(screen.getByRole("button", { name: "Change Password" }));
+      screen.getAllByLabelText("Change your own password on your profile."),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Remove Password" }),
+    ).toBeDisabled();
     expect(
       screen.getByText('No API tokens yet. Click "Create Token" to add one.'),
     ).toBeInTheDocument();

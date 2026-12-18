@@ -1,0 +1,15 @@
+Ella eIM {{ .Chart.AppVersion }} is deployed in namespace {{ .Release.Namespace }}.
+
+Open the API and UI:
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "ella-eim.fullname" . }} 5050:5050
+
+Then browse to {{ lower (include "ella-eim.apiScheme" .) }}://localhost:5050 and create the first user.
+
+ESipa is exposed by service/{{ include "ella-eim.fullname" . }}-esipa on port 443. Point {{ default .Values.eim.id .Values.eim.fqdn | splitList ":" | first }} at its address:
+
+  kubectl -n {{ .Release.Namespace }} get service {{ include "ella-eim.fullname" . }}-esipa
+{{- if and (not .Values.signing.secretName) (include "ella-eim.signingSecret" .) }}
+
+The eIM signing key is in Secret {{ include "ella-eim.signingSecret" . }}, which uninstalling the release keeps. eUICCs trust this key: back it up.
+{{- end }}

@@ -15,14 +15,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const (
-	ServiceName = "ella-esim"
-	tracerName  = "github.com/ellanetworks/esim"
-)
+const tracerName = "github.com/ellanetworks/esim"
 
 var Propagator = propagation.TraceContext{}
 
-func NewProvider(ctx context.Context, endpoint, version string, logger *slog.Logger) (*sdktrace.TracerProvider, error) {
+func NewProvider(ctx context.Context, serviceName, endpoint, version string, logger *slog.Logger) (*sdktrace.TracerProvider, error) {
 	exp, err := otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint(endpoint), otlptracegrpc.WithInsecure())
 	if err != nil {
 		return nil, fmt.Errorf("create OTLP exporter: %w", err)
@@ -31,7 +28,7 @@ func NewProvider(ctx context.Context, endpoint, version string, logger *slog.Log
 	res, err := resource.New(ctx,
 		resource.WithTelemetrySDK(),
 		resource.WithHost(),
-		resource.WithAttributes(semconv.ServiceName(ServiceName), semconv.ServiceVersion(version)),
+		resource.WithAttributes(semconv.ServiceName(serviceName), semconv.ServiceVersion(version)),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create resource: %w", err)

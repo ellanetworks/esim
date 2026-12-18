@@ -134,8 +134,8 @@ func TestLoadMissingFile(t *testing.T) {
 }
 
 func TestExampleConfig(t *testing.T) {
-	if _, err := Load(filepath.Join("..", "..", "esim.yaml")); err != nil {
-		t.Fatalf("Load esim.yaml: %v", err)
+	if _, err := Load(filepath.Join("..", "..", "smdpp.yaml")); err != nil {
+		t.Fatalf("Load smdpp.yaml: %v", err)
 	}
 }
 

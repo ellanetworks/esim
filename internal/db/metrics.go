@@ -84,7 +84,7 @@ func failed(err error) bool {
 
 var outcomes = []error{
 	ErrNotFound, ErrDuplicate, ErrLastPasswordAdmin, ErrTooManyUsers, ErrNoPassword, ErrInvalid, ErrKeysChanged,
-	ErrKeyChange, encryption.ErrLocked,
+	ErrKeyChange, encryption.ErrLocked, ErrCounterExhausted, ErrPackageState,
 }
 
 func (d *DB) Collectors() []prometheus.Collector {

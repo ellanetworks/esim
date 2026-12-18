@@ -30,7 +30,7 @@ esim_ip=$(ip_of "$esim_vm")
 load_ip=$(ip_of "$load_vm")
 
 cd "$(dirname "$0")/../.."
-go build -o "$out/esim" ./cmd/esim
+go build -o "$out/esim" ./cmd/smdpp
 go test -c -o "$out/loadtest.test" ./internal/loadtest
 
 on "$load_vm" 30 sudo bash -c 'systemctl stop load 2>/dev/null; systemctl reset-failed load 2>/dev/null; rm -f /home/ubuntu/run.log; install -d -o ubuntu -g ubuntu /home/ubuntu/certs' || true

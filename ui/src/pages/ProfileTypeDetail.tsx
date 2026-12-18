@@ -224,7 +224,7 @@ function Cards({
         <SectionHeader
           id="download-policy-title"
           title="Download Policy"
-          description="What Ella eSIM checks at download."
+          description="What Ella SM-DP+ checks at download."
         />
         <Box sx={grid}>
           <InfoCard

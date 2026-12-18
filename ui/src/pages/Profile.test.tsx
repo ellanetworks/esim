@@ -301,6 +301,11 @@ describe("Profile single sign-on link", () => {
     expect(
       screen.queryByRole("link", { name: /Link Keycloak account/ }),
     ).not.toBeInTheDocument();
+    const link = screen.getByRole("button", { name: "Link Keycloak account" });
+    expect(link).toBeDisabled();
+    expect(
+      screen.getByLabelText("Your account is already linked."),
+    ).toContainElement(link);
   });
 
   it("says why a link failed", async () => {

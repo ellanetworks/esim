@@ -262,18 +262,24 @@ func TestSignedRawIsKept(t *testing.T) {
 }
 
 func TestEUICCInfo2ToleratesExtensions(t *testing.T) {
-	for name, extra := range map[string][]string{
-		"v3 lpaMode, additionalEuiccInfo and highestSvn": {"900101", "920100", "9303030100"},
-		"high-tag private field":                         {"df7f0100"},
-		"constructed unknown field":                      {tlv("bf63", tlv("30", "0101ff"))},
+	v3 := wantEUICCInfo2()
+	v3.IpaMode, v3.AdditionalEUICCInfo, v3.HighestSVN = ptr(int64(1)), []byte{0}, &VersionType{3, 1, 0}
+
+	for name, tc := range map[string]struct {
+		extra []string
+		want  *EUICCInfo2
+	}{
+		"v3 lpaMode, additionalEuiccInfo and highestSvn": {[]string{"900101", "920100", "9303030100"}, v3},
+		"high-tag private field":                         {[]string{"df7f0100"}, wantEUICCInfo2()},
+		"constructed unknown field":                      {[]string{tlv("bf63", tlv("30", "0101ff"))}, wantEUICCInfo2()},
 	} {
-		got, err := DecodeEUICCInfo2(unhex(t, euiccInfo2Hex(extra...)))
+		got, err := DecodeEUICCInfo2(unhex(t, euiccInfo2Hex(tc.extra...)))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
 
-		if !reflect.DeepEqual(got, wantEUICCInfo2()) {
+		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %+v", name, got)
 		}
 	}
@@ -494,12 +500,14 @@ func TestEUICCInfo2V3SigningList(t *testing.T) {
 
 	want := wantEUICCInfo2()
 	want.CIPKIDsForSigningV3 = [][]byte{hexBytes(skiOv3)}
+	want.IpaMode, want.HighestSVN = ptr(int64(1)), &VersionType{3, 1, 0}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 
 	want.CIPKIDsForSigningV3 = [][]byte{}
+	want.IpaMode, want.HighestSVN = nil, nil
 
 	out, err := want.Encode()
 	if err != nil || !bytes.Equal(out, unhex(t, euiccInfo2Hex("b100"))) {

@@ -5,17 +5,20 @@ import {
   deleteProfileIfPresent,
   ensureProfile,
   es2plusClientPath,
-  iccidWithCheckDigit,
   json,
   OTHER_TRUST_ANCHOR,
   send,
   TRUST_ANCHOR,
+  WORKER,
+  workerIccid,
+  workerImsi,
 } from "../api";
 
-const NAME = "e2e-created-client";
-const FRI = "1.3.6.1.4.1.99999.101";
+const NAME = `e2e-created-client-${WORKER}`;
+const FRI = `1.3.6.1.4.1.99999.101.${Number(WORKER)}`;
 const PROFILE_TYPE = "e2e-es2plus-type";
-const ICCID = iccidWithCheckDigit("8900010000000000004");
+const ICCID = workerIccid("02", 1);
+const IMSI = workerImsi("02", 1);
 
 test.describe.configure({ mode: "serial" });
 
@@ -73,7 +76,10 @@ test("an admin creates an ES2+ client, edits it, and deletes it", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: `ES2+ Clients / ${NAME}` }),
   ).toBeVisible();
-  const card = page.getByRole("region", { name: "ES2+ Client" });
+  const card = page.getByRole("region", {
+    name: "ES2+ Client",
+    exact: true,
+  });
   const value = (label: string) =>
     card.getByText(label, { exact: true }).locator("..");
   await expect(value("Function requester identifier")).toContainText(FRI);
@@ -157,7 +163,7 @@ test("a profile without an ES2+ order shows — in the ES2+ rows", async ({
 }) => {
   const token = await adminToken(request);
   await deleteProfileIfPresent(request, token, ICCID);
-  await ensureProfile(request, token, ICCID, "001010000000004", PROFILE_TYPE);
+  await ensureProfile(request, token, ICCID, IMSI, PROFILE_TYPE);
   await json(request, "post", `/api/v1/profiles/${ICCID}/order`, {
     token,
     data: {},

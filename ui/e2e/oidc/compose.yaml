@@ -16,11 +16,11 @@ configs:
 
 services:
   ella-esim:
-    image: ${ELLA_ESIM_IMAGE:-ella-esim:latest}
+    image: ${ELLA_ESIM_IMAGE:-ella-smdpp:latest}
     configs:
       - source: esim_config
-        target: /esim.yaml
-    entrypoint: /bin/esim --config /esim.yaml
+        target: /smdpp.yaml
+    entrypoint: /bin/smdpp --config /smdpp.yaml
     user: "${ELLA_E2E_UID:-0}:${ELLA_E2E_GID:-0}"
     tmpfs:
       - /data:uid=${ELLA_E2E_UID:-0},gid=${ELLA_E2E_GID:-0},mode=0700

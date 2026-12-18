@@ -135,7 +135,6 @@ const (
 )
 
 var (
-	eidRE        = regexp.MustCompile(`^[0-9]{32}$`)
 	iccidRE      = regexp.MustCompile(`^[0-9]{19}[0-9F]?$`)
 	matchingIDRE = regexp.MustCompile(`^[0-9A-Z-]*$`)
 	errNoClient  = errors.New("es2plus: no ES2+ client trusts this certificate")

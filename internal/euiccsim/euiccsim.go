@@ -8,34 +8,26 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/asn1"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/ellanetworks/esim/internal/bpp"
+	"github.com/ellanetworks/esim/internal/es9client"
 	"github.com/ellanetworks/esim/internal/pki"
 	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 	"github.com/ellanetworks/esim/internal/signer"
 	"github.com/ellanetworks/esim/internal/upp"
 )
 
-type Binding int
+type Binding = es9client.Binding
 
 const (
-	BindingJSON Binding = iota
-	BindingASN1
-)
-
-const (
-	adminProtocol   = "gsma/rsp/v2.5.0"
-	contentTypeASN1 = "application/x-gsma-rsp-asn1"
-	challengeLength = 16
+	BindingJSON = es9client.BindingJSON
+	BindingASN1 = es9client.BindingASN1
 )
 
 var isdpAID = []byte{0xa0, 0x00, 0x00, 0x05, 0x59, 0x10, 0x10, 0xff, 0xff, 0xff, 0xff, 0x89, 0x00, 0x00, 0x10, 0x00}
@@ -66,23 +58,14 @@ type EUICC struct {
 	ForbiddenPPRs       *asn1.BitString
 }
 
-type Failure struct {
-	Subject string
-	Reason  string
-	Code    int64
-	HTTP    int
-}
+type Failure = es9client.Failure
 
-func (f *Failure) Error() string {
-	if f.HTTP != 0 {
-		return fmt.Sprintf("HTTP %d", f.HTTP)
-	}
-
-	if f.Subject != "" {
-		return f.Subject + "/" + f.Reason
-	}
-
-	return fmt.Sprintf("error code %d", f.Code)
+type Transport interface {
+	InitiateAuthentication(ctx context.Context, req *rspasn1.InitiateAuthenticationRequest) (*rspasn1.InitiateAuthenticationOk, *Failure, error)
+	AuthenticateClient(ctx context.Context, req *rspasn1.AuthenticateClientRequest) (*rspasn1.AuthenticateClientOk, *Failure, error)
+	GetBoundProfilePackage(ctx context.Context, req *rspasn1.GetBoundProfilePackageRequest) (*rspasn1.GetBoundProfilePackageOk, *Failure, error)
+	HandleNotification(ctx context.Context, pendingNotification []byte) (*Failure, error)
+	CancelSession(ctx context.Context, req *rspasn1.CancelSessionRequestEs9) (*Failure, error)
 }
 
 type LPA struct {
@@ -94,18 +77,36 @@ type LPA struct {
 	AdminProtocol         string
 	UseMatchingIDForACR   bool
 	ResponseAdminProtocol string
+	Transport             Transport
+	Info2                 func() rspasn1.EUICCInfo2
 }
 
-func (l *LPA) adminProtocol() string {
-	if l.AdminProtocol != "" {
-		return l.AdminProtocol
+func (l *LPA) client() Transport {
+	if l.Transport != nil {
+		return l.Transport
 	}
 
-	return adminProtocol
+	return &es9client.Client{BaseURL: l.BaseURL, HTTP: l.Client, Binding: l.Binding, AdminProtocol: l.AdminProtocol}
+}
+
+func (l *LPA) done(t Transport) {
+	if c, ok := t.(*es9client.Client); ok {
+		l.ResponseAdminProtocol = c.ResponseAdminProtocol
+	}
+}
+
+func (l *LPA) info2() rspasn1.EUICCInfo2 {
+	if l.Info2 != nil {
+		return l.Info2()
+	}
+
+	return l.EUICC.info2()
 }
 
 type Session struct {
 	SMDPAddress     string
+	MatchingID      *string
+	CtxParams1      *rspasn1.CtxParams1
 	TransactionID   []byte
 	DPAuth          *pki.ServerChain
 	DPPb            *pki.ServerChain
@@ -154,6 +155,24 @@ func (e *EUICC) sign(step string, message []byte) ([]byte, error) {
 
 	return sig, nil
 }
+
+func (e *EUICC) Sign(message []byte) ([]byte, error) {
+	return signer.SignPlain(e.Key, message)
+}
+
+func (e *EUICC) NextSeqNumber() int64 {
+	e.seqNumber++
+
+	return e.seqNumber
+}
+
+func (e *EUICC) SeqNumber() int64 { return e.seqNumber }
+
+func (e *EUICC) SetSeqNumber(n int64) { e.seqNumber = n }
+
+func (e *EUICC) Info1() rspasn1.EUICCInfo1 { return e.info1() }
+
+func (e *EUICC) Info2() rspasn1.EUICCInfo2 { return e.info2() }
 
 func (e *EUICC) signedTransactionID(txid []byte) []byte {
 	if e.SignedTransactionID != nil {
@@ -213,6 +232,10 @@ func (e *EUICC) info2() rspasn1.EUICCInfo2 {
 	}
 }
 
+func DeviceInfo() rspasn1.DeviceInfo {
+	return rspasn1.DeviceInfo{TAC: [4]byte{0x35, 0x29, 0x06, 0x11}}
+}
+
 func Capabilities(bits ...int) asn1.BitString {
 	n := 0
 	for _, b := range bits {
@@ -227,113 +250,6 @@ func Capabilities(bits ...int) asn1.BitString {
 	return out
 }
 
-func (l *LPA) post(ctx context.Context, function string, in, out any) (*Failure, error) {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.BaseURL+"/gsma/rsp2/es9plus/"+function, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Admin-Protocol", l.adminProtocol())
-
-	resp, err := l.Client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	l.ResponseAdminProtocol = resp.Header.Get("X-Admin-Protocol")
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	if resp.StatusCode == http.StatusNoContent {
-		return nil, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return &Failure{HTTP: resp.StatusCode}, nil
-	}
-
-	var header struct {
-		Header struct {
-			FunctionExecutionStatus struct {
-				Status         string `json:"status"`
-				StatusCodeData struct {
-					SubjectCode string `json:"subjectCode"`
-					ReasonCode  string `json:"reasonCode"`
-				} `json:"statusCodeData"`
-			} `json:"functionExecutionStatus"`
-		} `json:"header"`
-	}
-
-	if err := json.Unmarshal(data, &header); err != nil {
-		return nil, err
-	}
-
-	st := header.Header.FunctionExecutionStatus
-	if st.Status != "Executed-Success" {
-		return &Failure{Subject: st.StatusCodeData.SubjectCode, Reason: st.StatusCodeData.ReasonCode}, nil
-	}
-
-	if out == nil {
-		return nil, nil
-	}
-
-	return nil, json.Unmarshal(data, out)
-}
-
-func (l *LPA) postASN1(ctx context.Context, req *rspasn1.RemoteProfileProvisioningRequest) (*rspasn1.RemoteProfileProvisioningResponse, *Failure, error) {
-	body, err := req.Encode()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, l.BaseURL+"/gsma/rsp2/asn1", bytes.NewReader(body))
-	if err != nil {
-		return nil, nil, err
-	}
-
-	hr.Header.Set("Content-Type", contentTypeASN1)
-	hr.Header.Set("X-Admin-Protocol", l.adminProtocol())
-
-	resp, err := l.Client.Do(hr)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	l.ResponseAdminProtocol = resp.Header.Get("X-Admin-Protocol")
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if resp.StatusCode == http.StatusNoContent {
-		return nil, nil, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, &Failure{HTTP: resp.StatusCode}, nil
-	}
-
-	out, err := rspasn1.DecodeRemoteProfileProvisioningResponse(data)
-
-	return out, nil, err
-}
-
-func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
-
-func unb64(s string) ([]byte, error) { return base64.StdEncoding.DecodeString(s) }
-
 // SGP.22 v2.5 section 3.1.2
 func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*Session, *Failure, error) {
 	e := l.EUICC
@@ -343,90 +259,15 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 		return nil, nil, err
 	}
 
-	var (
-		signed1DER, sig1, certDER []byte
-		toBeUsed, txid            []byte
-	)
+	c := l.client()
+	defer l.done(c)
 
-	info := e.info1()
-
-	if l.Binding == BindingJSON {
-		infoDER, err := info.Encode()
-		if err != nil {
-			return nil, nil, err
-		}
-
-		var out struct {
-			TransactionID       string `json:"transactionId"`
-			ServerSigned1       string `json:"serverSigned1"`
-			ServerSignature1    string `json:"serverSignature1"`
-			EUICCCIPKIDToBeUsed string `json:"euiccCiPKIdToBeUsed"`
-			ServerCertificate   string `json:"serverCertificate"`
-		}
-
-		f, err := l.post(ctx, "initiateAuthentication", map[string]string{
-			"euiccChallenge": b64(challenge[:]), "euiccInfo1": b64(infoDER), "smdpAddress": smdpAddress,
-		}, &out)
-		if f != nil || err != nil {
-			return nil, f, err
-		}
-
-		if signed1DER, err = unb64(out.ServerSigned1); err != nil {
-			return nil, nil, err
-		}
-
-		if txid, err = hex.DecodeString(out.TransactionID); err != nil {
-			return nil, nil, err
-		}
-
-		sigTLV, err := unb64(out.ServerSignature1)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if sig1, err = rspasn1.DecodeSignatureTLV(sigTLV); err != nil {
-			return nil, nil, err
-		}
-
-		if certDER, err = unb64(out.ServerCertificate); err != nil {
-			return nil, nil, err
-		}
-
-		if out.EUICCCIPKIDToBeUsed != "" {
-			tlv, err := unb64(out.EUICCCIPKIDToBeUsed)
-			if err != nil {
-				return nil, nil, err
-			}
-
-			if toBeUsed, err = rspasn1.DecodeOctetStringTLV(tlv); err != nil {
-				return nil, nil, err
-			}
-		}
-	} else {
-		resp, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-			InitiateAuthentication: &rspasn1.InitiateAuthenticationRequest{EUICCChallenge: challenge, SMDPAddress: smdpAddress, EUICCInfo1: info},
-		})
-		if f != nil || err != nil {
-			return nil, f, err
-		}
-
-		r := resp.InitiateAuthentication
-		if r == nil {
-			return nil, nil, errors.New("unexpected response alternative")
-		}
-
-		if r.Ok == nil {
-			return nil, &Failure{Code: r.Error}, nil
-		}
-
-		signed1DER, sig1, certDER, toBeUsed, txid = r.Ok.ServerSigned1.Raw, r.Ok.ServerSignature1, r.Ok.ServerCertificate,
-			r.Ok.EUICCCIPKIDToBeUsed, r.Ok.TransactionID
-		if signed1DER == nil {
-			if signed1DER, err = r.Ok.ServerSigned1.Encode(); err != nil {
-				return nil, nil, err
-			}
-		}
+	ok, f, err := c.InitiateAuthentication(ctx, &rspasn1.InitiateAuthenticationRequest{EUICCChallenge: challenge, SMDPAddress: smdpAddress, EUICCInfo1: e.info1()})
+	if f != nil || err != nil {
+		return nil, f, err
 	}
+
+	signed1DER, sig1, certDER, toBeUsed, txid := ok.ServerSigned1.Raw, ok.ServerSignature1, ok.ServerCertificate, ok.EUICCCIPKIDToBeUsed, ok.TransactionID
 
 	signed1, err := rspasn1.DecodeServerSigned1(signed1DER)
 	if err != nil {
@@ -450,15 +291,15 @@ func (l *LPA) InitiateAuthentication(ctx context.Context, smdpAddress string) (*
 		return nil, nil, errors.New("eUICC: euiccChallenge mismatch")
 	}
 
-	if signed1.ServerAddress != smdpAddress {
+	if smdpAddress != "" && signed1.ServerAddress != smdpAddress {
 		return nil, nil, errors.New("eUICC: serverAddress mismatch")
 	}
 
-	if toBeUsed != nil && !bytes.Equal(toBeUsed, e.CISKI) {
+	if toBeUsed != nil && !bytes.HasPrefix(e.CISKI, toBeUsed) {
 		return nil, nil, errors.New("eUICC: unexpected euiccCiPKIdToBeUsed")
 	}
 
-	return &Session{SMDPAddress: smdpAddress, TransactionID: signed1.TransactionID, DPAuth: chain, serverSigned1: signed1}, nil, nil
+	return &Session{SMDPAddress: signed1.ServerAddress, TransactionID: signed1.TransactionID, DPAuth: chain, serverSigned1: signed1}, nil, nil
 }
 
 // SGP.22 v2.5 section 5.7.13
@@ -470,14 +311,24 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 		return nil, err
 	}
 
-	common := &rspasn1.CtxParamsForCommonAuthentication{DeviceInfo: rspasn1.DeviceInfo{TAC: [4]byte{0x35, 0x29, 0x06, 0x11}}}
-	if matchingID != "" || l.EmptyMatchingID {
-		common.MatchingID = &matchingID
+	ctxParams1 := s.CtxParams1
+
+	if ctxParams1 == nil {
+		if matchingID == "" && s.MatchingID != nil {
+			matchingID = *s.MatchingID
+		}
+
+		common := &rspasn1.CtxParamsForCommonAuthentication{DeviceInfo: DeviceInfo()}
+		if matchingID != "" || l.EmptyMatchingID {
+			common.MatchingID = &matchingID
+		}
+
+		ctxParams1 = &rspasn1.CtxParams1{CommonAuthentication: common}
 	}
 
 	es1 := rspasn1.EUICCSigned1{
 		TransactionID: e.signedTransactionID(s.TransactionID), ServerAddress: s.SMDPAddress, ServerChallenge: signed1.ServerChallenge,
-		EUICCInfo2: e.info2(), CtxParams1: rspasn1.CtxParams1{CommonAuthentication: common},
+		EUICCInfo2: l.info2(), CtxParams1: *ctxParams1,
 	}
 
 	if e.CorruptStep == "serverChallenge" {
@@ -503,73 +354,17 @@ func (l *LPA) AuthenticateClient(ctx context.Context, s *Session, matchingID str
 		return nil, err
 	}
 
-	var metadataDER, smdpSigned2DER, sig2, certDER []byte
+	c := l.client()
+	defer l.done(c)
 
-	if l.Binding == BindingJSON {
-		var out struct {
-			TransactionID   string `json:"transactionId"`
-			ProfileMetadata string `json:"profileMetadata"`
-			SmdpSigned2     string `json:"smdpSigned2"`
-			SmdpSignature2  string `json:"smdpSignature2"`
-			SmdpCertificate string `json:"smdpCertificate"`
-		}
-
-		in := map[string]any{"transactionId": fmt.Sprintf("%X", s.TransactionID), "authenticateServerResponse": b64(asrDER)}
-		if l.UseMatchingIDForACR {
-			in["useMatchingIdForAcr"] = true
-		}
-
-		f, err := l.post(ctx, "authenticateClient", in, &out)
-		if f != nil || err != nil {
-			return f, err
-		}
-
-		if !strings.EqualFold(out.TransactionID, fmt.Sprintf("%X", s.TransactionID)) {
-			return nil, errors.New("LPA: authenticateClient transactionId mismatch")
-		}
-
-		for _, v := range []struct {
-			in  string
-			out *[]byte
-		}{{out.ProfileMetadata, &metadataDER}, {out.SmdpSigned2, &smdpSigned2DER}, {out.SmdpCertificate, &certDER}} {
-			if *v.out, err = unb64(v.in); err != nil {
-				return nil, err
-			}
-		}
-
-		tlv, err := unb64(out.SmdpSignature2)
-		if err != nil {
-			return nil, err
-		}
-
-		if sig2, err = rspasn1.DecodeSignatureTLV(tlv); err != nil {
-			return nil, err
-		}
-	} else {
-		resp, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-			AuthenticateClient: &rspasn1.AuthenticateClientRequest{
-				TransactionID: s.TransactionID, AuthenticateServerResponse: asrDER, UseMatchingIDForACR: l.UseMatchingIDForACR,
-			},
-		})
-		if f != nil || err != nil {
-			return f, err
-		}
-
-		r := resp.AuthenticateClient
-		if r == nil {
-			return nil, errors.New("unexpected response alternative")
-		}
-
-		if r.Ok == nil {
-			return &Failure{Code: r.Error}, nil
-		}
-
-		if !bytes.Equal(r.Ok.TransactionID, s.TransactionID) {
-			return nil, errors.New("LPA: authenticateClient transactionId mismatch")
-		}
-
-		metadataDER, smdpSigned2DER, sig2, certDER = r.Ok.ProfileMetadata, r.Ok.SmdpSigned2, r.Ok.SmdpSignature2, r.Ok.SmdpCertificate
+	ok, f, err := c.AuthenticateClient(ctx, &rspasn1.AuthenticateClientRequest{
+		TransactionID: s.TransactionID, AuthenticateServerResponse: asrDER, UseMatchingIDForACR: l.UseMatchingIDForACR,
+	})
+	if f != nil || err != nil {
+		return f, err
 	}
+
+	metadataDER, smdpSigned2DER, sig2, certDER := ok.ProfileMetadata, ok.SmdpSigned2, ok.SmdpSignature2, ok.SmdpCertificate
 
 	return nil, l.prepare(s, sig1, metadataDER, smdpSigned2DER, sig2, certDER)
 }
@@ -613,9 +408,12 @@ func (l *LPA) prepare(s *Session, sig1, metadataDER, smdpSigned2DER, sig2, certD
 		return errors.New("eUICC: smdpSigned2 transactionId mismatch")
 	}
 
-	metadata, err := rspasn1.DecodeStoreMetadataRequest(metadataDER)
-	if err != nil {
-		return err
+	var metadata *rspasn1.StoreMetadataRequest
+
+	if metadataDER != nil {
+		if metadata, err = rspasn1.DecodeStoreMetadataRequest(metadataDER); err != nil {
+			return err
+		}
 	}
 
 	s.DPPb, s.ProfileMetadata, s.CCRequired, s.BPPEUICCOtpk, s.smdpSignature2 = chain, metadata, signed2.CCRequiredFlag,
@@ -700,49 +498,15 @@ func (l *LPA) GetBoundProfilePackage(ctx context.Context, s *Session, confirmati
 		return nil, nil, err
 	}
 
-	if l.Binding == BindingJSON {
-		var out struct {
-			TransactionID       string `json:"transactionId"`
-			BoundProfilePackage string `json:"boundProfilePackage"`
-		}
+	c := l.client()
+	defer l.done(c)
 
-		f, err := l.post(ctx, "getBoundProfilePackage", map[string]string{
-			"transactionId": fmt.Sprintf("%X", s.TransactionID), "prepareDownloadResponse": b64(pdrDER),
-		}, &out)
-		if f != nil || err != nil {
-			return nil, f, err
-		}
-
-		if !strings.EqualFold(out.TransactionID, fmt.Sprintf("%X", s.TransactionID)) {
-			return nil, nil, errors.New("LPA: getBoundProfilePackage transactionId mismatch")
-		}
-
-		b, err := unb64(out.BoundProfilePackage)
-
-		return b, nil, err
-	}
-
-	resp, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-		GetBoundProfilePackage: &rspasn1.GetBoundProfilePackageRequest{TransactionID: s.TransactionID, PrepareDownloadResponse: pdrDER},
-	})
+	ok, f, err := c.GetBoundProfilePackage(ctx, &rspasn1.GetBoundProfilePackageRequest{TransactionID: s.TransactionID, PrepareDownloadResponse: pdrDER})
 	if f != nil || err != nil {
 		return nil, f, err
 	}
 
-	r := resp.GetBoundProfilePackage
-	if r == nil {
-		return nil, nil, errors.New("unexpected response alternative")
-	}
-
-	if r.Ok == nil {
-		return nil, &Failure{Code: r.Error}, nil
-	}
-
-	if !bytes.Equal(r.Ok.TransactionID, s.TransactionID) {
-		return nil, nil, errors.New("LPA: getBoundProfilePackage transactionId mismatch")
-	}
-
-	return r.Ok.BoundProfilePackage, nil, nil
+	return ok.BoundProfilePackage, nil, nil
 }
 
 // SGP.22 v2.5 section 5.7.6
@@ -767,7 +531,7 @@ func (l *LPA) Install(s *Session, bppDER []byte) (*Result, error) {
 		return nil, err
 	}
 
-	if !bytes.Equal(opened.StoreMetadata, s.metadataDER) {
+	if s.metadataDER != nil && !bytes.Equal(opened.StoreMetadata, s.metadataDER) {
 		return nil, errors.New("eUICC: metadata mismatch")
 	}
 
@@ -826,15 +590,10 @@ func (l *LPA) HandleNotification(ctx context.Context, n *rspasn1.PendingNotifica
 		return nil, err
 	}
 
-	if l.Binding == BindingJSON {
-		return l.post(ctx, "handleNotification", map[string]string{"pendingNotification": b64(der)}, nil)
-	}
+	c := l.client()
+	defer l.done(c)
 
-	_, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-		HandleNotification: &rspasn1.HandleNotification{PendingNotification: der},
-	})
-
-	return f, err
+	return c.HandleNotification(ctx, der)
 }
 
 // SGP.22 v2.5 section 5.7.14
@@ -865,29 +624,10 @@ func (l *LPA) CancelSession(ctx context.Context, s *Session, reason int64) (*Fai
 		return nil, err
 	}
 
-	if l.Binding == BindingJSON {
-		return l.post(ctx, "cancelSession", map[string]string{
-			"transactionId": fmt.Sprintf("%X", s.TransactionID), "cancelSessionResponse": b64(csrDER),
-		}, nil)
-	}
+	c := l.client()
+	defer l.done(c)
 
-	resp, f, err := l.postASN1(ctx, &rspasn1.RemoteProfileProvisioningRequest{
-		CancelSession: &rspasn1.CancelSessionRequestEs9{TransactionID: s.TransactionID, CancelSessionResponse: csrDER},
-	})
-	if f != nil || err != nil {
-		return f, err
-	}
-
-	if r := resp.CancelSession; r == nil || !r.Ok {
-		code := int64(-1)
-		if r != nil {
-			code = r.Error
-		}
-
-		return &Failure{Code: code}, nil
-	}
-
-	return nil, nil
+	return c.CancelSession(ctx, &rspasn1.CancelSessionRequestEs9{TransactionID: s.TransactionID, CancelSessionResponse: csrDER})
 }
 
 func (l *LPA) Download(ctx context.Context, activationCode, confirmationCode string) (*Result, *Failure, error) {

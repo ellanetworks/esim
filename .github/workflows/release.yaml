@@ -50,7 +50,7 @@ jobs:
     uses: ./.github/workflows/image-publish.yaml
     with:
       release: true
-      artifact: ellaesim-ubi-image
+      artifact: ellasmdpp-ubi-image
       tag-suffix: -ubi
   image-scan:
     needs: [image-publish]
@@ -76,3 +76,64 @@ jobs:
     uses: ./.github/workflows/binary-publish.yaml
     with:
       tag: ${{ github.ref_name }}
+  image-build-eim:
+    needs: [check-version]
+    uses: ./.github/workflows/image-build-eim.yaml
+  k8s-smoke-eim:
+    needs: [image-build-eim]
+    uses: ./.github/workflows/k8s-smoke-eim.yaml
+  image-publish-eim:
+    needs: [image-build-eim, k8s-smoke-eim]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: true
+      artifact: ellaeim-image
+      image: ella-eim
+      archive: ellaeim_latest
+  image-build-ubi-eim:
+    needs: [check-version]
+    uses: ./.github/workflows/image-build-ubi-eim.yaml
+  image-publish-ubi-eim:
+    needs: [image-build-ubi-eim]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: true
+      artifact: ellaeim-ubi-image
+      tag-suffix: -ubi
+      image: ella-eim
+      archive: ellaeim_latest
+  image-scan-eim:
+    needs: [image-publish-eim]
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/image-scan.yaml
+    with:
+      image: ghcr.io/ellanetworks/ella-eim:latest
+  chart-publish-eim:
+    needs: [chart-lint, image-publish-eim]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/chart-publish.yaml
+    with:
+      chart: ella-eim
+  binary-build-eim:
+    needs: [check-version]
+    uses: ./.github/workflows/binary-build-eim.yaml
+  binary-publish-eim:
+    needs: [binary-build-eim, binary-publish]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/binary-publish.yaml
+    with:
+      tag: ${{ github.ref_name }}
+      app: eim

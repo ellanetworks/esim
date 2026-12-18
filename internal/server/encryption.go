@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/tar"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -25,9 +26,27 @@ import (
 	"github.com/ellanetworks/esim/internal/oidc"
 )
 
+type backupProduct struct {
+	prefix   string
+	database string
+}
+
+var backupProducts = map[string]backupProduct{
+	"smdpp": {prefix: "esim", database: "esim.db"},
+	"eim":   {prefix: "eim", database: "eim.db"},
+}
+
+func productBackup(name string) backupProduct {
+	if p, ok := backupProducts[name]; ok {
+		return p
+	}
+
+	return backupProducts["smdpp"]
+}
+
 const (
 	backupFormat     = 1
-	backupDatabase   = "esim.db"
+	defaultProduct   = "smdpp"
 	backupManifest   = "manifest.json"
 	backupChecksums  = "SHA256SUMS"
 	maxBackupEntries = 3
@@ -106,6 +125,15 @@ type encryptionService struct {
 	now     func() time.Time
 	logger  *slog.Logger
 	changed func(ctx context.Context)
+	product string
+}
+
+func (s *encryptionService) productName() string {
+	if _, ok := backupProducts[s.product]; ok {
+		return s.product
+	}
+
+	return defaultProduct
 }
 
 func (s *encryptionService) Locked() bool {
@@ -119,6 +147,7 @@ func (s *encryptionService) RotateKeys(ctx context.Context) error {
 
 type manifest struct {
 	Format    int       `json:"format"`
+	Product   string    `json:"product,omitempty"`
 	Schema    int       `json:"schema"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -139,7 +168,10 @@ func (s *encryptionService) Backup(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("leave the secrets out: %w", err)
 	}
 
-	m, err := json.MarshalIndent(manifest{Format: backupFormat, Schema: schema, CreatedAt: s.now().UTC()}, "", "  ")
+	product := s.productName()
+	database := productBackup(product).database
+
+	m, err := json.MarshalIndent(manifest{Format: backupFormat, Product: product, Schema: schema, CreatedAt: s.now().UTC()}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -150,7 +182,7 @@ func (s *encryptionService) Backup(ctx context.Context, w io.Writer) error {
 	}
 
 	manifestSum := sha256.Sum256(m)
-	checksums := fmt.Sprintf("%s  %s\n%s  %s\n", sum, backupDatabase, hex.EncodeToString(manifestSum[:]), backupManifest)
+	checksums := fmt.Sprintf("%s  %s\n%s  %s\n", sum, database, hex.EncodeToString(manifestSum[:]), backupManifest)
 
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
@@ -168,7 +200,7 @@ func (s *encryptionService) Backup(ctx context.Context, w io.Writer) error {
 		}
 	}
 
-	if err := tw.WriteHeader(&tar.Header{Name: backupDatabase, Mode: 0o600, Size: size}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: database, Mode: 0o600, Size: size}); err != nil {
 		return err
 	}
 
@@ -216,12 +248,14 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	m, path, err := extract(r, dir)
+	schema := s.db.Schema()
+
+	m, path, err := extract(r, dir, schema, s.productName())
 	if err != nil {
 		return err
 	}
 
-	if err := db.CheckBackupSchema(ctx, path, m.Schema); err != nil {
+	if err := schema.CheckBackup(ctx, path, m.Schema); err != nil {
 		return fmt.Errorf("%w: %w", api.ErrInvalidBackup, err)
 	}
 
@@ -248,7 +282,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 
 	defer keyring.Zeroize()
 
-	if err := db.Upgrade(ctx, path); err != nil {
+	if err := schema.Upgrade(ctx, path); err != nil {
 		return fmt.Errorf("%w: upgrade it: %w", api.ErrInvalidBackup, err)
 	}
 
@@ -257,7 +291,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 		return err
 	}
 
-	if err := db.ReencryptBackup(ctx, path, keyring, s.keys.Keys(), secrets.KiHashKey); err != nil {
+	if err := schema.ReencryptBackup(ctx, path, keyring, s.keys.Keys(), secrets.KiHashKey); err != nil {
 		return fmt.Errorf("%w: re-encrypt it under this node's keys: %w", api.ErrUnrestorableBackup, err)
 	}
 
@@ -283,7 +317,7 @@ func (s *encryptionService) Restore(ctx context.Context, r io.Reader) error {
 	return nil
 }
 
-func extract(r io.Reader, dir string) (manifest, string, error) {
+func extract(r io.Reader, dir string, schema db.Schema, product string) (manifest, string, error) {
 	invalid := func(err error) error {
 		return fmt.Errorf("%w: %w", api.ErrInvalidBackup, err)
 	}
@@ -298,6 +332,7 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 	var (
 		manifestRaw, sums []byte
 		path, digest      string
+		database          string
 	)
 
 	for range maxBackupEntries {
@@ -327,12 +362,12 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 			if sums, err = io.ReadAll(io.LimitReader(tr, maxBackupMeta)); err != nil {
 				return manifest{}, "", invalid(err)
 			}
-		case backupDatabase:
+		case backupProducts["smdpp"].database, backupProducts["eim"].database:
 			if path != "" {
 				return manifest{}, "", invalid(errors.New("two databases"))
 			}
 
-			path = filepath.Join(dir, backupDatabase)
+			database, path = h.Name, filepath.Join(dir, "backup.db")
 
 			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304
 			if err != nil {
@@ -349,7 +384,7 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 
 			if n > maxBackupDB {
 				_ = f.Close()
-				return manifest{}, "", invalid(fmt.Errorf("%s is larger than %d bytes", backupDatabase, int64(maxBackupDB)))
+				return manifest{}, "", invalid(fmt.Errorf("%s is larger than %d bytes", database, int64(maxBackupDB)))
 			}
 
 			if err := f.Close(); err != nil {
@@ -363,11 +398,11 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 	}
 
 	if manifestRaw == nil || sums == nil || path == "" {
-		return manifest{}, "", invalid(fmt.Errorf("missing %s, %s or %s", backupManifest, backupChecksums, backupDatabase))
+		return manifest{}, "", invalid(fmt.Errorf("missing %s, %s or %s", backupManifest, backupChecksums, productBackup(product).database))
 	}
 
 	manifestSum := sha256.Sum256(manifestRaw)
-	want := map[string]string{backupDatabase: digest, backupManifest: hex.EncodeToString(manifestSum[:])}
+	want := map[string]string{database: digest, backupManifest: hex.EncodeToString(manifestSum[:])}
 
 	for line := range strings.SplitSeq(strings.TrimSpace(string(sums)), "\n") {
 		fields := strings.Fields(line)
@@ -387,11 +422,17 @@ func extract(r io.Reader, dir string) (manifest, string, error) {
 		return manifest{}, "", invalid(err)
 	}
 
+	from := cmp.Or(m.Product, defaultProduct)
+
 	switch {
+	case from != product:
+		return manifest{}, "", invalid(fmt.Errorf("it is a backup of the %s application, and this is the %s application", from, product))
+	case database != productBackup(from).database:
+		return manifest{}, "", invalid(fmt.Errorf("a backup of the %s application holds %s, not %s", from, productBackup(from).database, database))
 	case m.Format != backupFormat:
 		return manifest{}, "", invalid(fmt.Errorf("format %d", m.Format))
-	case m.Schema > db.SchemaVersion():
-		return manifest{}, "", invalid(fmt.Errorf("schema %d is newer than this version's %d", m.Schema, db.SchemaVersion()))
+	case m.Schema > schema.Version():
+		return manifest{}, "", invalid(fmt.Errorf("schema %d is newer than this version's %d", m.Schema, schema.Version()))
 	case m.Schema < db.EncryptionSchema():
 		return manifest{}, "", invalid(fmt.Errorf("schema %d predates encryption at rest", m.Schema))
 	}

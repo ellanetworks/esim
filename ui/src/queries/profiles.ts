@@ -5,6 +5,7 @@ import {
   type Page,
   type PageParams,
 } from "@/queries/utils";
+import { EID_CHECK_DIGITS, validEIDCheckDigits } from "@/utils/eid";
 
 export type ProfileState =
   | "available"
@@ -171,7 +172,13 @@ export const msisdnError = (msisdn: string): string | undefined =>
   MSISDN.test(msisdn) ? undefined : "At most 15 digits, without +.";
 
 export const eidError = (eid: string): string | undefined =>
-  eid === "" || EID.test(eid) ? undefined : "32 digits.";
+  eid === ""
+    ? undefined
+    : !EID.test(eid)
+      ? "32 digits."
+      : validEIDCheckDigits(eid)
+        ? undefined
+        : EID_CHECK_DIGITS;
 
 export const keyIdError = (id: string): string | undefined =>
   /^[0-9]{1,3}$/.test(id) && Number(id) <= 255 ? undefined : "0 to 255.";

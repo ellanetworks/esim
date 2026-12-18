@@ -1,0 +1,34 @@
+logging:
+  level: info
+db:
+  path: eim.db
+api:
+  address: 0.0.0.0
+  port: 5050
+  # Optional: serve over HTTPS.
+  # tls:
+  #   cert: /path/to/cert.pem
+  #   key: /path/to/key.pem
+# Optional: the file that holds the root key that encrypts secrets in the
+# database. Created on first start. Defaults to encryption.key next to the
+# database.
+# encryption:
+#   key:
+#     type: file
+#     file:
+#       path: /var/lib/eim/encryption.key
+eim:
+  id: eim.example.com
+esipa:
+  address: 0.0.0.0
+  port: 5051
+  tls:
+    cert: /etc/eim/esipa.pem
+    key: /etc/eim/esipa.key
+signing:
+  type: file
+  file:
+    path: /etc/eim/eim.key
+trust:
+  ci_certificates:
+    - /etc/eim/ci.pem

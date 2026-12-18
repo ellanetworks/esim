@@ -7,9 +7,10 @@ import {
   json,
   send,
   userPath,
+  WORKER,
 } from "../api";
 
-const EMAIL = "e2e-created@ellanetworks.com";
+const EMAIL = `e2e-created-${WORKER}@ellanetworks.com`;
 const PASSWORD = "E2eCreatedPassw0rd!";
 const NEW_PASSWORD = "E2eChangedPassw0rd!";
 

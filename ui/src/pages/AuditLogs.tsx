@@ -35,6 +35,7 @@ import {
 import { listUsers } from "@/queries/users";
 import { formatDateTime } from "@/utils/dates";
 import { GRID_SX } from "@/utils/layout";
+import { APP_TITLE } from "@/utils/app";
 
 export const MIN_RETENTION_DAYS = 1;
 export const MAX_RETENTION_DAYS = 3650;
@@ -153,7 +154,7 @@ export default function AuditLogs() {
       <PageHeader
         id="audit-logs-title"
         title="Audit Logs"
-        description="Review security-relevant actions performed in Ella eSIM. The audit log records who did what and when."
+        description={`Review security-relevant actions performed in ${APP_TITLE}. The audit log records who did what and when.`}
       />
       <QueryAlert query={logs} subject="audit logs" />
       <Box

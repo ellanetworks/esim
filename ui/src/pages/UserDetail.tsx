@@ -23,6 +23,7 @@ import {
   unlinkUser,
 } from "@/queries/users";
 import {
+  NO_PASSWORD,
   ROLE_FROM_GROUPS_REASON,
   SELF_DELETE_REASON,
   SELF_PASSWORD_REASON,
@@ -111,7 +112,7 @@ export default function UserDetail() {
                 variant="outlined"
                 color="error"
                 onClick={() => setEditing("delete")}
-                disabled={self}
+                disabled={self || !user.data}
               >
                 Delete
               </Button>
@@ -140,7 +141,11 @@ export default function UserDetail() {
                   ? ROLE_FROM_GROUPS_REASON
                   : undefined
             }
-            onUnlink={() => setEditing("unlink")}
+            onUnlink={
+              oidc.data?.enabled || user.data.oidc_linked
+                ? () => setEditing("unlink")
+                : undefined
+            }
             unlinkReason={self ? SELF_UNLINK_REASON : undefined}
           />
         ) : (
@@ -159,11 +164,10 @@ export default function UserDetail() {
           }
           onChangePassword={() => setEditing("password")}
           onRemovePassword={
-            user.data?.password_set
-              ? () => setEditing("removePassword")
-              : undefined
+            user.data ? () => setEditing("removePassword") : undefined
           }
           disabledReason={self ? SELF_PASSWORD_REASON : undefined}
+          removeReason={user.data?.password_set ? undefined : NO_PASSWORD}
         />
       </Box>
       <Box sx={{ mt: 3 }}>

@@ -5,9 +5,8 @@ import Logo from "@/components/Logo";
 describe("Logo", () => {
   it("renders the mark", () => {
     render(<Logo />);
-    expect(screen.getByRole("img", { name: "Ella eSIM Logo" })).toHaveAttribute(
-      "src",
-      "/logo-mark.svg",
-    );
+    expect(
+      screen.getByRole("img", { name: "Ella SM-DP+ Logo" }),
+    ).toHaveAttribute("src", "/logo-mark.svg");
   });
 });

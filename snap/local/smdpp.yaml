@@ -1,0 +1,14 @@
+# Ella eSIM SM-DP+ configuration file.
+# After modifying it, restart the SM-DP+ with
+# `sudo snap restart ella-esim.smdppd` for the changes to take effect.
+logging:
+  level: info
+db:
+  path: /var/snap/ella-esim/common/smdpp.db
+api:
+  address: 0.0.0.0
+  port: 5040
+  # Optional: serve over HTTPS.
+  # tls:
+  #   cert: /path/to/cert.pem
+  #   key: /path/to/key.pem

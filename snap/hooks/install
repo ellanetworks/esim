@@ -1,3 +1,9 @@
 #!/bin/sh -e
 
-cp "$SNAP/esim.yaml" "$SNAP_COMMON/esim.yaml"
+cp "$SNAP/smdpp.yaml" "$SNAP_COMMON/smdpp.yaml"
+cp "$SNAP/eim.yaml" "$SNAP_COMMON/eim.yaml"
+mkdir -p "$SNAP_COMMON/eim"
+chmod 0700 "$SNAP_COMMON/eim"
+if [ ! -e "$SNAP_COMMON/eim/eim.key" ]; then
+  "$SNAP/bin/eim" keys generate -out "$SNAP_COMMON/eim/eim.key"
+fi

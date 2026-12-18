@@ -1,13 +1,20 @@
+import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const E2E_PORT = process.env.ELLA_E2E_PORT ?? "5040";
 const DEFAULT_URL = `http://localhost:${E2E_PORT}`;
 const baseURL = process.env.ELLA_E2E_BASE_URL ?? DEFAULT_URL;
-const SESSION_FILE = "e2e/.auth/admin.json";
+const ES9_PORT = process.env.ELLA_E2E_ES9_PORT ?? String(Number(E2E_PORT) + 3);
+const BUILD_DIR = resolve(import.meta.dirname, `e2e/.build/e2e-${E2E_PORT}`);
+process.env.ELLA_E2E_ES9_PORT = ES9_PORT;
+process.env.ELLA_E2E_BUILD_DIR = BUILD_DIR;
+process.env.ELLA_E2E_AUTH_DIR = `e2e/.auth/smdp-${E2E_PORT}`;
+const SESSION_FILE = `${process.env.ELLA_E2E_AUTH_DIR}/admin.json`;
 
 export default defineConfig({
   testDir: "./e2e",
   testIgnore: "**/.build/**",
+  outputDir: `test-results/smdp-${E2E_PORT}`,
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -48,8 +55,12 @@ export default defineConfig({
   ...(!process.env.ELLA_E2E_BASE_URL && {
     webServer: {
       command: "e2e/serve.sh",
-      env: { ELLA_E2E_PORT: E2E_PORT },
-      url: `${DEFAULT_URL}/api/v1/status`,
+      env: {
+        ELLA_E2E_PORT: E2E_PORT,
+        ELLA_E2E_ES9_PORT: ES9_PORT,
+        ELLA_E2E_BUILD_DIR: BUILD_DIR,
+      },
+      wait: { stdout: /"msg":"smdpp started"/ },
       reuseExistingServer: false,
       timeout: 180_000,
       stdout: "pipe",

@@ -34,6 +34,7 @@ import { roleLabels } from "@/queries/users";
 import { SSO_DOCS_URL } from "@/utils/docs";
 import { describeDuration } from "@/utils/durations";
 import { NO_OIDC_UPDATE } from "@/utils/reasons";
+import { APP_TITLE } from "@/utils/app";
 
 const orNone = (value: string) => value || "None";
 
@@ -188,7 +189,7 @@ export default function SingleSignOn() {
           rows={[
             {
               label: "External URL",
-              help: "The https address users open Ella eSIM at.",
+              help: `The https address users open ${APP_TITLE} at.`,
               value: data && orNone(data.external_url),
             },
             {
@@ -231,7 +232,7 @@ export default function SingleSignOn() {
             },
             {
               label: "Client ID",
-              help: "The client registered for Ella eSIM at the identity provider.",
+              help: `The client registered for ${APP_TITLE} at the identity provider.`,
               value: data && orNone(data.client_id),
             },
             {
@@ -241,7 +242,7 @@ export default function SingleSignOn() {
             },
             {
               label: "Scopes",
-              help: "What Ella eSIM asks the identity provider for.",
+              help: `What ${APP_TITLE} asks the identity provider for.`,
               value: data?.scopes.join(" "),
             },
             {

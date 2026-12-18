@@ -1,0 +1,44 @@
+name: ella-eim
+base: bare
+build-base: ubuntu@26.04
+adopt-info: eim-release-data
+summary: Ella eIM is a secure, reliable, and easy to operate eSIM IoT remote manager.
+description: |
+ Ella eIM is a secure, reliable, and easy to operate eSIM IoT remote manager.
+platforms:
+  amd64:
+  arm64:
+
+services:
+  ella-eim:
+    override: replace
+    summary: Ella eIM is a secure, reliable, and easy to operate eSIM IoT remote manager.
+    command: eim start --config /eim.yaml
+    startup: enabled
+    on-failure: restart
+
+parts:
+  core:
+    plugin: go
+    source: .
+    source-type: local
+    build-packages:
+      - git
+    build-snaps:
+      - go/1.27/stable
+      - node/24/stable
+    stage-packages:
+      - libc6_libs
+      - ca-certificates_data
+    override-build: |
+      npm ci --prefix ui
+      npm run build:eim --prefix ui
+      REVISION=`git rev-parse HEAD`
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/eim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/eim
+
+  eim-release-data:
+    plugin: nil
+    source: .
+    override-build: |
+      version="$(cat version/VERSION)"
+      craftctl set version="$version"

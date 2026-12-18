@@ -134,6 +134,9 @@ describe("ES2PlusClients", () => {
       "Trust anchor",
       "Trust anchor expires",
     ]);
+    await waitFor(() =>
+      expect(within(grid).getAllByRole("row")).toHaveLength(3),
+    );
     const [, first, second] = within(grid).getAllByRole("row");
     expect(first).toHaveTextContent("operator-bss");
     expect(first).toHaveTextContent("1.3.6.1.4.1.99999.1");

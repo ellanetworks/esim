@@ -177,7 +177,7 @@ describe("EsimProfiles", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Profiles (1)" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: ICCID })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: ICCID })).toHaveAttribute(
       "href",
       `/profiles/${ICCID}`,
     );

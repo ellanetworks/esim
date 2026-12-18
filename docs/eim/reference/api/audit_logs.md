@@ -1,0 +1,93 @@
+---
+description: RESTful API reference for audit logs.
+---
+
+# Audit Logs
+
+An audit log is a record of an action a user took in Ella eIM.
+
+## List Audit Logs
+
+This path returns the list of audit logs, newest first.
+
+| Method | Path                 |
+| ------ | -------------------- |
+| GET    | `/api/v1/logs/audit` |
+
+### Query Parameters
+
+| Name       | In    | Type   | Default | Allowed | Description                                                                 |
+| ---------- | ----- | ------ | ------- | ------- | --------------------------------------------------------------------------- |
+| `page`     | query | int    | `1`     | `>= 1`  | 1-based page index.                                                         |
+| `per_page` | query | int    | `25`    | `1…100` | Number of items per page.                                                   |
+| `user`     | query | string | —       | —       | User email.                                                                 |
+| `action`   | query | string | —       | —       | Action identifier, e.g. `queue_psmos` or `auth_login`. |
+| `start`    | query | string | —       | —       | Inclusive lower bound, in RFC 3339. |
+| `end`      | query | string | —       | —       | Exclusive upper bound, in RFC 3339. |
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "items": [
+            {
+                "id": "1",
+                "timestamp": "2026-12-12T16:58:00.810Z",
+                "level": "INFO",
+                "user": "admin@example.com",
+                "action": "create_user",
+                "ip": "127.0.0.1",
+                "details": "User noc@example.com created with role 2"
+            }
+        ],
+        "page": 1,
+        "per_page": 25,
+        "total_count": 1
+    }
+}
+```
+
+## Get Audit Log Retention Policy
+
+This path returns the audit log retention policy.
+
+| Method | Path                           |
+| ------ | ------------------------------ |
+| GET    | `/api/v1/logs/audit/retention` |
+
+### Parameters
+
+None
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "days": 7
+    }
+}
+```
+
+## Update Audit Log Retention Policy
+
+This path updates the audit log retention policy.
+
+| Method | Path                           |
+| ------ | ------------------------------ |
+| PUT    | `/api/v1/logs/audit/retention` |
+
+### Parameters
+
+- `days` (integer): The number of days to retain audit logs.
+
+### Sample Response
+
+```json
+{
+    "result": {
+        "message": "Audit log retention policy updated successfully"
+    }
+}
+```

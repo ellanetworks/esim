@@ -56,7 +56,7 @@ describe("Initialize", () => {
     serve(false, bodies);
     renderInitialize();
 
-    await screen.findByRole("heading", { name: "Initialize Ella eSIM" });
+    await screen.findByRole("heading", { name: "Initialize Ella SM-DP+" });
     fill("Email", "admin@example.com");
     fill("Password", "short");
     const create = screen.getByRole("button", { name: "Create" });

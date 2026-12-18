@@ -15,7 +15,7 @@ import (
 
 func TestOpenAPISpec(t *testing.T) {
 	rec := httptest.NewRecorder()
-	NewHandler(Config{Logger: slog.New(slog.DiscardHandler)}).ServeHTTP(rec,
+	NewHandler(Config{Logger: slog.New(slog.DiscardHandler), Product: SMDP()}).ServeHTTP(rec,
 		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/openapi.yaml", nil))
 
 	if rec.Code != http.StatusOK {
@@ -41,15 +41,15 @@ func TestOpenAPISpec(t *testing.T) {
 
 	served := map[string]bool{}
 
-	cfg := Config{BcryptCost: bcrypt.MinCost, Now: time.Now}
+	cfg := Config{BcryptCost: bcrypt.MinCost, Now: time.Now, Product: SMDP()}
 
 	for _, r := range routes(cfg, newAuth(cfg)) {
-		method, path, _ := strings.Cut(r.pattern, " ")
+		method, path, _ := strings.Cut(r.Pattern, " ")
 		path = strings.TrimSuffix(path, "{$}")
 		served[strings.ToLower(method)+" "+path] = true
 
 		if _, ok := spec.Paths[path][strings.ToLower(method)]; !ok {
-			t.Errorf("the spec is missing %s", r.pattern)
+			t.Errorf("the spec is missing %s", r.Pattern)
 		}
 	}
 
@@ -64,7 +64,7 @@ func TestOpenAPISpec(t *testing.T) {
 
 func TestOpenAPISpecCompositionIsOpen(t *testing.T) {
 	var spec map[string]any
-	if err := yaml.Unmarshal(openapiSpec, &spec); err != nil {
+	if err := yaml.Unmarshal(smdpOpenAPI, &spec); err != nil {
 		t.Fatalf("invalid YAML: %v", err)
 	}
 

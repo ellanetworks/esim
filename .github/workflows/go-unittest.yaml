@@ -63,5 +63,5 @@ jobs:
         env:
           SOFTHSM2_LIB: /usr/lib64/pkcs11/libkryoptic_pkcs11.so
         run: |
-          go test -count=1 -v -run 'PKCS11|HSM' ./internal/signer ./internal/es9plus ./cmd/esim | tee hsm.log
+          go test -count=1 -v -run 'PKCS11|HSM' ./internal/signer ./internal/es9plus ./cmd/smdpp | tee hsm.log
           ! grep -q -- '--- SKIP: TestPKCS11Agree' hsm.log

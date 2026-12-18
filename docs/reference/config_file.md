@@ -1,10 +1,10 @@
 ---
-description: Reference of the configuration file of Ella eSIM.
+description: Reference of the configuration file of Ella SM-DP+.
 ---
 
 # Configuration File
 
-Ella eSIM is configured using a YAML file. Start Ella eSIM with the `--config` flag to specify its path. Unknown keys are rejected. Changes take effect on restart.
+Ella SM-DP+ is configured using a YAML file. Start Ella SM-DP+ with the `--config` flag to specify its path. Unknown keys are rejected. Changes take effect on restart.
 
 ## Parameters
 

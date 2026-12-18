@@ -144,7 +144,8 @@ func TestProfileTypeErrors(t *testing.T) {
 		"put missing":    {http.MethodPut, "/api/v1/profile-types/missing", `{"suci_protection_scheme": "none", "smsc_address": "1", "pin": {"pin_attempts": 3, "puk_attempts": 10}}`, http.StatusNotFound, "Profile type not found"},
 		"get missing":    {http.MethodGet, "/api/v1/profile-types/missing", "", http.StatusNotFound, "Profile type not found"},
 		"delete missing": {http.MethodDelete, "/api/v1/profile-types/missing", "", http.StatusNotFound, "Profile type not found"},
-		"bad page":       {http.MethodGet, "/api/v1/profile-types?page=0", "", http.StatusBadRequest, "page must be an integer >= 1"},
+		"bad page":       {http.MethodGet, "/api/v1/profile-types?page=0", "", http.StatusBadRequest, "page must be an integer between 1 and 1000000"},
+		"huge page":      {http.MethodGet, "/api/v1/profile-types?page=922337203685477580", "", http.StatusBadRequest, "page must be an integer between 1 and 1000000"},
 		"long device spn": {
 			http.MethodPost, "/api/v1/profile-types", replace(`"pin"`, `"metadata": {"service_provider_name": "`+strings.Repeat("é", 33)+`"}, "pin"`),
 			http.StatusBadRequest, "metadata.service_provider_name: service provider name must be at most 32 characters, without control characters",

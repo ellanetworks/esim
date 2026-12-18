@@ -20,31 +20,27 @@ import {
 import { useColorScheme, useTheme } from "@mui/material/styles";
 import {
   AccountCircle as AccountCircleIcon,
-  AdminPanelSettings as AdminPanelSettingsIcon,
   Brightness6 as ThemeIcon,
   BugReport as BugReportIcon,
-  Dashboard as DashboardIcon,
-  Hub as HubIcon,
   Check as CheckIcon,
   DarkMode as DarkModeIcon,
   Info as InfoIcon,
-  Key as KeyIcon,
   LightMode as LightModeIcon,
   Logout as LogoutIcon,
   Menu as MenuIcon,
   OpenInNew as OpenInNewIcon,
   Person as PersonIcon,
-  ReceiptLong as ReceiptLongIcon,
-  SimCard as SimCardIcon,
-  SimCardDownload as SimCardDownloadIcon,
 } from "@mui/icons-material";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { app } from "@/apps";
+import type { NavItem } from "@/apps/types";
 import DeploymentIdentity from "@/components/DeploymentIdentity";
 import Footer from "@/components/Footer";
 import Logo from "@/components/Logo";
-import { useAuth, type Permission } from "@/contexts/AuthContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { DOCS_URL } from "@/utils/docs";
 import { MAX_WIDTH, PAGE_PADDING_X } from "@/utils/layout";
+import { APP_TITLE } from "@/utils/app";
 
 const drawerWidth = 250;
 
@@ -79,66 +75,7 @@ const THEME_MODES = [
   { value: "dark", label: "Dark", Icon: DarkModeIcon },
 ] as const;
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: ReactNode;
-  permission: Permission;
-}
-
-const navSections: { title?: string; items: NavItem[] }[] = [
-  {
-    items: [
-      {
-        to: "/dashboard",
-        label: "Dashboard",
-        icon: <DashboardIcon color="primary" />,
-        permission: "profile:read",
-      },
-      {
-        to: "/profiles",
-        label: "Profiles",
-        icon: <SimCardDownloadIcon color="primary" />,
-        permission: "profile:read",
-      },
-      {
-        to: "/profile-types",
-        label: "Profile Types",
-        icon: <SimCardIcon color="primary" />,
-        permission: "profile_type:read",
-      },
-    ],
-  },
-  {
-    title: "System",
-    items: [
-      {
-        to: "/es2plus-clients",
-        label: "ES2+ Clients",
-        icon: <HubIcon color="primary" />,
-        permission: "es2plus_client:read",
-      },
-      {
-        to: "/users",
-        label: "Users",
-        icon: <AdminPanelSettingsIcon color="primary" />,
-        permission: "user:admin",
-      },
-      {
-        to: "/single-sign-on",
-        label: "Single Sign-On",
-        icon: <KeyIcon color="primary" />,
-        permission: "oidc:read",
-      },
-      {
-        to: "/audit-logs",
-        label: "Audit Logs",
-        icon: <ReceiptLongIcon color="primary" />,
-        permission: "audit_logs:list",
-      },
-    ],
-  },
-];
+const navSections = app.nav;
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -216,7 +153,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           )}
           <Logo />
           <Typography variant="h6" noWrap component="div" sx={{ ml: 2 }}>
-            Ella eSIM
+            {APP_TITLE}
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
           <Box sx={{ mr: 2, minWidth: 0 }}>

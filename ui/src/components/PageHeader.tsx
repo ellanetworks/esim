@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
+import { APP_TITLE } from "@/utils/app";
 
 interface PageHeaderProps {
   id: string;
@@ -22,7 +23,7 @@ export default function PageHeader({
   const name = parent ? `${parent.label} / ${title}` : title;
 
   useEffect(() => {
-    document.title = `${name} · Ella eSIM`;
+    document.title = `${name} · ${APP_TITLE}`;
   }, [name]);
 
   return (
@@ -32,6 +33,7 @@ export default function PageHeader({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          flexWrap: "wrap",
           gap: 2,
         }}
       >

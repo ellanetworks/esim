@@ -1,10 +1,10 @@
 ---
-description: RESTful API reference for the session settings of Ella eSIM.
+description: RESTful API reference for the session settings of Ella SM-DP+.
 ---
 
 # Sessions
 
-This section describes the RESTful API for the session settings.
+The session settings set how long a login session lasts.
 
 ## Get the Session Settings
 

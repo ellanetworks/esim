@@ -79,8 +79,8 @@ func TestOpenReachesLatestVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != len(migrations) {
-		t.Fatalf("user_version = %d, want %d", version, len(migrations))
+	if version != SMDP.Version() {
+		t.Fatalf("user_version = %d, want %d", version, SMDP.Version())
 	}
 }
 

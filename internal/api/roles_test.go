@@ -84,20 +84,20 @@ func TestRoles(t *testing.T) {
 	store := openAuthStore(t)
 	cfg := Config{
 		Auth: store, JWTSecret: func() []byte { return []byte("0123456789abcdef0123456789abcdef") }, BcryptCost: bcrypt.MinCost,
-		Now: time.Now, Logger: slog.New(slog.DiscardHandler),
+		Now: time.Now, Logger: slog.New(slog.DiscardHandler), Product: SMDP(),
 	}
 	a := newAuth(cfg)
 	mux := http.NewServeMux()
 	protected := 0
 
 	for _, rt := range routes(cfg, a) {
-		if rt.perm == public {
+		if rt.Perm == public {
 			continue
 		}
 
 		protected++
 
-		mux.Handle(rt.pattern, a.authenticate(a.authorize(rt.perm, http.HandlerFunc(func(w http.ResponseWriter,
+		mux.Handle(rt.Pattern, a.authenticate(a.authorize(rt.Perm, http.HandlerFunc(func(w http.ResponseWriter,
 			_ *http.Request,
 		) {
 			w.WriteHeader(http.StatusNoContent)

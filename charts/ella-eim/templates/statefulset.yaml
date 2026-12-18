@@ -1,0 +1,198 @@
+{{- include "ella-eim.validate" . }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "ella-eim.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ella-eim.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "ella-eim.headlessServiceName" . }}
+  selector:
+    matchLabels:
+      {{- include "ella-eim.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ella-eim.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "ella-eim.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ella-eim.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        {{- if not (include "ella-eim.openshift" .) }}
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: eim
+          image: {{ include "ella-eim.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["eim"]
+          args: ["start", "--config", "/config/eim.yaml"]
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 5050
+            - name: https-esipa
+              containerPort: 5051
+          startupProbe:
+            httpGet:
+              scheme: {{ include "ella-eim.apiScheme" . }}
+              path: /api/v1/livez
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 150
+          readinessProbe:
+            httpGet:
+              scheme: {{ include "ella-eim.apiScheme" . }}
+              path: /api/v1/readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              scheme: {{ include "ella-eim.apiScheme" . }}
+              path: /api/v1/livez
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          volumeMounts:
+            {{- if .Values.api.tls.secretName }}
+            - name: api-tls
+              mountPath: /tls/api
+              readOnly: true
+            {{- end }}
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: ci
+              mountPath: /secrets/ci
+              readOnly: true
+            - name: esipa-tls
+              mountPath: /tls/esipa
+              readOnly: true
+            {{- if include "ella-eim.signingSecret" . }}
+            - name: signing-key
+              mountPath: /secrets/signing
+              readOnly: true
+            {{- end }}
+            {{- if include "ella-eim.encryptionSecret" . }}
+            - name: encryption-key
+              mountPath: /secrets/encryption
+              readOnly: true
+            {{- end }}
+            {{- if .Values.encryption.previousSecretName }}
+            - name: encryption-previous-key
+              mountPath: /secrets/encryption-previous
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if .Values.api.tls.secretName }}
+        - name: api-tls
+          secret:
+            secretName: {{ .Values.api.tls.secretName }}
+            defaultMode: 0440
+        {{- end }}
+        - name: config
+          configMap:
+            name: {{ include "ella-eim.fullname" . }}
+        - name: tmp
+          emptyDir: {}
+        - name: ci
+          secret:
+            secretName: {{ .Values.trust.ci.secretName }}
+            defaultMode: 0440
+        - name: esipa-tls
+          secret:
+            secretName: {{ .Values.esipa.tls.secretName }}
+            defaultMode: 0440
+        {{- if include "ella-eim.signingSecret" . }}
+        - name: signing-key
+          secret:
+            secretName: {{ include "ella-eim.signingSecret" . }}
+            defaultMode: 0440
+            items:
+              - key: key
+                path: key
+        {{- end }}
+        {{- if include "ella-eim.encryptionSecret" . }}
+        - name: encryption-key
+          secret:
+            secretName: {{ include "ella-eim.encryptionSecret" . }}
+            defaultMode: 0440
+            items:
+              - key: key
+                path: key
+        {{- end }}
+        {{- if .Values.encryption.previousSecretName }}
+        - name: encryption-previous-key
+          secret:
+            secretName: {{ .Values.encryption.previousSecretName }}
+            defaultMode: 0440
+            items:
+              - key: key
+                path: key
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}

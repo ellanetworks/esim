@@ -13,6 +13,7 @@ import (
 	"github.com/ellanetworks/esim/internal/config"
 	"github.com/ellanetworks/esim/internal/db"
 	"github.com/ellanetworks/esim/internal/es12"
+	"github.com/ellanetworks/esim/internal/rsp/rspasn1"
 )
 
 const (
@@ -37,8 +38,9 @@ func parseICCID(v string) (string, *Status) {
 }
 
 // SGP.22 v2.5 section 5.2.1
+// SGP.22 v3.1 section 4.3.1
 func checkEID(v string) *Status {
-	if v != "" && !eidRE.MatchString(v) {
+	if v != "" && !rspasn1.ValidEID(v) {
 		return status(subjectFunction, reasonInvalid, "eid is invalid")
 	}
 

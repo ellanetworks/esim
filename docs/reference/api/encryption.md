@@ -1,14 +1,14 @@
 ---
-description: RESTful API reference for the encryption keys of Ella eSIM.
+description: RESTful API reference for the encryption keys of Ella SM-DP+.
 ---
 
 # Encryption
 
-This section describes the RESTful API for managing the encryption keys of Ella eSIM.
+The encryption keys encrypt the secrets of Ella SM-DP+ at rest.
 
 ## Rotate the Keys
 
-This path rotates the [encryption keys](../../explanation/encryption_at_rest.md#rotating-and-changing-the-key). Requires admin privileges and a [login](auth.md#log-in) session: API tokens are refused.
+This path rotates the [encryption keys](../../explanation/encryption_at_rest.md#rotating-and-changing-the-key).
 
 | Method | Path                         |
 | ------ | ---------------------------- |

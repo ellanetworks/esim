@@ -28,6 +28,10 @@ func testHandler(t *testing.T, cfg Config) http.Handler {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 
+	if cfg.Product == nil {
+		cfg.Product = SMDP()
+	}
+
 	cfg.BcryptCost = bcrypt.MinCost
 	h := NewHandler(cfg)
 

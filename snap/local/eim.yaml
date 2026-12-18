@@ -1,0 +1,29 @@
+# Ella eSIM eIM configuration file.
+# After modifying it, restart the eIM with
+# `sudo snap restart ella-esim.eimd` for the changes to take effect.
+logging:
+  level: info
+db:
+  path: /var/snap/ella-esim/common/eim/eim.db
+api:
+  address: 0.0.0.0
+  port: 5050
+  # Optional: serve over HTTPS.
+  # tls:
+  #   cert: /path/to/cert.pem
+  #   key: /path/to/key.pem
+eim:
+  id: eim.example.com
+esipa:
+  address: 0.0.0.0
+  port: 5051
+  tls:
+    cert: /var/snap/ella-esim/common/eim/esipa.pem
+    key: /var/snap/ella-esim/common/eim/esipa.key
+signing:
+  type: file
+  file:
+    path: /var/snap/ella-esim/common/eim/eim.key
+trust:
+  ci_certificates:
+    - /var/snap/ella-esim/common/eim/ci.pem

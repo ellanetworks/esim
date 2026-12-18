@@ -1,6 +1,6 @@
 # Tutorials
 
-Learn Ella eSIM by doing.
+Learn Ella SM-DP+ by doing.
 
 | Tutorial | Hardware Required | Installation Method | Duration |
 |----------|------------------|---------------------|----------|

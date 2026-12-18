@@ -1,10 +1,10 @@
 # How-to Guides
 
-These how-to guides cover key operations and common tasks in Ella eSIM.
+These how-to guides cover key operations and common tasks in Ella SM-DP+.
 
 ## Day 1 Operations
 
-Initial setup and configuration of Ella eSIM.
+Initial setup and configuration of Ella SM-DP+.
 
 - [Install](install.md)
 - [Deploy in the Cloud](deploy_in_the_cloud.md)
@@ -12,7 +12,7 @@ Initial setup and configuration of Ella eSIM.
 
 ## Day 2 Operations
 
-Ongoing management and maintenance of a running Ella eSIM deployment.
+Ongoing management and maintenance of a running Ella SM-DP+ deployment.
 
 - [Connect an Operator](connect_an_operator.md)
 - [Configure Single Sign-On](configure_single_sign_on.md)

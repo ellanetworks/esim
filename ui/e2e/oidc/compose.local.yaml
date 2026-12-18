@@ -1,4 +1,4 @@
 services:
   ella-esim:
     volumes:
-      - ${ELLA_E2E_ESIM_BINARY:-../.build/esim}:/bin/esim:ro
+      - ${ELLA_E2E_ESIM_BINARY:-../.build/smdpp}:/bin/esim:ro

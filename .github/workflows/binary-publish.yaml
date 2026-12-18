@@ -10,6 +10,10 @@ on:
         description: "Release tag to upload the binaries to"
         type: string
         required: true
+      app:
+        description: "Binary to publish: smdpp or eim"
+        type: string
+        default: smdpp
 
 jobs:
   publish-binary:
@@ -21,6 +25,8 @@ jobs:
       attestations: write
     env:
       TAG: ${{ inputs.tag }}
+      PACKAGE: ella-${{ inputs.app }}
+      SUMS: SHA256SUMS-${{ inputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +35,7 @@ jobs:
       - name: Download the tarballs and SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: binary-*
+          pattern: ${{ inputs.app == 'smdpp' && 'binary-*' || format('{0}-binary-*', inputs.app) }}
           path: dist
           merge-multiple: true
 
@@ -42,7 +48,7 @@ jobs:
             exit 1
           fi
           for arch in amd64 arm64; do
-            name="ella-esim-linux-${arch}"
+            name="${PACKAGE}-linux-${arch}"
             for f in "dist/${name}.tar.gz" "dist/${name}.spdx.json"; do
               if [ ! -f "${f}" ]; then
                 echo "::error::missing ${f}"
@@ -71,7 +77,7 @@ jobs:
 
       - name: Write checksums
         working-directory: dist
-        run: sha256sum ./*.tar.gz ./*.spdx.json | sed 's| \./| |' > SHA256SUMS
+        run: sha256sum ./*.tar.gz ./*.spdx.json | sed 's| \./| |' > "${SUMS}"
 
       - name: Install cosign
         id: install-cosign
@@ -87,7 +93,7 @@ jobs:
         run: |
           delay=10
           for attempt in 1 2 3 4 5; do
-            if cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS; then
+            if cosign sign-blob --yes --bundle "${SUMS}.sigstore.json" "${SUMS}"; then
               exit 0
             fi
             echo "signing attempt ${attempt} failed"
@@ -96,7 +102,7 @@ jobs:
               delay=$((delay * 2))
             fi
           done
-          echo "::error::could not sign SHA256SUMS"
+          echo "::error::could not sign ${SUMS}"
           exit 1
 
       - name: Verify checksums, signature and attestations
@@ -104,9 +110,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c SHA256SUMS
-          cosign verify-blob SHA256SUMS \
-            --bundle SHA256SUMS.sigstore.json \
+          sha256sum -c "${SUMS}"
+          cosign verify-blob "${SUMS}" \
+            --bundle "${SUMS}.sigstore.json" \
             --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/binary-publish.yaml@" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
           for f in ./*.tar.gz; do
@@ -119,4 +125,4 @@ jobs:
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${TAG}" ./*.tar.gz ./*.spdx.json SHA256SUMS SHA256SUMS.sigstore.json --clobber -R "${GITHUB_REPOSITORY}"
+        run: gh release upload "${TAG}" ./*.tar.gz ./*.spdx.json "${SUMS}" "${SUMS}.sigstore.json" --clobber -R "${GITHUB_REPOSITORY}"

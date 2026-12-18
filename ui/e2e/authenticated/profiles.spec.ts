@@ -4,19 +4,21 @@ import {
   deleteProfileIfPresent,
   ensureProfile,
   ensureProfileType,
-  iccidWithCheckDigit,
   json,
   PROFILE_OPC,
   profileKi,
   profilePath,
   send,
   SUCI_PUBLIC_KEY,
+  workerIccid,
+  workerImsi,
 } from "../api";
 
 const PROFILE_TYPE = "e2e-profiles-type";
-const ICCID = iccidWithCheckDigit("8900010000000000001");
-const IMSI = "001010000000001";
-const OTHER_ICCID = iccidWithCheckDigit("8900010000000000002");
+const ICCID = workerIccid("01", 1);
+const IMSI = workerImsi("01", 1);
+const OTHER_ICCID = workerIccid("01", 2);
+const OTHER_IMSI = workerImsi("01", 2);
 const EID = "89049032123451234512345678901235";
 const ADM1 = "11111111";
 const ES9_PORT = process.env.ELLA_E2E_ES9_PORT ?? "5043";
@@ -199,7 +201,7 @@ test("a profile reusing a Ki is refused", async ({ page, request }) => {
   await page.getByRole("button", { name: "Create" }).click();
   const dialog = page.getByRole("dialog", { name: "Create Profile" });
   await dialog.getByRole("textbox", { name: /^ICCID/ }).fill(OTHER_ICCID);
-  await dialog.getByRole("textbox", { name: /^IMSI/ }).fill("001010000000002");
+  await dialog.getByRole("textbox", { name: /^IMSI/ }).fill(OTHER_IMSI);
   await dialog.getByRole("combobox", { name: /^Profile type/ }).click();
   await page.getByRole("option", { name: PROFILE_TYPE }).click();
   await dialog.getByRole("textbox", { name: /^Ki/ }).fill(profileKi(IMSI));

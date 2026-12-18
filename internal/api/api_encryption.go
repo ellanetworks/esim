@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,7 +86,7 @@ func Backup(a *auth) http.Handler {
 			return
 		}
 
-		name := fmt.Sprintf("esim-backup-%s.tar.gz", cfg.Now().UTC().Format("20060102T150405Z"))
+		name := fmt.Sprintf("%s-backup-%s.tar.gz", cmp.Or(cfg.BackupPrefix, "esim"), cfg.Now().UTC().Format("20060102T150405Z"))
 
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)

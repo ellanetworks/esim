@@ -1,10 +1,10 @@
 ---
-description: Step-by-step instructions to backup and restore Ella eSIM.
+description: Step-by-step instructions to backup and restore Ella SM-DP+.
 ---
 
 # Backup and Restore
 
-Ella eSIM stores all persistent data in an embedded database. You can create backups of this database to protect your data and restore it in case of data loss.
+Ella SM-DP+ stores all persistent data in an embedded database. You can create backups of this database to protect your data and restore it in case of data loss.
 
 ## Back up the encryption key
 
@@ -30,10 +30,10 @@ Ella eSIM stores all persistent data in an embedded database. You can create bac
 
 === "Kubernetes"
 
-    Save the `ella-esim-encryption` Secret:
+    Save the `ella-smdpp-encryption` Secret:
 
     ```shell
-    kubectl -n ella get secret ella-esim-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
+    kubectl -n ella get secret ella-smdpp-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
     ```
 
 ## Backup
@@ -52,7 +52,7 @@ Ella eSIM stores all persistent data in an embedded database. You can create bac
 
 ## Restore on same instance
 
-Restoring will overwrite all existing data in your Ella eSIM installation. A backup taken before a [change of encryption key](change_the_encryption_key.md) needs the old key as `encryption.previous_key`.
+Restoring will overwrite all existing data in your Ella SM-DP+ installation. A backup taken before a [change of encryption key](change_the_encryption_key.md) needs the old key as `encryption.previous_key`.
 
 1. Log in as an admin user, and keep the access token:
 

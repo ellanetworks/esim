@@ -1,0 +1,41 @@
+name: Image Build (eIM)
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  build-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ (matrix.arch == 'arm64' && 'ubuntu-26.04-arm') || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Stage the eIM project
+        run: packaging/eim/stage.sh "${RUNNER_TEMP}/eim"
+
+      - uses: canonical/craft-actions/rockcraft/pack@b97529dbc3dc7214072851278454f4ef8b91352c # main
+        id: rockcraft
+        with:
+          path: ${{ runner.temp }}/eim
+          channel: stable
+
+      - name: Save container image to file
+        run: |
+          rock_file=$(ls "${RUNNER_TEMP}"/eim/*.rock | tail -n 1)
+          sudo rockcraft.skopeo --insecure-policy copy oci-archive:"${rock_file}" docker-daemon:ella-eim:latest
+          docker save -o ellaeim_latest-${{ matrix.arch }}.tar ella-eim:latest
+
+      - name: Upload container image to GitHub Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ellaeim-image-${{ matrix.arch }}
+          path: ellaeim_latest-${{ matrix.arch }}.tar

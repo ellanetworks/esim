@@ -4,7 +4,7 @@ description: RESTful API reference for managing users and API tokens.
 
 # Users
 
-A user is a person who logs in to Ella eSIM, with a [role](index.md#roles). An API token is a long-lived token of a user, for scripts and tools.
+A user is a person who logs in to Ella SM-DP+ with a [role](index.md#roles), and an API token is a user's long-lived token for scripts and tools.
 
 ## Get My User
 
@@ -92,7 +92,7 @@ This path returns the API tokens of the calling user.
 
 ## Create an API Token
 
-This path creates an API token for the calling user. The token is returned once.
+This path creates an API token for the calling user.
 
 | Method | Path                          |
 | ------ | ----------------------------- |
@@ -101,7 +101,7 @@ This path creates an API token for the calling user. The token is returned once.
 ### Parameters
 
 - `name` (string): The name of the API token.
-- `expires_at` (string, optional): The expiry time, in RFC 3339. The token does not expire when absent.
+- `expires_at` (string, optional): The expiry time, in RFC 3339. Default: none.
 
 ### Sample Response
 
@@ -159,7 +159,7 @@ This path returns the list of users.
             {
                 "email": "admin@ellanetworks.com",
                 "role_id": 1,
-                        "password_set": true,
+                "password_set": true,
                 "oidc_linked": false
             }
         ],
@@ -181,7 +181,7 @@ This path creates a new user.
 ### Parameters
 
 - `email` (string): The email address.
-- `password` (string, optional): The password. The user has no password when absent.
+- `password` (string, optional): The password. Default: none.
 - `role_id` (int): The role: `1` Admin, `2` Read Only, `3` Network Manager, `4` Auditor.
 
 ### Sample Response
@@ -367,7 +367,7 @@ This path returns the API tokens of a user.
 
 ## Create an API Token for a User
 
-This path creates an API token for a user. The token is returned once.
+This path creates an API token for a user.
 
 | Method | Path                               |
 | ------ | ---------------------------------- |
@@ -376,7 +376,7 @@ This path creates an API token for a user. The token is returned once.
 ### Parameters
 
 - `name` (string): The name of the API token.
-- `expires_at` (string, optional): The expiry time, in RFC 3339. The token does not expire when absent.
+- `expires_at` (string, optional): The expiry time, in RFC 3339. Default: none.
 
 ### Sample Response
 

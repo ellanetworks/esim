@@ -19,10 +19,11 @@ export default function SectionHeader({
         mb: 2,
         alignItems: "center",
         justifyContent: "space-between",
+        flexWrap: "wrap",
         gap: 2,
       }}
     >
-      <Box>
+      <Box sx={{ flex: "1 1 280px", minWidth: 0 }}>
         <Typography id={id} variant="h6" component="h2">
           {title}
         </Typography>

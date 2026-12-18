@@ -5,10 +5,13 @@ import { CssBaseline, ThemeProvider } from "@mui/material";
 import { BrowserRouter } from "react-router-dom";
 import App from "@/App";
 import { SnackbarProvider } from "@/contexts/SnackbarContext";
+import { shouldRetry } from "@/queries/utils";
 import theme, { THEME_PROVIDER_PROPS } from "@/utils/theme";
 import "./globals.css";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: shouldRetry } },
+});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

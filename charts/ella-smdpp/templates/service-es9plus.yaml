@@ -1,0 +1,26 @@
+{{- if .Values.es9plus.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ella-smdpp.fullname" . }}-es9plus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ella-smdpp.labels" . | nindent 4 }}
+    ellanetworks.com/service: es9plus
+  {{- with .Values.es9plus.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.es9plus.service.type }}
+  {{- if and .Values.es9plus.service.externalTrafficPolicy (ne .Values.es9plus.service.type "ClusterIP") }}
+  externalTrafficPolicy: {{ .Values.es9plus.service.externalTrafficPolicy }}
+  {{- end }}
+  selector:
+    {{- include "ella-smdpp.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: https-es9plus
+      protocol: TCP
+      port: 443
+      targetPort: https-es9plus
+{{- end }}

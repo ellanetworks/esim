@@ -1,10 +1,10 @@
 ---
-description: System requirements for running Ella eSIM.
+description: System requirements for running Ella SM-DP+.
 ---
 
 # System Requirements
 
-Ella eSIM runs on any Linux distribution, on amd64 and arm64.
+Ella SM-DP+ runs on any Linux distribution, on amd64 and arm64.
 
 | Requirement | Value |
 |-------------|-------|
@@ -15,7 +15,7 @@ Ella eSIM runs on any Linux distribution, on amd64 and arm64.
 
 ## Kubernetes
 
-Ella eSIM should work on most Kubernetes distributions. It has been validated on **kind**.
+Ella SM-DP+ should work on most Kubernetes distributions. It has been validated on **kind**.
 
 | Requirement | Value |
 |-------------|-------|
@@ -25,7 +25,7 @@ Ella eSIM should work on most Kubernetes distributions. It has been validated on
 
 ## HSMs
 
-Ella eSIM should work with most PKCS#11 HSMs for the encryption key. It has been validated on:
+Ella SM-DP+ should work with most PKCS#11 HSMs for the encryption key. It has been validated on:
 
 | HSM | Mode | Encryption key | Profile binding key |
 |-----|------|----------------|---------------------|

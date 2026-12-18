@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="${IMAGE:-ella-esim:latest}"
+IMAGE="${IMAGE:-ella-smdpp:latest}"
 PREVIOUS_IMAGE="${PREVIOUS_IMAGE:-}"
 
 CLUSTER=esim-smoke
 NODE="${CLUSTER}-control-plane"
 NS=ella
-RELEASE=ella-esim
+RELEASE=ella-smdpp
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$(mktemp -d)"
@@ -29,7 +29,7 @@ cleanup() {
   if [ "${status}" -ne 0 ]; then
     echo "== Diagnostics"
     k get all,pvc -o wide || true
-    k describe statefulset ella-esim || true
+    k describe statefulset ella-smdpp || true
     for pod in $(k get pods -o name 2>/dev/null); do
       k describe "${pod}" || true
       echo "== Logs of ${pod}"
@@ -78,17 +78,17 @@ log_in() {
 node_port() { k get service "$1" -o jsonpath="{.spec.ports[?(@.name==\"$2\")].nodePort}"; }
 
 wait_ready() {
-  k rollout status statefulset/ella-esim --timeout=180s
+  k rollout status statefulset/ella-smdpp --timeout=180s
   local deadline=$((SECONDS + 120)) uid deleting ready
   while [ "${SECONDS}" -lt "${deadline}" ]; do
-    IFS='|' read -r uid deleting ready < <(k get pod ella-esim-0 \
+    IFS='|' read -r uid deleting ready < <(k get pod ella-smdpp-0 \
       -o jsonpath='{.metadata.uid}|{.metadata.deletionTimestamp}|{.status.conditions[?(@.type=="Ready")].status}{"\n"}' 2>/dev/null || echo '||')
     if [ -n "${uid}" ] && [ "${uid}" != "${1:-}" ] && [ -z "${deleting}" ] && [ "${ready}" = True ]; then
       return 0
     fi
     sleep 1
   done
-  fail "ella-esim-0 did not become ready"
+  fail "ella-smdpp-0 did not become ready"
 }
 
 wait_api() {
@@ -100,17 +100,17 @@ wait_api() {
 }
 
 deploy() {
-  docker tag "$1" "ella-esim:ci-$2"
-  kind load docker-image "ella-esim:ci-$2" --name "${CLUSTER}"
-  local old="" values=(--set image.repository=ella-esim --set "image.tag=ci-$2" --set image.pullPolicy=Never --set service.type=NodePort)
+  docker tag "$1" "ella-smdpp:ci-$2"
+  kind load docker-image "ella-smdpp:ci-$2" --name "${CLUSTER}"
+  local old="" values=(--set image.repository=ella-smdpp --set "image.tag=ci-$2" --set image.pullPolicy=Never --set service.type=NodePort)
   if [ "$2" != install ]; then
-    old="$(k get pod ella-esim-0 -o jsonpath='{.metadata.uid}')"
+    old="$(k get pod ella-smdpp-0 -o jsonpath='{.metadata.uid}')"
   fi
-  helm upgrade --install "${RELEASE}" "${ROOT}/charts/ella-esim" --namespace "${NS}" "${values[@]}"
+  helm upgrade --install "${RELEASE}" "${ROOT}/charts/ella-smdpp" --namespace "${NS}" "${values[@]}"
   wait_ready "${old}"
 
   ESIM_ADDR="$(kubectl get node "${NODE}" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
-  API_PORT="$(node_port ella-esim http)"
+  API_PORT="$(node_port ella-smdpp http)"
   wait_api
 }
 
@@ -148,9 +148,9 @@ fi
 
 step "Check the pod"
 sleep 30
-restarts="$(k get pod ella-esim-0 -o jsonpath='{.status.containerStatuses[0].restartCount}')"
+restarts="$(k get pod ella-smdpp-0 -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 [ "${restarts}" = 0 ] || fail "Ella eSIM restarted ${restarts} times"
-k get pod ella-esim-0 -o wide
+k get pod ella-smdpp-0 -o wide
 endstep
 
 step "Run the chart tests"
@@ -164,24 +164,24 @@ echo "version ${running} at ${ESIM_ADDR}:${API_PORT}"
 endstep
 
 step "Check encryption at rest"
-k get secret ella-esim-encryption >/dev/null || fail "the chart did not create the ella-esim-encryption Secret"
+k get secret ella-smdpp-encryption >/dev/null || fail "the chart did not create the ella-smdpp-encryption Secret"
 api /status | jq -e '.result.encryption_key == "file" and .result.encryption_locked == false' >/dev/null ||
   fail "the encryption keys are locked: $(api /status)"
 endstep
 
 step "Restart the pod"
-uid="$(k get pod ella-esim-0 -o jsonpath='{.metadata.uid}')"
-k logs -f ella-esim-0 >"${WORK}/stopped.log" 2>&1 &
-kubectl -n "${NS}" get pod ella-esim-0 -w -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].state.terminated.exitCode}{"\n"}' \
+uid="$(k get pod ella-smdpp-0 -o jsonpath='{.metadata.uid}')"
+k logs -f ella-smdpp-0 >"${WORK}/stopped.log" 2>&1 &
+kubectl -n "${NS}" get pod ella-smdpp-0 -w -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].state.terminated.exitCode}{"\n"}' \
   >"${WORK}/watch.txt" 2>&1 &
 WATCH_PID=$!
-k delete pod ella-esim-0 --wait=false
+k delete pod ella-smdpp-0 --wait=false
 wait_ready "${uid}"
 wait_api
 kill "${WATCH_PID}"
 WATCH_PID=""
 
-grep -q '"msg":"esim stopped"' "${WORK}/stopped.log" || fail "Ella eSIM did not log its shutdown"
+grep -Eq '"msg":"(esim|smdpp) stopped"' "${WORK}/stopped.log" || fail "Ella eSIM did not log its shutdown"
 codes="$(awk -v uid="${uid}" '$1 == uid && NF == 2 { print $2 }' "${WORK}/watch.txt" | sort -u)"
 [ "${codes}" = 0 ] || fail "Ella eSIM exited with code '${codes}', want 0"
 tail -n 3 "${WORK}/stopped.log"

@@ -101,27 +101,22 @@ const (
 	PermSetAuditRetention     Permission = "audit_logs:set_retention"
 )
 
-var readPermissions = []Permission{PermSelf, PermReadProfileTypes, PermReadProfiles, PermReadES2PlusClients}
-
-var writePermissions = []Permission{PermWriteProfileTypes, PermWriteProfiles, PermReadOrders}
-
-var permissions = map[db.Role][]Permission{
-	db.RoleAdmin: slices.Concat(readPermissions, writePermissions, []Permission{
-		PermWriteES2PlusClients, PermManageUsers, PermReadProfileCodes, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings,
-		PermUpdateSessionSettings, PermManageEncryption,
-		PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
-	}),
-	db.RoleReadOnly:       readPermissions,
-	db.RoleNetworkManager: slices.Concat(readPermissions, writePermissions),
+var corePermissions = map[db.Role][]Permission{
+	db.RoleAdmin: {
+		PermSelf, PermManageUsers, PermReadPprof, PermReadOIDC, PermUpdateOIDC, PermReadSessionSettings, PermUpdateSessionSettings,
+		PermManageEncryption, PermBackup, PermRestore, PermListAuditLogs, PermGetAuditRetention, PermSetAuditRetention,
+	},
+	db.RoleReadOnly:       {PermSelf},
+	db.RoleNetworkManager: {PermSelf},
 	db.RoleAuditor:        {PermSelf, PermListAuditLogs, PermGetAuditRetention},
 }
 
-func allowed(role db.Role, perm Permission) bool {
-	return slices.Contains(permissions[role], perm)
+func (a *auth) allowed(role db.Role, perm Permission) bool {
+	return slices.Contains(a.permissions[role], perm)
 }
 
-func validRole(role db.Role) bool {
-	_, ok := permissions[role]
+func (a *auth) validRole(role db.Role) bool {
+	_, ok := a.permissions[role]
 	return ok
 }
 
@@ -142,13 +137,14 @@ func PrincipalFrom(ctx context.Context) (Principal, bool) {
 }
 
 type auth struct {
-	cfg        Config
-	auditor    *audit.Logger
-	dummyHash  func() []byte
-	logins     *rateLimiter
-	failures   *rateLimiter
-	bcrypt     chan struct{}
-	initialize sync.Mutex
+	cfg         Config
+	permissions map[db.Role][]Permission
+	auditor     *audit.Logger
+	dummyHash   func() []byte
+	logins      *rateLimiter
+	failures    *rateLimiter
+	bcrypt      chan struct{}
+	initialize  sync.Mutex
 
 	mu       sync.Mutex
 	touched  map[int64]time.Time
@@ -177,14 +173,15 @@ func newAuth(cfg Config) *auth {
 	}
 
 	return &auth{
-		cfg:       cfg,
-		auditor:   audit.New(cfg.Logger, store),
-		dummyHash: dummyHash,
-		logins:    newRateLimiter(LoginRateLimit, LoginRateWindow, cfg.Now),
-		failures:  newRateLimiter(AccountFailureLimit, AccountFailureWindow, cfg.Now),
-		bcrypt:    make(chan struct{}, runtime.GOMAXPROCS(0)),
-		touched:   map[int64]time.Time{},
-		sessions:  map[int64]time.Time{},
+		cfg:         cfg,
+		permissions: cfg.Product.permissions(),
+		auditor:     audit.New(cfg.Logger, store),
+		dummyHash:   dummyHash,
+		logins:      newRateLimiter(LoginRateLimit, LoginRateWindow, cfg.Now),
+		failures:    newRateLimiter(AccountFailureLimit, AccountFailureWindow, cfg.Now),
+		bcrypt:      make(chan struct{}, runtime.GOMAXPROCS(0)),
+		touched:     map[int64]time.Time{},
+		sessions:    map[int64]time.Time{},
 	}
 }
 
@@ -445,7 +442,7 @@ func (a *auth) touchSession(ctx context.Context, id int64, now time.Time) {
 
 func (a *auth) authorize(perm Permission, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p, ok := PrincipalFrom(r.Context()); !ok || !allowed(p.Role, perm) {
+		if p, ok := PrincipalFrom(r.Context()); !ok || !a.allowed(p.Role, perm) {
 			a.forbid(w, r, "Forbidden", fmt.Sprintf("role %d lacks the permission %s", p.Role, perm))
 			return
 		}

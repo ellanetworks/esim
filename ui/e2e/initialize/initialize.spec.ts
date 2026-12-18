@@ -11,7 +11,7 @@ test("a new SM-DP+ creates its first admin, who lands on the Dashboard", async (
   await page.goto("/");
   await expect(page).toHaveURL(/\/initialize$/);
   await expect(
-    page.getByRole("heading", { name: "Initialize Ella eSIM" }),
+    page.getByRole("heading", { name: "Initialize Ella SM-DP+" }),
   ).toBeVisible();
   await assertNoA11yViolations(page, "Initialize");
 

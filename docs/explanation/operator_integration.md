@@ -1,10 +1,10 @@
 ---
-description: How operator systems order profiles from Ella eSIM over ES2+.
+description: How operator systems order profiles from Ella SM-DP+ over ES2+.
 ---
 
 # Operator Integration
 
-Operator systems order profiles from Ella eSIM over ES2+. The device then downloads the profile from Ella eSIM, and Ella eSIM reports the progress to the operator system.
+Operator systems order profiles from Ella SM-DP+ over ES2+. The device then downloads the profile from Ella SM-DP+, and Ella SM-DP+ reports the progress to the operator system.
 
 <figure markdown="span">
   ![Download with ES2+](../images/es2p_download.svg){ width="800" }
@@ -27,13 +27,13 @@ Each operator system sees only its own orders.
 A device finds its order in one of three ways:
 
 - **Activation code:** the user scans the code that the operator system gave them.
-- **Default SM-DP+:** the device knows Ella eSIM's address and asks with its EID. The order has an EID and no MatchingID.
-- **SM-DS:** the device asks the SM-DS, which points it to Ella eSIM. Ella eSIM registers the order on the SM-DS at release, and removes it when the order ends.
+- **Default SM-DP+:** the device knows Ella SM-DP+'s address and asks with its EID. The order has an EID and no MatchingID.
+- **SM-DS:** the device asks the SM-DS, which points it to Ella SM-DP+. Ella SM-DP+ registers the order on the SM-DS at release, and removes it when the order ends.
 
 ## Progress
 
-Ella eSIM tells the operator system how each download goes.
+Ella SM-DP+ tells the operator system how each download goes.
 
 ## Resent calls
 
-An operator system may send the same call twice, for example after a timeout. Ella eSIM answers a resent call with the first answer, and changes nothing.
+An operator system may send the same call twice, for example after a timeout. Ella SM-DP+ answers a resent call with the first answer, and changes nothing.

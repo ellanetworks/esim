@@ -29,48 +29,36 @@ var (
 )
 
 type rowSecret struct {
-	table, column string
+	table, column, key, byKey string
+}
+
+func secretKeyedBy(table, column, key, byKey string) rowSecret {
+	return rowSecret{table: table, column: column, key: key, byKey: byKey}
+}
+
+func profileSecret(column string) rowSecret {
+	return secretKeyedBy(tableProfiles, column, `iccid`, `iccid = ?`)
+}
+
+func orderSecret(column string) rowSecret {
+	return secretKeyedBy(tableOrders, column, `(SELECT p.iccid FROM profiles p WHERE p.id = download_orders.profile_id)`,
+		`profile_id = (SELECT id FROM profiles WHERE iccid = ?)`)
 }
 
 var (
-	kiSecret         = rowSecret{tableProfiles, "ki"}
-	opcSecret        = rowSecret{tableProfiles, "opc"}
-	codesSecret      = rowSecret{tableProfiles, "codes"}
-	pppSecret        = rowSecret{tableProfiles, "ppp"}
-	ppkSecret        = rowSecret{tableProfiles, "ppk"}
-	matchingIDSecret = rowSecret{tableOrders, "matching_id"}
-	ccHashSecret     = rowSecret{tableOrders, "cc_hash"}
-	bppSecret        = rowSecret{tableOrders, "bpp"}
-	eventIDSecret    = rowSecret{tableEventDeletions, "event_id"}
-	rowSecrets       = []rowSecret{
-		kiSecret, opcSecret, codesSecret, pppSecret, ppkSecret, matchingIDSecret, ccHashSecret, bppSecret, eventIDSecret,
-	}
+	kiSecret         = profileSecret("ki")
+	opcSecret        = profileSecret("opc")
+	codesSecret      = profileSecret("codes")
+	pppSecret        = profileSecret("ppp")
+	ppkSecret        = profileSecret("ppk")
+	matchingIDSecret = orderSecret("matching_id")
+	ccHashSecret     = orderSecret("cc_hash")
+	bppSecret        = orderSecret("bpp")
+	eventIDSecret    = secretKeyedBy(tableEventDeletions, "event_id", `event_key`, `event_key = ?`)
 )
 
-func (s rowSecret) at(iccid string) encryption.Location {
-	return encryption.Location{Table: s.table, Column: s.column, Row: iccid}
-}
-
-func (s rowSecret) iccid() string {
-	switch s.table {
-	case tableOrders:
-		return `(SELECT p.iccid FROM profiles p WHERE p.id = download_orders.profile_id)`
-	case tableEventDeletions:
-		return `event_key`
-	}
-
-	return `iccid`
-}
-
-func (s rowSecret) byICCID() string {
-	switch s.table {
-	case tableOrders:
-		return `profile_id = (SELECT id FROM profiles WHERE iccid = ?)`
-	case tableEventDeletions:
-		return `event_key = ?`
-	}
-
-	return `iccid = ?`
+func (s rowSecret) at(row string) encryption.Location {
+	return encryption.Location{Table: s.table, Column: s.column, Row: row}
 }
 
 type EncryptionKeys struct {
@@ -197,14 +185,15 @@ func readEncryptionKeys(ctx context.Context, q querier) (EncryptionKeys, error) 
 }
 
 type applyCtx struct {
-	ctx context.Context
-	tx  querier
-	now int64
+	ctx    context.Context
+	tx     querier
+	now    int64
+	schema Schema
 }
 
 func (d *DB) apply(ctx context.Context, what string, fn func(a *applyCtx) error) error {
 	return d.exec(ctx, what, func(tx querier) error {
-		return fn(&applyCtx{ctx: ctx, tx: tx, now: d.now().UnixNano()})
+		return fn(&applyCtx{ctx: ctx, tx: tx, now: d.now().UnixNano(), schema: d.schema})
 	})
 }
 
