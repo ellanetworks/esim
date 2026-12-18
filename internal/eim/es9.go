@@ -58,7 +58,7 @@ func (m *EIM) es9Client(address string) *es9client.Client {
 				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
 			},
-			InsecureSkipVerify: true, //nolint:gosec
+			InsecureSkipVerify: true, // #nosec G402
 			VerifyConnection: func(cs tls.ConnectionState) error {
 				return m.verifyTLS(cs, host)
 			},

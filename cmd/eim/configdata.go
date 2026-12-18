@@ -81,7 +81,7 @@ func exportConfigData(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	return os.WriteFile(*out, der, 0o644) //nolint:gosec
+	return os.WriteFile(*out, der, 0o644) // #nosec G306
 }
 
 func encodeConfigData(data eim.ConfigData, request bool) ([]byte, error) {
@@ -98,7 +98,7 @@ func encodeConfigData(data eim.ConfigData, request bool) ([]byte, error) {
 }
 
 func readCertificate(path string) ([]byte, error) {
-	b, err := os.ReadFile(path) //nolint:gosec
+	b, err := os.ReadFile(path) // #nosec G304
 	if err != nil {
 		return nil, err
 	}
