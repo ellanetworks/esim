@@ -19,20 +19,21 @@ func TestValidatePSMOs(t *testing.T) {
 		psmos []rspasn1.Psmo
 		ok    bool
 	}{
-		"list then enable":   {[]rspasn1.Psmo{list, enable}, true},
-		"empty":              {nil, false},
-		"two commands":       {[]rspasn1.Psmo{{GetRAT: true, UnsetFallbackAttribute: true}}, false},
-		"two enables":        {[]rspasn1.Psmo{enable, enable}, false},
-		"two disables":       {[]rspasn1.Psmo{{Disable: &iccidA}, {Disable: &iccidB}}, false},
-		"list after enable":  {[]rspasn1.Psmo{enable, list}, false},
-		"list after delete":  {[]rspasn1.Psmo{{Delete: &iccidC}, list}, false},
-		"empty dp address":   {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("")}}, false},
-		"dp address url":     {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("http://evil/")}}, false},
-		"long dp address":    {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr(strings.Repeat("a", 250) + ".example")}}, false},
-		"dp address port":    {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("smdp.example.com:8443")}}, true},
-		"immediate address":  {[]rspasn1.Psmo{{ConfigureImmediateEnable: &rspasn1.ConfigureImmediateEnable{DefaultSmdpAddress: ptr("a b")}}}, false},
-		"unrecognised":       {[]rspasn1.Psmo{{Unrecognised: []byte{0x9F, 0x7F, 0x00}}}, false},
-		"enable and disable": {[]rspasn1.Psmo{{Disable: &iccidA}, {Enable: &rspasn1.PsmoEnable{ICCID: iccidB}}}, true},
+		"list then enable":     {[]rspasn1.Psmo{list, enable}, true},
+		"empty":                {nil, false},
+		"two commands":         {[]rspasn1.Psmo{{GetRAT: true, UnsetFallbackAttribute: true}}, false},
+		"two enables":          {[]rspasn1.Psmo{enable, enable}, false},
+		"two disables":         {[]rspasn1.Psmo{{Disable: &iccidA}, {Disable: &iccidB}}, false},
+		"list after enable":    {[]rspasn1.Psmo{enable, list}, false},
+		"list after delete":    {[]rspasn1.Psmo{{Delete: &iccidC}, list}, false},
+		"empty dp address":     {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("")}}, false},
+		"dp address url":       {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("http://evil/")}}, false},
+		"long dp address":      {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr(strings.Repeat("a", 250) + ".example")}}, false},
+		"dp address port":      {[]rspasn1.Psmo{{SetDefaultDpAddress: ptr("smdp.example.com:8443")}}, true},
+		"immediate address":    {[]rspasn1.Psmo{{ConfigureImmediateEnable: &rspasn1.ConfigureImmediateEnable{DefaultSmdpAddress: ptr("a b")}}}, false},
+		"unrecognised":         {[]rspasn1.Psmo{{Unrecognised: []byte{0x9F, 0x7F, 0x00}}}, false},
+		"enable and disable":   {[]rspasn1.Psmo{{Disable: &iccidA}, {Enable: &rspasn1.PsmoEnable{ICCID: iccidB}}}, true},
+		"disable after enable": {[]rspasn1.Psmo{enable, {Disable: &iccidB}}, false},
 	} {
 		err := eim.ValidatePSMOs(tc.psmos)
 		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, eim.ErrInvalidPackage)) {

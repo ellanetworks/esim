@@ -75,8 +75,14 @@ func (m *EIM) queueEuiccPackage(
 		return db.EimPackage{}, err
 	}
 
-	p, err := m.cfg.DB.QueueEimPackage(ctx, db.NewEimPackage{EID: eid, Kind: kind, TransactionID: txid, CreatedBy: createdBy},
+	floor := m.ownCounterUpdate(ecos)
+
+	p, err := m.cfg.DB.QueueEimPackage(ctx, db.NewEimPackage{EID: eid, Kind: kind, TransactionID: txid, CreatedBy: createdBy, CounterFloor: floor},
 		func(e db.ManagedEUICC, counter int64) ([]byte, error) {
+			if floor != nil && *floor > e.MaxCounterValue {
+				return nil, fmt.Errorf("%w: the counterValue %d is above the eUICC maximum %d", ErrInvalidPackage, *floor, e.MaxCounterValue)
+			}
+
 			signed := rspasn1.EuiccPackageSigned{
 				EimID: m.cfg.ID, EID: eidValue, CounterValue: counter, EimTransactionID: txid, Psmos: psmos, Ecos: ecos,
 			}
@@ -93,6 +99,20 @@ func (m *EIM) queueEuiccPackage(
 	}
 
 	return p, err
+}
+
+// SGP.32 v1.3 section 3.5.1.3
+// SGP.32 v1.3 section 5.9.1
+func (m *EIM) ownCounterUpdate(ecos []rspasn1.Eco) *int64 {
+	var floor *int64
+
+	for _, e := range ecos {
+		if c := e.UpdateEim; c != nil && c.EimID == m.cfg.ID && c.CounterValue != nil && (floor == nil || *c.CounterValue > *floor) {
+			floor = c.CounterValue
+		}
+	}
+
+	return floor
 }
 
 func (m *EIM) checkSize(e db.ManagedEUICC, size int) error {
@@ -131,6 +151,8 @@ func (m *EIM) resign(p db.EimPackage, token *int64) ([]byte, error) {
 }
 
 // SGP.32 v1.3 section 2.11.1.1.3
+// SGP.32 v1.3 section 3.4.1
+// SGP.32 v1.3 section 3.4.2
 func ValidatePSMOs(psmos []rspasn1.Psmo) error {
 	if len(psmos) == 0 {
 		return fmt.Errorf("%w: no PSMO", ErrInvalidPackage)
@@ -149,6 +171,8 @@ func ValidatePSMOs(psmos []rspasn1.Psmo) error {
 		case p.Enable != nil:
 			enables++
 			stateChange = true
+		case p.Disable != nil && enables > 0:
+			return fmt.Errorf("%w: disable after an enable", ErrInvalidPackage)
 		case p.Disable != nil:
 			disables++
 			stateChange = true

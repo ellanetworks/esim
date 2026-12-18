@@ -182,19 +182,24 @@ func (m *EIM) verifiedResult(e db.ManagedEUICC, p *db.EimPackage, r *rspasn1.Eui
 	if p != nil {
 		result.PackageID = p.ID
 
+		reverted := r.Signed != nil && interrupted(r.Signed.Data.Results)
+		if reverted {
+			outcome.Detail = "the eUICC reports an interruption: the eUICC Package is treated as reverted"
+		}
+
 		if awaiting(p) {
 			result.State = db.EimPackageFailed
 
-			if r.Signed != nil {
+			if r.Signed != nil && !reverted {
 				result.State, result.EUICC = m.applyResult(*p, &outcome)
 			}
 		}
 
-		if r.Signed != nil && rolledBack(outcome) && (awaiting(p) || p.State == db.EimPackageDone) {
+		if r.Signed != nil && !reverted && rolledBack(outcome) && (awaiting(p) || p.State == db.EimPackageDone) {
 			result.State, result.Reason = db.EimPackageFailed, db.EimPackageRolledBack
 		}
 
-		if r.Signed != nil && p.Kind == db.EimPackagePSMO {
+		if r.Signed != nil && !reverted && p.Kind == db.EimPackagePSMO {
 			result.Profiles = profileUpdate(*p, &r.Signed.Data)
 		}
 	}
@@ -368,6 +373,17 @@ func (m *EIM) record(ctx context.Context, r db.NewEimResult) error {
 	}
 
 	return err
+}
+
+// SGP.32 v1.3 section 5.9.1
+func interrupted(results []rspasn1.EuiccResultData) bool {
+	for _, r := range results {
+		if r.ProcessingTerminated != nil && *r.ProcessingTerminated == rspasn1.ProcessingTerminatedInterruption {
+			return true
+		}
+	}
+
+	return false
 }
 
 // SGP.32 v1.3 section 3.3.2

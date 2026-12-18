@@ -1,5 +1,5 @@
 ---
-description: Who signs what in IoT Remote SIM Provisioning, why Ella eIM needs no GSMA certificate, and how it records audit logs.
+description: Who signs what in IoT Remote SIM Provisioning, how eUICCs trust Ella eIM, and how it records audit logs.
 ---
 
 # Security
@@ -17,13 +17,13 @@ description: Who signs what in IoT Remote SIM Provisioning, why Ella eIM needs n
 
 The eIM key and the SM-DP+ keys guard different things. Ella eIM can tell an eUICC to enable or delete a profile, but can't create or read one. The SM-DP+ can deliver a profile, but can't tell the eUICC to enable it.
 
-## No GSMA certificate for the eIM
+## How eUICCs trust the eIM
 
-An eUICC trusts an SM-DP+ because its certificates chain to a certificate issuer (CI) the eUICC trusts, usually the GSMA CI. An SM-DP+ needs a GSMA audit to get one.
+An eUICC trusts an SM-DP+ because its certificates chain to a certificate issuer (CI) the eUICC trusts, usually the GSMA CI.
 
-An eUICC trusts an eIM differently: it stores the eIM's public key in its eIM Configuration Data, loaded at manufacture or onboarding. See [Onboard a Device](../how_to/onboard_a_device.md). No CI is involved, so Ella eIM needs no GSMA certificate and no audit. The SM-DP+ that delivers the profiles still needs its own.
+An eUICC trusts an eIM differently: it stores the eIM's public key in its eIM Configuration Data, loaded at manufacture or onboarding. See [Onboard a Device](../how_to/onboard_a_device.md). The eUICC accepts a package only if the eIM signed it with that key. No CI is involved, so Ella eIM needs no certificate from the GSMA CI.
 
-The flip side: whoever holds the eIM signing key controls the devices. Keep it on an [HSM](../how_to/use_an_hsm.md). Only an Admin can change the eIMs an eUICC trusts, because that hands the device to another eIM.
+Whoever holds the eIM signing key controls the devices. Keep it on an [HSM](../how_to/use_an_hsm.md). Only an Admin can change the eIMs an eUICC trusts, because that hands the device to another eIM.
 
 ## eUICC certificates
 

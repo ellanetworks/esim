@@ -144,7 +144,7 @@ func (u *EUICC) finish(s *rspasn1.EuiccPackageSigned, token *int64, r *run) (*rs
 
 	res := rspasn1.EuiccPackageResult{Signed: &rspasn1.EuiccPackageResultSigned{Data: data, EUICCSignEPR: sig}}
 
-	if e := u.eim(s.EimID); e != nil && !r.ownCounterUpdated {
+	if e := u.eim(s.EimID); e != nil && (!r.ownCounterUpdated || u.PackageCounterWins) {
 		counter := s.CounterValue
 		e.config.CounterValue = &counter
 	}

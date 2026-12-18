@@ -67,15 +67,16 @@ type Step struct {
 }
 
 type IPAd struct {
-	EUICC        *EUICC
-	URL          string
-	EimID        string
-	HTTP         *http.Client
-	Capabilities rspasn1.IpaCapabilities
-	DeviceInfo   *rspasn1.DeviceInfo
-	Binding      Binding
-	SMDPHTTP     *http.Client
-	CancelReason *int64
+	EUICC         *EUICC
+	URL           string
+	EimID         string
+	HTTP          *http.Client
+	Capabilities  rspasn1.IpaCapabilities
+	DeviceInfo    *rspasn1.DeviceInfo
+	Binding       Binding
+	SMDPHTTP      *http.Client
+	CancelReason  *int64
+	OmitResultEID bool
 }
 
 func (d *IPAd) httpClient() *http.Client {
@@ -285,9 +286,20 @@ func (d *IPAd) loadPackage(req *rspasn1.EuiccPackageRequest) (*Step, error) {
 	return step, nil
 }
 
+// SGP.32 v1.3 section 5.14.6
+func (d *IPAd) resultEID(eid rspasn1.Octet16) *rspasn1.Octet16 {
+	if d.OmitResultEID {
+		return nil
+	}
+
+	return &eid
+}
+
 // SGP.32 v1.3 section 6.3.2.7
 func (d *IPAd) provide(ctx context.Context, eid rspasn1.Octet16, result rspasn1.EimPackageResult) ([]int64, error) {
-	msg, err := d.post(ctx, &rspasn1.EsipaMessageFromIpaToEim{ProvideEimPackageResult: &rspasn1.ProvideEimPackageResult{EID: &eid, Result: result}})
+	msg, err := d.post(ctx, &rspasn1.EsipaMessageFromIpaToEim{ProvideEimPackageResult: &rspasn1.ProvideEimPackageResult{
+		EID: d.resultEID(eid), Result: result,
+	}})
 	if err != nil {
 		return nil, err
 	}

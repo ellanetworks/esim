@@ -72,6 +72,7 @@ type NewEimPackage struct {
 	Kind          EimPackageKind
 	TransactionID []byte
 	CreatedBy     string
+	CounterFloor  *int64
 }
 
 type EimPackageBuilder func(e ManagedEUICC, counterValue int64) ([]byte, error)
@@ -216,7 +217,12 @@ func (d *DB) QueueEimPackage(ctx context.Context, p NewEimPackage, build EimPack
 		}
 
 		if counter.Valid {
-			if _, err := tx.ExecContext(ctx, `UPDATE euiccs SET counter_value = ?, updated_at = ? WHERE eid = ?`, counter.Int64,
+			next := counter.Int64
+			if p.CounterFloor != nil && *p.CounterFloor > next {
+				next = *p.CounterFloor
+			}
+
+			if _, err := tx.ExecContext(ctx, `UPDATE euiccs SET counter_value = ?, updated_at = ? WHERE eid = ?`, next,
 				now.UnixNano(), p.EID); err != nil {
 				return EimPackage{}, err
 			}

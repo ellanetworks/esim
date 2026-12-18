@@ -64,6 +64,7 @@ type EUICC struct {
 	FallbackUnsupported    bool
 	CorruptSignatures      bool
 	InterruptAfterCommands int
+	PackageCounterWins     bool
 
 	mu            sync.Mutex
 	st            state

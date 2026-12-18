@@ -90,7 +90,7 @@ func (d *IPAd) direct(ctx context.Context, eid rspasn1.Octet16, txid rspasn1.Tra
 	}
 
 	if err := d.handleNotification(ctx, &rspasn1.HandleNotificationEsipa{ProvideEimPackageResult: &rspasn1.ProvideEimPackageResult{
-		EID: &eid, Result: rspasn1.EimPackageResult{ProfileDownloadTriggerResult: result},
+		EID: d.resultEID(eid), Result: rspasn1.EimPackageResult{ProfileDownloadTriggerResult: result},
 	}}); err != nil {
 		return nil, err
 	}

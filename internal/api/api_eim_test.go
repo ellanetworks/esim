@@ -292,8 +292,8 @@ func TestEIMQueuePSMOs(t *testing.T) {
 		{"set_fallback_attribute": map[string]any{"iccid": eimICCID}},
 		{"unset_fallback_attribute": map[string]any{}},
 		{"set_default_dp_address": map[string]any{"address": "smdp.example.com"}},
-		{"enable": map[string]any{"iccid": eimOtherICCID, "rollback": true}},
 		{"disable": map[string]any{"iccid": eimICCID}},
+		{"enable": map[string]any{"iccid": eimOtherICCID, "rollback": true}},
 		{"delete": map[string]any{"iccid": eimICCID}},
 	}})
 
@@ -321,8 +321,8 @@ func TestEIMQueuePSMOs(t *testing.T) {
 	}
 
 	psmos := req.Signed.Psmos
-	if len(psmos) != 9 || psmos[6].Enable == nil || !psmos[6].Enable.RollbackFlag || req.Signed.CounterValue != 1 ||
-		hex.EncodeToString(psmos[6].Enable.ICCID[:]) != "981000000000000000f2" || *psmos[0].ListProfileInfo.SearchProfileClass != 2 ||
+	if len(psmos) != 9 || psmos[7].Enable == nil || !psmos[7].Enable.RollbackFlag || req.Signed.CounterValue != 1 ||
+		hex.EncodeToString(psmos[7].Enable.ICCID[:]) != "981000000000000000f2" || *psmos[0].ListProfileInfo.SearchProfileClass != 2 ||
 		psmos[2].ConfigureImmediateEnable.DefaultSmdpOID.String() != "2.999.1" || *psmos[5].SetDefaultDpAddress != "smdp.example.com" {
 		t.Fatalf("signed PSMOs = %+v", req.Signed)
 	}
