@@ -15,4 +15,4 @@ site
 *.db-shm
 *.db-wal
 /main
-/esim
+/smdpp

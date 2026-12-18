@@ -250,7 +250,7 @@ sudo chmod 600 /var/snap/ella-esim/common/certs/*.key
 Configure Ella eSIM:
 
 ```shell
-sudo tee /var/snap/ella-esim/common/esim.yaml <<'EOF'
+sudo tee /var/snap/ella-esim/common/smdpp.yaml <<'EOF'
 logging:
   level: info
 db:
@@ -284,7 +284,7 @@ EOF
 Start Ella eSIM:
 
 ```shell
-sudo snap start --enable ella-esim.esimd
+sudo snap start --enable ella-esim.smdppd
 ```
 
 ## 4. Open the UI

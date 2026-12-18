@@ -18,7 +18,7 @@ func TestNewProvider(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "esim-west")
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
 
-	tp, err := NewProvider(t.Context(), "127.0.0.1:1", "v1.2.3", slog.New(slog.DiscardHandler))
+	tp, err := NewProvider(t.Context(), "ella-test", "127.0.0.1:1", "v1.2.3", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,8 @@ func TestNewProvider(t *testing.T) {
 	service, _ := res.Value("service.name")
 	version, _ := res.Value("service.version")
 
-	if service.AsString() != ServiceName || version.AsString() != "v1.2.3" {
-		t.Fatalf("service %q version %q, want %q v1.2.3", service.AsString(), version.AsString(), ServiceName)
+	if service.AsString() != "ella-test" || version.AsString() != "v1.2.3" {
+		t.Fatalf("service %q version %q, want ella-test v1.2.3", service.AsString(), version.AsString())
 	}
 }
 

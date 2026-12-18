@@ -373,7 +373,7 @@ test("logging out of a single sign-on session also logs out of the identity prov
   await expect(page.locator("#username")).toBeVisible();
 });
 
-test("logging out of a password session stays in Ella eSIM", async ({
+test("logging out of a password session stays in Ella SM-DP+", async ({
   page,
 }) => {
   await page.goto("/login");
@@ -397,7 +397,7 @@ test("an unknown user is refused without a group mapping", async ({
 
   await expect(
     page.getByText(
-      "Your account has not been set up in Ella eSIM. Contact an administrator.",
+      "Your account has not been set up in Ella SM-DP+. Contact an administrator.",
     ),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
@@ -503,7 +503,7 @@ test("a user in no mapped group is refused", async ({ page, request }) => {
 
   await expect(
     page.getByText(
-      "None of your groups gives access to Ella eSIM. Contact an administrator.",
+      "None of your groups gives access to Ella SM-DP+. Contact an administrator.",
     ),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);

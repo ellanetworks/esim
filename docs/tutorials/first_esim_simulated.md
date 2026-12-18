@@ -46,7 +46,7 @@ sudo cp SGP.26_v3.0.1-2024_Files_v6/Valid\ Test\ Cases/Variant\ O/CI/CERT_CI_SIG
 Issue the SM-DP+ certificates for the domain name `smdp.example.com`:
 
 ```shell
-sudo ella-esim.esim lab-certs \
+sudo ella-esim.smdpp lab-certs \
   -fqdn smdp.example.com \
   -ci-cert /var/snap/ella-esim/common/certs/CERT_CI_SIG_NIST.pem \
   -ci-key /var/snap/ella-esim/common/certs/SK_CI_SIG_NIST.pem \
@@ -67,12 +67,12 @@ wrote /var/snap/ella-esim/common/certs/ci.crl
 Edit the configuration file:
 
 ```shell
-sudo vim /var/snap/ella-esim/common/esim.yaml
+sudo vim /var/snap/ella-esim/common/smdpp.yaml
 ```
 
 Add the following to the end of the file:
 
-```yaml title="/var/snap/ella-esim/common/esim.yaml"
+```yaml title="/var/snap/ella-esim/common/smdpp.yaml"
 smdp:
   address: smdp.example.com
   ci_certificates:
@@ -104,7 +104,7 @@ echo "127.0.0.1 smdp.example.com" | sudo tee -a /etc/hosts
 Start Ella eSIM:
 
 ```shell
-sudo snap start --enable ella-esim.esimd
+sudo snap start --enable ella-esim.smdppd
 ```
 
 ## 4. Initialize Ella eSIM

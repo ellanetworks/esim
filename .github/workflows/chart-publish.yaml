@@ -6,6 +6,11 @@ permissions:
 
 on:
   workflow_call:
+    inputs:
+      chart:
+        description: "Chart directory under charts/"
+        type: string
+        default: ella-smdpp
 
 env:
   HELM_VERSION: v4.3.1
@@ -29,14 +34,17 @@ jobs:
           echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
 
       - name: Package
+        env:
+          CHART: ${{ inputs.chart }}
         run: |
           version="$(cat version/VERSION)"
-          helm package charts/ella-esim --version "${version#v}" --app-version "${version}" --destination "$RUNNER_TEMP/dist"
+          helm package "charts/${CHART}" --version "${version#v}" --app-version "${version}" --destination "$RUNNER_TEMP/dist"
 
       - name: Push
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART: ${{ inputs.chart }}
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
-          helm push "$RUNNER_TEMP"/dist/ella-esim-*.tgz "$REGISTRY"
+          helm push "$RUNNER_TEMP"/dist/"${CHART}"-*.tgz "$REGISTRY"

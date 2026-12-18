@@ -32,6 +32,8 @@ jobs:
     uses: ./.github/workflows/ui-test.yaml
   ui-e2e:
     uses: ./.github/workflows/ui-e2e.yaml
+  ui-e2e-eim:
+    uses: ./.github/workflows/ui-e2e-eim.yaml
   ui-e2e-oidc:
     needs: [image-build]
     uses: ./.github/workflows/ui-e2e-oidc.yaml
@@ -41,16 +43,23 @@ jobs:
     uses: ./.github/workflows/chart-lint.yaml
   image-build:
     uses: ./.github/workflows/image-build.yaml
+  image-build-eim:
+    uses: ./.github/workflows/image-build-eim.yaml
   snap-build:
     uses: ./.github/workflows/snap-build.yaml
   binary-build:
     uses: ./.github/workflows/binary-build.yaml
+  binary-build-eim:
+    uses: ./.github/workflows/binary-build-eim.yaml
   snap-strict-test:
     needs: [snap-build]
     uses: ./.github/workflows/snap-strict-test.yaml
   k8s-smoke:
     needs: [image-build]
     uses: ./.github/workflows/k8s-smoke.yaml
+  k8s-smoke-eim:
+    needs: [image-build-eim]
+    uses: ./.github/workflows/k8s-smoke-eim.yaml
   image-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, image-build, chart-lint, k8s-smoke]
@@ -72,11 +81,39 @@ jobs:
     uses: ./.github/workflows/image-publish.yaml
     with:
       release: false
-      artifact: ellaesim-ubi-image
+      artifact: ellasmdpp-ubi-image
       tag-suffix: -ubi
   snap-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-oidc, snap-build, snap-strict-test]
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e, ui-e2e-eim, ui-e2e-oidc, snap-build, snap-strict-test]
     uses: ./.github/workflows/snap-publish.yaml
     secrets:
       SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+  image-publish-eim:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e-eim, image-build-eim, chart-lint, k8s-smoke-eim]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: false
+      artifact: ellaeim-image
+      image: ella-eim
+      archive: ellaeim_latest
+  image-build-ubi-eim:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/image-build-ubi-eim.yaml
+  image-publish-ubi-eim:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go-unit-test, go-lint, go-sec, go-fuzz, ui-lint, ui-typecheck, ui-test, ui-e2e-eim, image-build-ubi-eim, chart-lint, k8s-smoke-eim]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yaml
+    with:
+      release: false
+      artifact: ellaeim-ubi-image
+      tag-suffix: -ubi
+      image: ella-eim
+      archive: ellaeim_latest

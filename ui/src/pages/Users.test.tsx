@@ -190,7 +190,7 @@ describe("UserDetail", () => {
       "href",
       "/users",
     );
-    expect(document.title).toBe("Users / admin@example.com · Ella eSIM");
+    expect(document.title).toBe("Users / admin@example.com · Ella SM-DP+");
 
     expect(await screen.findByText("Admin")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();

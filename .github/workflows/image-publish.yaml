@@ -14,11 +14,19 @@ on:
       artifact:
         description: "Prefix of the image artifacts, one per architecture"
         type: string
-        default: ellaesim-image
+        default: ellasmdpp-image
       tag-suffix:
         description: "Suffix appended to every tag, e.g. -ubi"
         type: string
         default: ""
+      image:
+        description: "Image name, as built and as pushed under ghcr.io/ellanetworks"
+        type: string
+        default: ella-smdpp
+      archive:
+        description: "Prefix of the image archive in each artifact"
+        type: string
+        default: ellasmdpp_latest
 
 jobs:
   publish-image:
@@ -48,17 +56,19 @@ jobs:
       - name: Import and push to github package (${{ matrix.arch }})
         env:
           SUFFIX: ${{ inputs.tag-suffix }}
+          IMAGE: ${{ inputs.image }}
+          ARCHIVE: ${{ inputs.archive }}
         run: |
           tag="sha-${GITHUB_SHA::12}${SUFFIX}"
           if [ "${{ inputs.release }}" = true ]; then
             tag="$(cat version/VERSION)${SUFFIX}"
           fi
 
-          docker load -i ellaesim_latest-${{ matrix.arch }}.tar
+          docker load -i ${ARCHIVE}-${{ matrix.arch }}.tar
 
-          docker tag ella-esim:latest ghcr.io/ellanetworks/ella-esim:${tag}-${{ matrix.arch }}
+          docker tag ${IMAGE}:latest ghcr.io/ellanetworks/${IMAGE}:${tag}-${{ matrix.arch }}
 
-          docker push ghcr.io/ellanetworks/ella-esim:${tag}-${{ matrix.arch }}
+          docker push ghcr.io/ellanetworks/${IMAGE}:${tag}-${{ matrix.arch }}
 
   make-manifest:
     needs: publish-image
@@ -80,19 +90,20 @@ jobs:
       - name: Create and push manifest
         env:
           SUFFIX: ${{ inputs.tag-suffix }}
+          IMAGE: ${{ inputs.image }}
         run: |
           tag="sha-${GITHUB_SHA::12}${SUFFIX}"
           if [ "${{ inputs.release }}" = true ]; then
             tag="$(cat version/VERSION)${SUFFIX}"
           fi
 
-          docker manifest create ghcr.io/ellanetworks/ella-esim:${tag} \
-            ghcr.io/ellanetworks/ella-esim:${tag}-amd64 \
-            ghcr.io/ellanetworks/ella-esim:${tag}-arm64
+          docker manifest create ghcr.io/ellanetworks/${IMAGE}:${tag} \
+            ghcr.io/ellanetworks/${IMAGE}:${tag}-amd64 \
+            ghcr.io/ellanetworks/${IMAGE}:${tag}-arm64
 
-          docker manifest create ghcr.io/ellanetworks/ella-esim:latest${SUFFIX} \
-            ghcr.io/ellanetworks/ella-esim:${tag}-amd64 \
-            ghcr.io/ellanetworks/ella-esim:${tag}-arm64
+          docker manifest create ghcr.io/ellanetworks/${IMAGE}:latest${SUFFIX} \
+            ghcr.io/ellanetworks/${IMAGE}:${tag}-amd64 \
+            ghcr.io/ellanetworks/${IMAGE}:${tag}-arm64
 
-          docker manifest push ghcr.io/ellanetworks/ella-esim:${tag}
-          docker manifest push ghcr.io/ellanetworks/ella-esim:latest${SUFFIX}
+          docker manifest push ghcr.io/ellanetworks/${IMAGE}:${tag}
+          docker manifest push ghcr.io/ellanetworks/${IMAGE}:latest${SUFFIX}

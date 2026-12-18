@@ -1,18 +1,18 @@
 ---
-description: Reference of the commands and flags of the esim binary.
+description: Reference of the commands and flags of the smdpp binary.
 ---
 
 # CLI
 
-The commands of the `esim` binary. The snap installs it as `ella-esim.esim`.
+The commands of the `smdpp` binary. The snap installs it as `ella-esim.smdpp`.
 
-## `esim`
+## `smdpp`
 
 Runs Ella eSIM.
 
-- `--config` (string, optional): The path to the [configuration file](config_file.md). Default `esim.yaml`.
+- `--config` (string, optional): The path to the [configuration file](config_file.md). Default `smdpp.yaml`.
 
-## `esim lab-certs`
+## `smdpp lab-certs`
 
 Issues CERT.DPauth, CERT.DPpb, CERT.DP.TLS and an empty CRL under a test CI. Lab certificates work with test eUICCs only.
 
@@ -29,7 +29,7 @@ Issues CERT.DPauth, CERT.DPpb, CERT.DP.TLS and an empty CRL under a test CI. Lab
 
 ### Output
 
-`esim lab-certs` writes these files to `-out`.
+`smdpp lab-certs` writes these files to `-out`.
 
 | File | Description |
 |------|-------------|

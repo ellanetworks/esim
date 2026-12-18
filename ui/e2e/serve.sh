@@ -10,19 +10,19 @@ fqdn="smdp.e2e.example"
 ci="$ui/../internal/pki/testdata/variant_o"
 
 mkdir -p "$build"
-rm -rf "$build"/esim.db* "$build/encryption.key" "$build/certs"
+rm -rf "$build"/smdpp.db* "$build/encryption.key" "$build/certs"
 
 mkdir -p "$build/certs"
 (cd "$ui" && npm run build)
-(cd "$ui/.." && go build -o "$build/esim" ./cmd/esim)
-"$build/esim" lab-certs -fqdn "$fqdn" -ci-cert "$ci/CERT_CI_SIG_NIST.pem" \
+(cd "$ui/.." && go build -o "$build/smdpp" ./cmd/smdpp)
+"$build/smdpp" lab-certs -fqdn "$fqdn" -ci-cert "$ci/CERT_CI_SIG_NIST.pem" \
   -ci-key "$ci/SK_CI_SIG_NIST.pem" -out "$build/certs"
 
-cat > "$build/esim.yaml" <<YAML
+cat > "$build/smdpp.yaml" <<YAML
 logging:
   level: info
 db:
-  path: $build/esim.db
+  path: $build/smdpp.db
 api:
   address: 127.0.0.1
   port: $port
@@ -49,4 +49,4 @@ es9plus:
     key: $build/certs/dptls.key
 YAML
 
-exec "$build/esim" --config "$build/esim.yaml"
+exec "$build/smdpp" --config "$build/smdpp.yaml"

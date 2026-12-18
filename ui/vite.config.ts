@@ -5,7 +5,7 @@ import { dark, light } from "./src/utils/tokens";
 
 const apps = {
   esim: {
-    title: "Ella eSIM",
+    title: "Ella SM-DP+",
     description:
       "Connect your neutral-host radio network to multiple mobile operators",
     outDir: "dist",

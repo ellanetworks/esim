@@ -1,38 +1,24 @@
 import { useState } from "react";
 import { Checkbox, FormControlLabel, MenuItem, TextField } from "@mui/material";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import EditDialog from "@/components/EditDialog";
-import { useSnackbar } from "@/contexts/SnackbarContext";
+import useQueuePsmo from "@/hooks/useQueuePsmo";
 import {
   aidError,
   hexError,
   iccidError,
   oidError,
   PROFILE_CLASSES,
-  queuePSMOs,
   type Psmo,
 } from "@/queries/eim";
 
-export const PSMO_OPERATIONS = {
-  enable: "Enable profile",
-  disable: "Disable profile",
-  delete: "Delete profile",
+const PSMO_OPERATIONS = {
   list_profile_info: "List profiles",
   get_rat: "Get rules authorisation table",
   configure_immediate_enable: "Configure immediate enable",
-  set_fallback_attribute: "Set fallback attribute",
-  unset_fallback_attribute: "Unset fallback attribute",
   set_default_dp_address: "Set default SM-DP+ address",
 } as const;
 
-export type PsmoOperation = keyof typeof PSMO_OPERATIONS;
-
-const ICCID_OPERATIONS: PsmoOperation[] = [
-  "enable",
-  "disable",
-  "delete",
-  "set_fallback_attribute",
-];
+type PsmoOperation = keyof typeof PSMO_OPERATIONS;
 
 const LIST_FILTERS = {
   all: "Every profile",
@@ -51,7 +37,6 @@ const shown = (value: string, error: (v: string) => string | undefined) =>
 interface Form {
   operation: PsmoOperation;
   iccid: string;
-  rollback: boolean;
   filter: ListFilter;
   isdpAid: string;
   profileClass: ProfileClass;
@@ -64,18 +49,6 @@ interface Form {
 
 const build = (f: Form): Psmo | undefined => {
   switch (f.operation) {
-    case "enable":
-      return iccidError(f.iccid)
-        ? undefined
-        : { enable: { iccid: f.iccid, rollback: f.rollback } };
-    case "disable":
-      return iccidError(f.iccid) ? undefined : { disable: { iccid: f.iccid } };
-    case "delete":
-      return iccidError(f.iccid) ? undefined : { delete: { iccid: f.iccid } };
-    case "set_fallback_attribute":
-      return iccidError(f.iccid)
-        ? undefined
-        : { set_fallback_attribute: { iccid: f.iccid } };
     case "list_profile_info": {
       if (f.tags !== "" && hexError(f.tags)) return undefined;
       const tags = f.tags === "" ? {} : { tags: f.tags };
@@ -99,8 +72,6 @@ const build = (f: Form): Psmo | undefined => {
     }
     case "get_rat":
       return { get_rat: {} };
-    case "unset_fallback_attribute":
-      return { unset_fallback_attribute: {} };
     case "configure_immediate_enable":
       if (f.smdpOid !== "" && oidError(f.smdpOid)) return undefined;
       return {
@@ -126,12 +97,9 @@ export default function PsmoDialog({
   eid: string;
   onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
-  const { showSnackbar } = useSnackbar();
   const [form, setForm] = useState<Form>({
     operation: "list_profile_info",
     iccid: "",
-    rollback: false,
     filter: "all",
     isdpAid: "",
     profileClass: "operational",
@@ -144,20 +112,10 @@ export default function PsmoDialog({
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const psmo = build(form);
 
-  const mutation = useMutation({
-    mutationFn: () => queuePSMOs(eid, psmo ? [psmo] : []),
-    onSuccess: (pkg) => {
-      void queryClient.invalidateQueries({ queryKey: ["euiccs"] });
-      void queryClient.invalidateQueries({ queryKey: ["eimPackages"] });
-      showSnackbar(`PSMO queued in package ${pkg.id}.`, "success");
-      onClose();
-    },
-  });
+  const mutation = useQueuePsmo(eid, onClose);
 
   const op = form.operation;
-  const needsIccid =
-    ICCID_OPERATIONS.includes(op) ||
-    (op === "list_profile_info" && form.filter === "iccid");
+  const needsIccid = op === "list_profile_info" && form.filter === "iccid";
   const iccidProblem = shown(form.iccid, iccidError);
   const aidProblem = shown(form.isdpAid, aidError);
   const tagsProblem = shown(form.tags, hexError);
@@ -169,7 +127,7 @@ export default function PsmoDialog({
       valid={psmo !== undefined}
       pending={mutation.isPending}
       error={mutation.error}
-      onSubmit={() => mutation.mutate()}
+      onSubmit={() => psmo && mutation.mutate(psmo)}
       onClose={onClose}
       submitLabel="Queue"
       pendingLabel="Queuing…"
@@ -212,17 +170,6 @@ export default function PsmoDialog({
           helperText={iccidProblem ?? " "}
           required
           slotProps={{ htmlInput: { inputMode: "numeric" } }}
-        />
-      )}
-      {op === "enable" && (
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={form.rollback}
-              onChange={(e) => set({ rollback: e.target.checked })}
-            />
-          }
-          label="Roll back to the previous profile if the eIM cannot be reached with the new one"
         />
       )}
       {op === "list_profile_info" && form.filter === "isdp_aid" && (

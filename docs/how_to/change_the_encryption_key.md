@@ -17,7 +17,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
         openssl rand -base64 32 | sudo install -m 0600 /dev/stdin /var/snap/ella-esim/common/encryption.key
         ```
 
-    2. Add to `/var/snap/ella-esim/common/esim.yaml`:
+    2. Add to `/var/snap/ella-esim/common/smdpp.yaml`:
 
         ```yaml
         encryption:
@@ -29,7 +29,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     3. Restart Ella eSIM:
 
         ```shell
-        sudo snap restart ella-esim.esimd
+        sudo snap restart ella-esim.smdppd
         ```
 
     ## 2. Verify
@@ -37,16 +37,16 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     Ella eSIM logs the audit event `retire_encryption_key`:
 
     ```shell
-    sudo snap logs -n all ella-esim.esimd | grep retire_encryption_key
+    sudo snap logs -n all ella-esim.smdppd | grep retire_encryption_key
     ```
 
     ## 3. Remove the previous key
 
-    1. Remove the `encryption` block from `esim.yaml`.
+    1. Remove the `encryption` block from `smdpp.yaml`.
     2. Restart Ella eSIM:
 
         ```shell
-        sudo snap restart ella-esim.esimd
+        sudo snap restart ella-esim.smdppd
         ```
 
     3. Move `encryption-previous.key` off the host. Keep it as long as you keep backups taken before the change.
@@ -56,17 +56,17 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     To restart Ella eSIM:
 
     ```shell
-    kubectl -n ella delete pod ella-esim-0
-    kubectl -n ella wait --for=condition=Ready pod/ella-esim-0 --timeout=10m
+    kubectl -n ella delete pod ella-smdpp-0
+    kubectl -n ella wait --for=condition=Ready pod/ella-smdpp-0 --timeout=10m
     ```
 
     ## 1. Keep the current key as the previous key
 
     ```shell
-    kubectl -n ella get secret ella-esim-encryption -o jsonpath='{.data.key}' | base64 -d > encryption-previous.key
-    kubectl -n ella create secret generic ella-esim-encryption-previous --from-file=key=encryption-previous.key
-    helm upgrade ella-esim oci://ghcr.io/ellanetworks/charts/ella-esim --version <current-version> --namespace ella --reuse-values \
-      --set encryption.previousSecretName=ella-esim-encryption-previous
+    kubectl -n ella get secret ella-smdpp-encryption -o jsonpath='{.data.key}' | base64 -d > encryption-previous.key
+    kubectl -n ella create secret generic ella-smdpp-encryption-previous --from-file=key=encryption-previous.key
+    helm upgrade ella-smdpp oci://ghcr.io/ellanetworks/charts/ella-smdpp --version <current-version> --namespace ella --reuse-values \
+      --set encryption.previousSecretName=ella-smdpp-encryption-previous
     ```
 
     Restart Ella eSIM.
@@ -74,7 +74,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     ## 2. Replace the key
 
     ```shell
-    kubectl -n ella create secret generic ella-esim-encryption --from-literal=key="$(openssl rand -base64 32)" \
+    kubectl -n ella create secret generic ella-smdpp-encryption --from-literal=key="$(openssl rand -base64 32)" \
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
@@ -85,13 +85,13 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     Ella eSIM logs the audit event `retire_encryption_key`:
 
     ```shell
-    kubectl -n ella logs ella-esim-0 | grep retire_encryption_key
+    kubectl -n ella logs ella-smdpp-0 | grep retire_encryption_key
     ```
 
     ## 4. Remove the previous key
 
     ```shell
-    helm upgrade ella-esim oci://ghcr.io/ellanetworks/charts/ella-esim --version <current-version> --namespace ella --reuse-values \
+    helm upgrade ella-smdpp oci://ghcr.io/ellanetworks/charts/ella-smdpp --version <current-version> --namespace ella --reuse-values \
       --set encryption.previousSecretName=
     ```
 
@@ -100,7 +100,7 @@ This guide replaces the [encryption key](../explanation/encryption_at_rest.md) o
     Delete the Secret:
 
     ```shell
-    kubectl -n ella delete secret ella-esim-encryption-previous
+    kubectl -n ella delete secret ella-smdpp-encryption-previous
     ```
 
     Keep `encryption-previous.key` as long as you keep backups taken before the change.

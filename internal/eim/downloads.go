@@ -197,32 +197,164 @@ func (m *EIM) downloadTriggerResult(ctx context.Context, e db.ManagedEUICC, r *r
 			break
 		}
 
-		verified := m.verifyPIR(e, pir.ProfileInstallationResult)
 		pirOutcome(&outcome, pir.ProfileInstallationResult)
 
-		result.Verified = verified == nil
-		result.UnsignedFailure = outcome.Status != StatusInstalled
-
-		if verified != nil && outcome.Status == StatusInstalled {
-			outcome.Status, outcome.Detail = StatusUnverified, verified.Error()
+		err = m.verifyPIR(e, pir.ProfileInstallationResult)
+		if errors.Is(err, errUnverifiable) {
+			return m.pendingPIR(ctx, e, p, result, outcome, err)
 		}
+
+		verifiedPIR(&result, &outcome, err)
 	default:
 		outcome.Status, outcome.Detail = StatusDownloadFailed, "empty result"
 		result.UnsignedFailure = true
 	}
 
 	if awaiting(p) && p.Kind == db.EimPackageDownload {
-		switch outcome.Status {
-		case StatusInstalled:
-			result.State = db.EimPackageDone
-		case StatusDownloadFailed:
-			result.State = db.EimPackageFailed
-		}
+		result.State = downloadState(outcome.Status)
 	}
 
 	result.Outcome = outcome.marshal()
 
 	return m.record(ctx, result)
+}
+
+func verifiedPIR(result *db.NewEimResult, outcome *Outcome, err error) {
+	if err != nil {
+		outcome.Status, outcome.Detail = StatusInvalidSignature, err.Error()
+		result.UnsignedFailure = true
+
+		return
+	}
+
+	result.Verified = true
+	result.UnsignedFailure = outcome.Status != StatusInstalled
+}
+
+func downloadState(status string) db.EimPackageState {
+	switch status {
+	case StatusInstalled:
+		return db.EimPackageDone
+	case StatusDownloadFailed, StatusInvalidSignature:
+		return db.EimPackageFailed
+	}
+
+	return ""
+}
+
+// SGP.32 v1.3 section 2.11.1.2
+func (m *EIM) pendingPIR(ctx context.Context, e db.ManagedEUICC, p *db.EimPackage, result db.NewEimResult, outcome Outcome, cause error) error {
+	m.cfg.Logger.WarnContext(ctx, "a Profile Installation Result waits for the eUICC certificates", slog.String("eid", e.EID),
+		slog.Any("error", cause))
+
+	outcome.Status, outcome.ErrorCode, outcome.Detail = StatusUnverified, nil, ""
+	result.Pending, result.Verified, result.UnsignedFailure, result.Outcome = true, false, false, outcome.marshal()
+
+	if awaiting(p) && p.Kind == db.EimPackageDownload {
+		result.State = db.EimPackageUnverified
+	}
+
+	if err := m.record(ctx, result); err != nil {
+		return err
+	}
+
+	return m.requestCertificates(ctx, e.EID)
+}
+
+// SGP.32 v1.3 section 3.2.3
+func (m *EIM) resolveDownload(ctx context.Context, e db.ManagedEUICC, stored db.EimResult) error {
+	outcome, err := ParseOutcome(stored.Outcome)
+	if err != nil {
+		return err
+	}
+
+	pir, err := storedPIR(stored.DER, outcome.Mode)
+	if err == nil {
+		err = m.verifyPIR(e, pir)
+	}
+
+	if errors.Is(err, errUnverifiable) {
+		return nil
+	}
+
+	var p *db.EimPackage
+
+	if stored.PackageID != 0 {
+		pkg, err := m.cfg.DB.GetEimPackage(ctx, stored.PackageID)
+		if err != nil {
+			return err
+		}
+
+		p = &pkg
+	}
+
+	result := db.NewEimResult{EimResult: db.EimResult{ID: stored.ID, EID: e.EID, PackageID: stored.PackageID}}
+
+	if err != nil {
+		m.cfg.Logger.WarnContext(ctx, "rejected a Profile Installation Result with an invalid signature", slog.String("eid", e.EID),
+			slog.Int64("result_id", stored.ID), slog.Any("error", err))
+	} else {
+		pirOutcome(&outcome, pir)
+	}
+
+	verifiedPIR(&result, &outcome, err)
+
+	if awaiting(p) && p.Kind == db.EimPackageDownload {
+		result.State = downloadState(outcome.Status)
+	}
+
+	result.Outcome = outcome.marshal()
+
+	if err := m.resolveResult(ctx, result); err != nil {
+		return err
+	}
+
+	if !result.Verified || outcome.Mode != ModeIndirect {
+		return nil
+	}
+
+	return m.settleSession(ctx, pir.Data.TransactionID, outcome.Status)
+}
+
+func storedPIR(der []byte, mode string) (*rspasn1.ProfileInstallationResult, error) {
+	if mode == ModeDirect {
+		r, err := rspasn1.DecodeProvideEimPackageResult(der)
+		if err != nil {
+			return nil, err
+		}
+
+		t := r.Result.ProfileDownloadTriggerResult
+		if t == nil || t.ProfileInstallationResult == nil {
+			return nil, errors.New("eim: the stored result has no Profile Installation Result")
+		}
+
+		der = t.ProfileInstallationResult
+	}
+
+	n, err := rspasn1.DecodePendingNotification(der)
+	if err != nil {
+		return nil, err
+	}
+
+	if n.ProfileInstallationResult == nil {
+		return nil, errors.New("eim: the stored result has no Profile Installation Result")
+	}
+
+	return n.ProfileInstallationResult, nil
+}
+
+func (m *EIM) settleSession(ctx context.Context, txid rspasn1.TransactionID, status string) error {
+	state := db.EimRSPSessionInstalled
+	if status != StatusInstalled {
+		state = db.EimRSPSessionFailed
+	}
+
+	err := m.cfg.DB.UpdateEimRSPSession(ctx, txid, db.EimRSPSessionUpdate{State: state}, m.cfg.Now())
+	if errors.Is(err, db.ErrNotFound) {
+		return nil
+	}
+
+	return err
 }
 
 // SGP.22 v3.1 section 2.5.6
@@ -233,7 +365,7 @@ func (m *EIM) verifyPIR(e db.ManagedEUICC, pir *rspasn1.ProfileInstallationResul
 
 	chain, err := m.verifyChain(e.EID, e.EUICCCertificate, e.EUMCertificate)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errUnverifiable, err)
 	}
 
 	return signer.VerifyPlain(chain.EUICC.PublicKey, pir.Data.Raw, pir.EUICCSignPIR)
@@ -274,27 +406,38 @@ func (m *EIM) installationResult(ctx context.Context, eid string, pir *rspasn1.P
 	outcome := Outcome{Mode: ModeIndirect, SMDPAddress: s.SMDPAddress}
 	pirOutcome(&outcome, pir)
 
-	if err := m.verifyPIR(e, pir); err != nil {
-		m.cfg.Logger.WarnContext(ctx, "cannot verify a Profile Installation Result", slog.String("eid", eid), slog.Any("error", err))
-		return nil
-	}
-
-	state, sessionState := db.EimPackageDone, db.EimRSPSessionInstalled
-	if outcome.Status != StatusInstalled {
-		state, sessionState = db.EimPackageFailed, db.EimRSPSessionFailed
-	}
-
-	if err := m.cfg.DB.UpdateEimRSPSession(ctx, s.TransactionID, db.EimRSPSessionUpdate{State: sessionState}, m.cfg.Now()); err != nil {
-		return err
-	}
-
 	der, err := (&rspasn1.PendingNotification{ProfileInstallationResult: pir}).Encode()
 	if err != nil {
 		return err
 	}
 
-	return m.record(ctx, db.NewEimResult{
-		EimResult: db.EimResult{EID: eid, PackageID: s.PackageID, Kind: db.EimResultDownload, DER: der, Verified: true, Outcome: outcome.marshal()},
-		State:     state,
-	})
+	result := db.NewEimResult{EimResult: db.EimResult{EID: eid, PackageID: s.PackageID, Kind: db.EimResultDownload, DER: der}}
+
+	err = m.verifyPIR(e, pir)
+
+	switch {
+	case errors.Is(err, errUnverifiable):
+		p, gerr := m.cfg.DB.GetEimPackage(ctx, s.PackageID)
+		if gerr != nil {
+			return gerr
+		}
+
+		return m.pendingPIR(ctx, e, &p, result, outcome, err)
+	case err != nil:
+		m.cfg.Logger.WarnContext(ctx, "cannot verify a Profile Installation Result", slog.String("eid", eid), slog.Any("error", err))
+		return nil
+	}
+
+	state := db.EimPackageDone
+	if outcome.Status != StatusInstalled {
+		state = db.EimPackageFailed
+	}
+
+	if err := m.settleSession(ctx, s.TransactionID, outcome.Status); err != nil {
+		return err
+	}
+
+	result.Verified, result.Outcome, result.State = true, outcome.marshal(), state
+
+	return m.record(ctx, result)
 }

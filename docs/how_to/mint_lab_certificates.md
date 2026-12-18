@@ -10,7 +10,7 @@ Issue lab certificates for test eUICCs.
 2. Issue CERT.DPauth, CERT.DPpb, CERT.DP.TLS and an empty CRL for the SM-DP+ domain name:
 
     ```sh
-    sudo ella-esim.esim lab-certs \
+    sudo ella-esim.smdpp lab-certs \
       -fqdn smdp.example.com \
       -ci-cert /var/snap/ella-esim/common/certs/CERT_CI_SIG_NIST.pem \
       -ci-key /var/snap/ella-esim/common/certs/SK_CI_SIG_NIST.pem \
@@ -19,7 +19,7 @@ Issue lab certificates for test eUICCs.
 
     The command writes `dpauth`, `dppb` and `dptls`, each as a `.pem` certificate and a `.key` private key, and `ci.crl`.
 
-3. Set the files in the [configuration file](../reference/config_file.md), `/var/snap/ella-esim/common/esim.yaml`:
+3. Set the files in the [configuration file](../reference/config_file.md), `/var/snap/ella-esim/common/smdpp.yaml`:
 
     ```yaml
     smdp:
@@ -47,5 +47,5 @@ Issue lab certificates for test eUICCs.
 4. Restart Ella eSIM:
 
     ```sh
-    sudo snap restart ella-esim.esimd
+    sudo snap restart ella-esim.smdppd
     ```

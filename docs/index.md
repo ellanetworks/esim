@@ -10,6 +10,8 @@ description: An SM-DP+ for remote eSIM provisioning - easy to operate, reliable,
 
 **Ella eSIM** provisions eSIM profiles onto devices over the air. It is an SM-DP+ for GSMA SGP.22 consumer Remote SIM Provisioning.
 
+Ella eSIM has two apps: this SM-DP+, and an [eIM](eim/index.md) that manages the eSIM profiles of IoT devices.
+
 ## Key features
 
 - **GSMA SGP.22 Compliant**: Ella eSIM implements the SM-DP+ of SGP.22 v2.5 and v2.7 consumer Remote SIM Provisioning.

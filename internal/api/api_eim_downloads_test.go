@@ -68,6 +68,7 @@ func TestEIMCancelPackage(t *testing.T) {
 
 	download := e.queue(t, testEID, "downloads", `{"activation_code": "`+testActivationCode+`"}`)
 	psmo := e.queue(t, testEID, "psmos", `{"psmos": [{"get_rat": {}}]}`)
+	eco := e.queue(t, testEID, "ecos", `{"ecos": [{"list_eim": {}}]}`)
 	cancel := func(id int64) string { return fmt.Sprintf("/api/v1/packages/%d/cancel", id) }
 
 	readOnly := e.userLogin(t, "ro@example.com", db.RoleReadOnly)
@@ -86,6 +87,15 @@ func TestEIMCancelPackage(t *testing.T) {
 		t.Fatalf("cancel again = %d %q", code, msg)
 	}
 
+	if code, _, _ := e.doAs(t, nm, http.MethodPost, cancel(eco.ID), ""); code != http.StatusForbidden {
+		t.Fatalf("network manager cancel eCO = %d", code)
+	}
+
+	if code, result, _ := e.do(t, http.MethodPost, cancel(eco.ID), ""); code != http.StatusOK ||
+		decode[api.EimPackage](t, result).State != "cancelled" {
+		t.Fatalf("admin cancel eCO = %d", code)
+	}
+
 	if code, result, _ := e.do(t, http.MethodPost, cancel(psmo.ID), ""); code != http.StatusOK ||
 		decode[api.EimPackage](t, result).State != "cancelled" {
 		t.Fatalf("cancel PSMO = %d", code)
@@ -98,7 +108,7 @@ func TestEIMCancelPackage(t *testing.T) {
 	}
 
 	events := e.auditEvents(t, "cancel_eim_package")
-	if len(events) != 2 || events[0] != fmt.Sprintf("nm@example.com: eIM Package %d (download) of eUICC %s cancelled", download.ID, testEID) {
+	if len(events) != 3 || events[0] != fmt.Sprintf("nm@example.com: eIM Package %d (download) of eUICC %s cancelled", download.ID, testEID) {
 		t.Fatalf("audit = %v", events)
 	}
 

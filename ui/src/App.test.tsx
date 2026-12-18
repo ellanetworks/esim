@@ -58,9 +58,9 @@ describe("App", () => {
     renderAt("/users");
 
     expect(
-      await screen.findByRole("img", { name: "Ella eSIM Logo" }),
+      await screen.findByRole("img", { name: "Ella SM-DP+ Logo" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("banner")).toHaveTextContent("Ella eSIM");
+    expect(screen.getByRole("banner")).toHaveTextContent("Ella SM-DP+");
     expect(
       within(screen.getByRole("navigation", { name: "Main" }))
         .getAllByRole("link")
@@ -100,7 +100,7 @@ describe("App", () => {
       "aria-current",
       "page",
     );
-    expect(document.title).toBe("Dashboard · Ella eSIM");
+    expect(document.title).toBe("Dashboard · Ella SM-DP+");
   });
 
   it("goes to the login page without a session", async () => {

@@ -27,7 +27,7 @@ Replace `password` with your password.
 
 ## 2. Configure Ella eSIM to use the HSM
 
-Add the `encryption` block to `esim.yaml`:
+Add the `encryption` block to `smdpp.yaml`:
 
 ```yaml
 encryption:
@@ -45,7 +45,7 @@ encryption:
 
 Export the public key of `ella-esim-dppb` with the Luna client's tools, as PEM, then have CERT.DPpb.ECDSA issued for it to `/etc/ella-esim/dppb.pem`.
 
-Set `signing.dppb` in `esim.yaml`:
+Set `signing.dppb` in `smdpp.yaml`:
 
 ```yaml
 signing:
@@ -61,6 +61,6 @@ signing:
 
 ## 4. Verify
 
-Ella eSIM logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`, then `esim started`.
+Ella eSIM logs `encryption keys unlocked`, with the HSM key in `key`, such as `ella-esim/eb17800de3a5eb9f`, then `smdpp started`.
 
 Ella eSIM also logs `SK.DPpb key agreement on the HSM`, with `session_keys` set to `hsm`.

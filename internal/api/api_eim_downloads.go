@@ -48,24 +48,30 @@ func (h *eimHandlers) queueDownload() http.Handler {
 	})
 }
 
+func (h *eimHandlers) packageNotFound(w http.ResponseWriter, r *http.Request) {
+	h.t.WriteError(r.Context(), w, http.StatusNotFound, "eIM Package not found", nil)
+}
+
 func (h *eimHandlers) cancelPackage() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		notFound := func() { h.t.WriteError(r.Context(), w, http.StatusNotFound, "eIM Package not found", nil) }
-
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
-			notFound()
+			h.packageNotFound(w, r)
 			return
 		}
 
 		pkg, err := h.c.Store.GetEimPackage(r.Context(), id)
 		if errors.Is(err, db.ErrNotFound) {
-			notFound()
+			h.packageNotFound(w, r)
 			return
 		}
 
 		if err != nil {
 			h.t.WriteError(r.Context(), w, http.StatusInternalServerError, "Failed to retrieve eIM Package", err)
+			return
+		}
+
+		if pkg.Kind == db.EimPackageECO && !h.t.Require(w, r, PermQueueECOs) {
 			return
 		}
 
@@ -77,7 +83,7 @@ func (h *eimHandlers) cancelPackage() http.Handler {
 
 		switch {
 		case errors.Is(err, db.ErrNotFound):
-			notFound()
+			h.packageNotFound(w, r)
 			return
 		case errors.Is(err, db.ErrPackageState):
 			h.t.WriteError(r.Context(), w, http.StatusConflict,

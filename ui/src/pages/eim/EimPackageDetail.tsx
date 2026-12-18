@@ -70,6 +70,9 @@ function PackageCard({ pkg }: { pkg: Detail }) {
       <InfoRow label="Created">{when(pkg.created_at)}</InfoRow>
       <InfoRow label="Delivered">{when(pkg.delivered_at)}</InfoRow>
       <InfoRow label="Completed">{when(pkg.completed_at)}</InfoRow>
+      <InfoRow label="DER, in base64">
+        <CodeBlock value={pkg.der} label="Package DER in base64" preview />
+      </InfoRow>
     </InfoCard>
   );
 }
@@ -95,6 +98,13 @@ function ResultCard({ result }: { result: EimPackageResult }) {
       )}
       {o.iccid && <InfoRow label="ICCID">{o.iccid}</InfoRow>}
       {o.detail && <InfoRow label="Detail">{o.detail}</InfoRow>}
+      <InfoRow label="DER, in base64">
+        <CodeBlock
+          value={result.der}
+          label={`Result ${result.id} DER in base64`}
+          preview
+        />
+      </InfoRow>
       <Box sx={{ pt: 1 }}>
         {o.commands && o.commands.length > 0 && (
           <Box sx={{ mb: 2 }}>
@@ -121,14 +131,6 @@ function ResultCard({ result }: { result: EimPackageResult }) {
             />
           </Box>
         )}
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          DER, in base64
-        </Typography>
-        <CodeBlock
-          value={result.der}
-          label={`Result ${result.id} DER`}
-          maxHeight={160}
-        />
       </Box>
     </InfoCard>
   );
@@ -152,21 +154,7 @@ export default function EimPackageDetail() {
       <QueryAlert query={query} subject="this package" />
       {pkg ? (
         <>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "minmax(0, 1fr)",
-                md: "repeat(2, minmax(0, 1fr))",
-              },
-              gap: 3,
-            }}
-          >
-            <PackageCard pkg={pkg} />
-            <InfoCard title="Package DER">
-              <CodeBlock value={pkg.der} label="Package DER" maxHeight={360} />
-            </InfoCard>
-          </Box>
+          <PackageCard pkg={pkg} />
           <Box
             component="section"
             aria-labelledby="results-title"

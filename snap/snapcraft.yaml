@@ -2,9 +2,9 @@ name: ella-esim
 title: Ella eSIM
 base: core26
 adopt-info: esim-release-data
-summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
+summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+ and eIM.
 description: |
-  Ella eSIM provisions eSIM profiles onto devices over the air. It is an SM-DP+ for GSMA SGP.22 consumer Remote SIM Provisioning.
+  Ella eSIM provisions eSIM profiles onto devices over the air. It holds two apps: an SM-DP+ for GSMA SGP.22 consumer Remote SIM Provisioning, and an eIM for GSMA SGP.32 IoT Remote SIM Provisioning.
 
 source-code: https://github.com/ellanetworks/esim
 issues:
@@ -17,15 +17,27 @@ license: BUSL-1.1
 icon: snap/gui/icon.svg
 
 apps:
-  esimd:
+  smdppd:
     daemon: simple
     install-mode: disable
-    command: bin/esim --config $SNAP_COMMON/esim.yaml
+    command: bin/smdpp --config $SNAP_COMMON/smdpp.yaml
     restart-condition: on-failure
     plugs:
       - network-bind
-  esim:
-    command: bin/esim
+  smdpp:
+    command: bin/smdpp
+  eimd:
+    daemon: simple
+    install-mode: disable
+    command: bin/eim start --config $SNAP_COMMON/eim.yaml
+    restart-condition: on-failure
+    plugs:
+      - network
+      - network-bind
+  eim:
+    command: bin/eim
+    plugs:
+      - network
 
 parts:
   esim:
@@ -40,9 +52,13 @@ parts:
       - node/24/stable
     override-build: |
       npm ci --prefix ui
-      npm run build --prefix ui
       REVISION=`git rev-parse HEAD`
-      go build -v -o ${CRAFT_PART_INSTALL}/bin/esim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/esim
+      find ui/dist-eim -mindepth 1 ! -name .gitkeep -delete
+      npm run build --prefix ui
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/smdpp -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/smdpp
+      find ui/dist -mindepth 1 ! -name .gitkeep -delete
+      npm run build:eim --prefix ui
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/eim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/eim
 
   config:
     plugin: dump

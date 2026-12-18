@@ -166,6 +166,10 @@ func (e *EUICC) NextSeqNumber() int64 {
 	return e.seqNumber
 }
 
+func (e *EUICC) SeqNumber() int64 { return e.seqNumber }
+
+func (e *EUICC) SetSeqNumber(n int64) { e.seqNumber = n }
+
 func (e *EUICC) Info1() rspasn1.EUICCInfo1 { return e.info1() }
 
 func (e *EUICC) Info2() rspasn1.EUICCInfo2 { return e.info2() }

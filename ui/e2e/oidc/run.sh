@@ -6,12 +6,12 @@ ui="$(cd "$here/../.." && pwd)"
 export ELLA_E2E_OIDC_DIR="${ELLA_E2E_OIDC_DIR:-$ui/e2e/.build/oidc}"
 mkdir -p "$ELLA_E2E_OIDC_DIR"
 ELLA_E2E_OIDC_DIR="$(cd "$ELLA_E2E_OIDC_DIR" && pwd)"
-export ELLA_E2E_ESIM_BINARY="$ELLA_E2E_OIDC_DIR/esim"
+export ELLA_E2E_ESIM_BINARY="$ELLA_E2E_OIDC_DIR/smdpp"
 project="${ELLA_E2E_OIDC_PROJECT:-ella-esim-oidc-e2e}"
 compose=(docker compose -p "$project" -f "$here/compose.yaml" -f "$here/compose.local.yaml")
 
 (cd "$ui" && npm run build)
-(cd "$ui/.." && go build -o "$ELLA_E2E_ESIM_BINARY" ./cmd/esim)
+(cd "$ui/.." && go build -o "$ELLA_E2E_ESIM_BINARY" ./cmd/smdpp)
 
 down() {
   status=$?

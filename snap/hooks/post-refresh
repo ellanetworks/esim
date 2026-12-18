@@ -1,0 +1,14 @@
+#!/bin/sh -e
+
+if [ -e "$SNAP_COMMON/esim.yaml" ] && [ ! -e "$SNAP_COMMON/smdpp.yaml" ]; then
+  mv "$SNAP_COMMON/esim.yaml" "$SNAP_COMMON/smdpp.yaml"
+  snapctl start --enable ella-esim.smdppd
+fi
+if [ ! -e "$SNAP_COMMON/eim.yaml" ]; then
+  cp "$SNAP/eim.yaml" "$SNAP_COMMON/eim.yaml"
+fi
+mkdir -p "$SNAP_COMMON/eim"
+chmod 0700 "$SNAP_COMMON/eim"
+if [ ! -e "$SNAP_COMMON/eim/eim.key" ]; then
+  "$SNAP/bin/eim" keys generate -out "$SNAP_COMMON/eim/eim.key"
+fi

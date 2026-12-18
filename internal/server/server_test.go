@@ -211,7 +211,7 @@ func TestUsersOverHTTP(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if got := r.rec.Messages(t, "esim stopped"); len(got) != 1 {
+	if got := r.rec.Messages(t, "smdpp stopped"); len(got) != 1 {
 		t.Errorf("stopped logs = %d, want 1", len(got))
 	}
 }
@@ -246,11 +246,11 @@ func TestRunServesFrontendAndStops(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if got := r.rec.Messages(t, "esim started"); len(got) != 1 {
+	if got := r.rec.Messages(t, "smdpp started"); len(got) != 1 {
 		t.Errorf("started logs = %d, want 1", len(got))
 	}
 
-	if got := r.rec.Messages(t, "esim stopped"); len(got) != 1 {
+	if got := r.rec.Messages(t, "smdpp stopped"); len(got) != 1 {
 		t.Errorf("stopped logs = %d, want 1", len(got))
 	}
 }

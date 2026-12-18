@@ -78,7 +78,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 func smdpProduct(cfg Config) Product {
 	return Product{
-		Name:   "esim",
+		Name:   "smdpp",
 		Schema: db.SMDP,
 		API:    api.SMDP(),
 		APIConfig: func(c *api.Config, database *db.DB) {
@@ -176,7 +176,7 @@ func sweepSessions(ctx context.Context, database *db.DB, logger *slog.Logger) {
 }
 
 func newTracerProvider(
-	ctx context.Context, provider trace.TracerProvider, endpoint string, logger *slog.Logger,
+	ctx context.Context, name string, provider trace.TracerProvider, endpoint string, logger *slog.Logger,
 ) (trace.TracerProvider, func(context.Context) error, error) {
 	none := func(context.Context) error { return nil }
 
@@ -187,7 +187,7 @@ func newTracerProvider(
 		return nil, none, nil
 	}
 
-	tp, err := tracing.NewProvider(ctx, endpoint, version.Get().Version, logger)
+	tp, err := tracing.NewProvider(ctx, "ella-"+name, endpoint, version.Get().Version, logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("start tracing: %w", err)
 	}

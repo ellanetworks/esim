@@ -205,7 +205,13 @@ func (m *EIM) verifyPending(ctx context.Context, e db.ManagedEUICC) error {
 			return err
 		}
 
-		if err := m.resolve(ctx, current, stored, siblings(pending[i+1:], stored.PackageID)); err != nil {
+		if stored.Kind == db.EimResultDownload {
+			err = m.resolveDownload(ctx, current, stored)
+		} else {
+			err = m.resolve(ctx, current, stored, siblings(pending[i+1:], stored.PackageID))
+		}
+
+		if err != nil {
 			return err
 		}
 	}

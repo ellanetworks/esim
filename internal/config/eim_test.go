@@ -99,7 +99,7 @@ func TestLoadEIMInvalid(t *testing.T) {
 		{"missing signing key", strings.Replace(f.yaml(""), f.signing, missing, 1), "signing.file.path"},
 		{"signing type", strings.Replace(f.yaml(""), "signing:\n", "signing:\n  type: vault\n", 1), "signing.type"},
 		{"pkcs11 without settings", strings.Replace(f.yaml(""), "signing:\n  file:\n    path: "+f.signing+"\n", "signing:\n  type: pkcs11\n", 1), "signing.pkcs11 is required"},
-		{"missing certificate", strings.Replace(f.yaml(""), "signing:\n", "signing:\n  certificate: "+missing+"\n", 1), "signing.certificate"},
+		{"signing certificate", strings.Replace(f.yaml(""), "signing:\n", "signing:\n  certificate: "+f.signing+"\n", 1), "signing.certificate is not used"},
 		{"no ci", strings.Replace(f.yaml(""), "trust:\n  ci_certificates: ["+f.ci+"]\n", "", 1), "trust.ci_certificates"},
 		{"missing ci", strings.Replace(f.yaml(""), "ci_certificates: ["+f.ci+"]", "ci_certificates: ["+missing+"]", 1), "trust.ci_certificates[0]"},
 		{"missing crl", f.yaml("") + "  crl_files: [" + missing + "]\n", "trust.crl_files[0]"},
@@ -119,5 +119,16 @@ func TestLoadEIMInvalid(t *testing.T) {
 				t.Fatalf("LoadEIM = %v, want an error with %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestEIMExampleConfig(t *testing.T) {
+	var cfg EIMConfig
+	if err := decode(filepath.Join("..", "..", "packaging", "eim", "eim.yaml"), &cfg); err != nil {
+		t.Fatalf("decode packaging/eim/eim.yaml: %v", err)
+	}
+
+	if cfg.EIM.ID == "" || cfg.ESipa.TLS == nil || cfg.Signing.File.Path == "" || len(cfg.Trust.CICertificates) == 0 {
+		t.Fatalf("example config is missing required settings: %+v", cfg)
 	}
 }

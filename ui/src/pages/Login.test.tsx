@@ -163,7 +163,7 @@ describe("Login", () => {
 
     expect(
       await screen.findByText(
-        "Your account has not been set up in Ella eSIM. Contact an administrator.",
+        "Your account has not been set up in Ella SM-DP+. Contact an administrator.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "search" })).toHaveTextContent(

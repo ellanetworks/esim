@@ -34,43 +34,82 @@ jobs:
             exit 1
           fi
 
-      - name: Start the daemon
-        run: sudo snap start ella-esim.esimd
+      - name: Check the install hook
+        run: |
+          common=/var/snap/ella-esim/common
+          sudo test -s "${common}/smdpp.yaml"
+          sudo test -s "${common}/eim.yaml"
+          mode="$(sudo stat -c '%a %U' "${common}/eim/eim.key")"
+          echo "eIM signing key: ${mode}"
+          if [ "${mode}" != "600 root" ]; then
+            echo "::error::the install hook wrote the eIM signing key with mode ${mode}, want 600 root"
+            exit 1
+          fi
+          for svc in smdppd eimd; do
+            if systemctl is-enabled --quiet "snap.ella-esim.${svc}"; then
+              echo "::error::ella-esim.${svc} is enabled after install, want disabled"
+              exit 1
+            fi
+          done
 
-      - name: Assert the service runs properly
+      - name: Mint the eIM lab certificates
+        run: |
+          dir=/var/snap/ella-esim/common/eim
+          sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout "${dir}/ci.key" -out "${dir}/ci.pem" -days 1 -subj "/CN=Test CI" \
+            -addext "basicConstraints=critical,CA:true" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -addext "certificatePolicies=critical,2.23.146.1.2.1.0"
+          sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout "${dir}/esipa.key" -out "${dir}/esipa.pem" -days 1 -subj "/CN=eim.example.com" \
+            -addext "subjectAltName=DNS:eim.example.com"
+          sudo chmod 0600 "${dir}/ci.key" "${dir}/esipa.key"
+
+      - name: Start the daemons
+        run: |
+          sudo snap start ella-esim.smdppd
+          sudo snap start ella-esim.eimd
+
+      - name: Assert the services run properly
         run: |
           deadline=$((SECONDS + 30))
           while [ "${SECONDS}" -lt "${deadline}" ]; do
-            restarts="$(systemctl show -p NRestarts --value snap.ella-esim.esimd)"
-            if [ "${restarts}" != "0" ]; then
-              echo "::error::ella-esim.esimd crashed/restarted under strict confinement (${restarts} restarts)"
-              exit 1
-            fi
+            for svc in smdppd eimd; do
+              restarts="$(systemctl show -p NRestarts --value "snap.ella-esim.${svc}")"
+              if [ "${restarts}" != "0" ]; then
+                echo "::error::ella-esim.${svc} crashed/restarted under strict confinement (${restarts} restarts)"
+                exit 1
+              fi
+            done
 
-            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:5040/api/v1/openapi.yaml || true)"
-            echo "t=${SECONDS}s restarts=${restarts} api: ${code}"
+            smdpp="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:5040/api/v1/openapi.yaml || true)"
+            eim="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:5050/api/v1/openapi.yaml || true)"
+            esipa="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 -X POST https://127.0.0.1:5051/gsma/rsp2/asn1 || true)"
+            echo "t=${SECONDS}s smdpp api: ${smdpp} eim api: ${eim} esipa: ${esipa}"
 
-            if [ "${code}" = "200" ]; then
+            if [ "${smdpp}" = "200" ] && [ "${eim}" = "200" ] && [ "${esipa}" != "000" ]; then
               echo "ready after ${SECONDS}s"
               exit 0
             fi
 
             sleep 2
           done
-          echo "::error::ella-esim.esimd never became ready"
+          echo "::error::the ella-esim daemons never became ready"
           exit 1
 
-      - name: Mint lab certificates
+      - name: Mint the SM-DP+ lab certificates
         run: |
           certs=/var/snap/ella-esim/common/certs
           sudo mkdir -p "${certs}"
           sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
             -keyout "${certs}/ci.key" -out "${certs}/ci.pem" -days 1 -subj "/CN=Test CI" \
             -addext "basicConstraints=critical,CA:true" -addext "keyUsage=critical,keyCertSign,cRLSign"
-          sudo ella-esim.esim lab-certs -fqdn smdp.example.com \
+          sudo ella-esim.smdpp lab-certs -fqdn smdp.example.com \
             -ci-cert "${certs}/ci.pem" -ci-key "${certs}/ci.key" \
             -crl-url http://ci.example.com/ci.crl -out "${certs}"
           sudo test -s "${certs}/dpauth.pem"
+
+      - name: Export the eIM Configuration Data
+        run: sudo ella-esim.eim config-data export -config /var/snap/ella-esim/common/eim.yaml -format hex
 
       - name: Assert no confinement denials
         run: |
@@ -83,4 +122,68 @@ jobs:
 
       - name: Dump daemon logs
         if: always()
-        run: sudo snap logs ella-esim.esimd -n all || true
+        run: |
+          sudo snap logs ella-esim.smdppd -n all || true
+          sudo snap logs ella-esim.eimd -n all || true
+
+  snap-refresh:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: version
+          persist-credentials: false
+
+      - name: Download the snap
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snap-amd64
+
+      - name: Install the published snap
+        id: published
+        run: |
+          version="$(cat version/VERSION)"
+          version="${version#v}"
+          channel="${version%.*}/edge"
+          if ! sudo snap install ella-esim --channel="${channel}"; then
+            echo "no published ella-esim in ${channel}; nothing to refresh from"
+            exit 0
+          fi
+          if ! snap info --verbose ella-esim | grep -q 'esimd:'; then
+            echo "the published ella-esim has no esimd service; nothing to migrate"
+            exit 0
+          fi
+          sudo snap start --enable ella-esim.esimd
+          echo "migrate=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Refresh to the built snap
+        if: steps.published.outputs.migrate == 'true'
+        run: sudo snap install --dangerous ./*.snap
+
+      - name: Assert the SM-DP+ was migrated and runs
+        if: steps.published.outputs.migrate == 'true'
+        run: |
+          common=/var/snap/ella-esim/common
+          sudo test -s "${common}/smdpp.yaml"
+          sudo test ! -e "${common}/esim.yaml"
+          systemctl is-enabled --quiet snap.ella-esim.smdppd || { echo "::error::ella-esim.smdppd is not enabled after the refresh"; exit 1; }
+          if systemctl is-enabled --quiet snap.ella-esim.eimd; then
+            echo "::error::ella-esim.eimd is enabled after the refresh, want disabled"
+            exit 1
+          fi
+          deadline=$((SECONDS + 30))
+          while [ "${SECONDS}" -lt "${deadline}" ]; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:5040/api/v1/openapi.yaml || true)"
+            if [ "${code}" = "200" ]; then
+              echo "the SM-DP+ answers after the refresh"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the SM-DP+ does not answer after the refresh"
+          exit 1
+
+      - name: Dump daemon logs
+        if: always()
+        run: sudo snap logs ella-esim.smdppd -n all || true

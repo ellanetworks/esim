@@ -661,7 +661,7 @@ describe("Single sign-on", () => {
 
     expect(
       await screen.findByRole("tooltip", {
-        name: /can log in as the Ella eSIM user with that address, Admins included/,
+        name: /can log in as the Ella SM-DP\+ user with that address, Admins included/,
       }),
     ).toBeInTheDocument();
   });

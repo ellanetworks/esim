@@ -95,6 +95,42 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
+func TestStartRejectsNonP256ESipaKey(t *testing.T) {
+	t.Parallel()
+
+	path, cert := writeConfig(t, freePort(t), freePort(t))
+
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(filepath.Dir(cert), "esipa.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"start", "-config", path}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "ESipa TLS certificate") {
+		t.Fatalf("start with a P-384 ESipa key = %v", err)
+	}
+}
+
 func writeConfig(t *testing.T, apiPort, esipaPort int) (string, string) {
 	t.Helper()
 
@@ -238,6 +274,8 @@ func TestConfigDataExport(t *testing.T) {
 		t.Fatal("eimPublicKey or trustedCertificateTls")
 	case data.EimSupportedProtocol == nil || data.EimSupportedProtocol.At(rspasn1.EimRetrieveHTTPS) != 1:
 		t.Fatalf("eimSupportedProtocol %+v", data.EimSupportedProtocol)
+	case !data.IndirectProfileDownload:
+		t.Fatal("indirectProfileDownload is not set")
 	}
 
 	out := filepath.Join(t.TempDir(), "request.der")

@@ -362,10 +362,11 @@ export const getEimPackage = (id: number | string) =>
 
 export const listPendingPackages = async (
   eid: string,
+  kind?: EimPackageKind,
 ): Promise<EimPackage[]> => {
   const pages = await Promise.all(
     PENDING_STATES.map((state) =>
-      listEimPackages({ eid, state, perPage: 100 }),
+      listEimPackages({ eid, state, kind, perPage: 100 }),
     ),
   );
   return pages.flatMap((p) => p.items).sort((a, b) => b.id - a.id);

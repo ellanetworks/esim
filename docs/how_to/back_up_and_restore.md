@@ -30,10 +30,10 @@ Ella eSIM stores all persistent data in an embedded database. You can create bac
 
 === "Kubernetes"
 
-    Save the `ella-esim-encryption` Secret:
+    Save the `ella-smdpp-encryption` Secret:
 
     ```shell
-    kubectl -n ella get secret ella-esim-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
+    kubectl -n ella get secret ella-smdpp-encryption -o jsonpath='{.data.key}' | base64 -d > encryption.key
     ```
 
 ## Backup

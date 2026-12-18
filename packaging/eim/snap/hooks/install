@@ -1,6 +1,0 @@
-#!/bin/sh -e
-
-cp "$SNAP/eim.yaml" "$SNAP_COMMON/eim.yaml"
-if [ ! -e "$SNAP_COMMON/eim.key" ]; then
-  "$SNAP/bin/eim" keys generate -out "$SNAP_COMMON/eim.key"
-fi

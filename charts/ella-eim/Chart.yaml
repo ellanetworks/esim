@@ -1,0 +1,23 @@
+apiVersion: v2
+name: ella-eim
+description: Ella eIM, an eSIM IoT remote manager.
+type: application
+version: 0.0.1
+appVersion: "v0.0.1"
+kubeVersion: ">=1.30.0-0"
+home: https://docs.ellanetworks.com/esim/
+icon: https://raw.githubusercontent.com/ellanetworks/esim/main/docs/images/logo-mark.svg
+sources:
+  - https://github.com/ellanetworks/esim
+keywords:
+  - esim
+  - eim
+  - iot
+  - sgp.32
+maintainers:
+  - name: Ella Networks
+    url: https://ellanetworks.com
+annotations:
+  charts.openshift.io/name: Ella eIM
+  charts.openshift.io/provider: Ella Networks
+  charts.openshift.io/supportURL: https://github.com/ellanetworks/esim/issues

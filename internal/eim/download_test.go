@@ -212,6 +212,15 @@ func newDownloadEnv(t *testing.T, binding ipasim.Binding, features ...int) (*env
 func newDownloadEnvWith(t *testing.T, binding ipasim.Binding, revokeTLS bool, features ...int) (*env, *smdp) {
 	t.Helper()
 
+	e, s := newUncontactedDownloadEnv(t, binding, revokeTLS, features...)
+	e.firstContact()
+
+	return e, s
+}
+
+func newUncontactedDownloadEnv(t *testing.T, binding ipasim.Binding, revokeTLS bool, features ...int) (*env, *smdp) {
+	t.Helper()
+
 	e := newEnv(t, binding, false)
 	s := newSMDP(t, e.cis, revokeTLS)
 
@@ -227,8 +236,6 @@ func newDownloadEnvWith(t *testing.T, binding ipasim.Binding, revokeTLS bool, fe
 	e.ipad.SMDPHTTP = &http.Client{Transport: &http.Transport{DialContext: s.dial, TLSClientConfig: &tls.Config{
 		RootCAs: pool, ServerName: labSMDP, MinVersion: tls.VersionTLS12,
 	}}}
-
-	e.firstContact()
 
 	return e, s
 }
@@ -331,6 +338,114 @@ func TestDirectDownload(t *testing.T) {
 
 			p, dl := e.download(eim.DownloadRequest{ActivationCode: "LPA:1$" + labSMDP + "$" + mid})
 			e.expectInstalled(p, dl, s, iccid, eim.ModeDirect)
+		})
+	}
+}
+
+func TestDownloadBeforeCertificates(t *testing.T) {
+	t.Parallel()
+
+	for _, b := range bindings {
+		for _, mode := range []struct {
+			name    string
+			feature int
+		}{
+			{eim.ModeIndirect, rspasn1.IpaFeatureIndirectRspServerCommunication},
+			{eim.ModeDirect, rspasn1.IpaFeatureDirectRspServerCommunication},
+		} {
+			t.Run(b.name+"/"+mode.name, func(t *testing.T) {
+				t.Parallel()
+
+				e, s := newUncontactedDownloadEnv(t, b.binding, false, mode.feature)
+				iccid, mid := s.order(e.eid)
+
+				p, dl := e.download(eim.DownloadRequest{SMDPAddress: labSMDP, MatchingID: mid})
+				if dl.Failure != nil || dl.Err != nil || dl.ICCID != iccid {
+					t.Fatalf("download %+v: %v, %v", dl, dl.Failure, dl.Err)
+				}
+
+				if st := e.state(p.ID); st != db.EimPackageUnverified {
+					t.Fatalf("package %s, outcome %+v", st, e.outcome(p.ID))
+				}
+
+				if r := e.results(p.ID); len(r) != 1 || !r[0].Pending || r[0].Verified {
+					t.Fatalf("results %+v", r)
+				}
+
+				e.forward()
+
+				if st := s.state(iccid); st != db.StateInstalled {
+					t.Fatalf("SM-DP+ state %s", st)
+				}
+
+				step := e.poll()
+				if step.Outcome != ipasim.OutcomeIpaEuiccData || step.Data == nil || step.Data.Data == nil {
+					t.Fatalf("certificate request: %+v", step)
+				}
+
+				if st := e.state(p.ID); st != db.EimPackageDone {
+					t.Fatalf("package %s, outcome %+v", st, e.outcome(p.ID))
+				}
+
+				if r := e.results(p.ID); len(r) != 1 || r[0].Pending || !r[0].Verified {
+					t.Fatalf("results %+v", r)
+				}
+
+				if o := e.outcome(p.ID); o.Status != eim.StatusInstalled || o.ICCID != iccid || o.Mode != mode.name {
+					t.Fatalf("outcome %+v", o)
+				}
+
+				if mode.name == eim.ModeIndirect {
+					sessions, err := e.db.ListEimRSPSessions(t.Context(), p.ID)
+					if err != nil || len(sessions) != 1 || sessions[0].State != db.EimRSPSessionInstalled {
+						t.Fatalf("sessions %+v, %v", sessions, err)
+					}
+				}
+
+				if step := e.poll(); step.Outcome != ipasim.OutcomeNoPackage {
+					t.Fatalf("queue not empty: %+v", step)
+				}
+
+				running, err := e.db.ListEimPackages(t.Context(), e.eid, db.EimPackageRunning, db.EimPackageUnverified)
+				if err != nil || len(running) != 0 {
+					t.Fatalf("unfinished packages %+v, %v", running, err)
+				}
+			})
+		}
+	}
+}
+
+func TestDownloadBeforeCertificatesSessionExpired(t *testing.T) {
+	t.Parallel()
+
+	for _, b := range bindings {
+		t.Run(b.name, func(t *testing.T) {
+			t.Parallel()
+
+			e, s := newUncontactedDownloadEnv(t, b.binding, false, rspasn1.IpaFeatureIndirectRspServerCommunication)
+			iccid, mid := s.order(e.eid)
+
+			p, _ := e.download(eim.DownloadRequest{SMDPAddress: labSMDP, MatchingID: mid})
+
+			if n, err := e.db.DeleteExpiredEimRSPSessions(t.Context(), time.Now().Add(24*time.Hour)); err != nil || n != 1 {
+				t.Fatalf("expired %d sessions, %v", n, err)
+			}
+
+			if st := e.state(p.ID); st != db.EimPackageUnverified {
+				t.Fatalf("package %s after the session expired", st)
+			}
+
+			if step := e.poll(); step.Outcome != ipasim.OutcomeIpaEuiccData {
+				t.Fatalf("certificate request: %+v", step)
+			}
+
+			if st := e.state(p.ID); st != db.EimPackageDone {
+				t.Fatalf("package %s, outcome %+v", st, e.outcome(p.ID))
+			}
+
+			if o := e.outcome(p.ID); o.Status != eim.StatusInstalled || o.ICCID != iccid {
+				t.Fatalf("outcome %+v", o)
+			}
 		})
 	}
 }

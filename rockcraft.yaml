@@ -1,4 +1,4 @@
-name: ella-esim
+name: ella-smdpp
 base: bare
 build-base: ubuntu@26.04
 adopt-info: esim-release-data
@@ -10,10 +10,10 @@ platforms:
   arm64:
 
 services:
-  ella-esim:
+  ella-smdpp:
     override: replace
     summary: Ella eSIM is a secure, reliable, and easy to operate SM-DP+.
-    command: esim --config /esim.yaml
+    command: smdpp --config /smdpp.yaml
     startup: enabled
     on-failure: restart
 
@@ -34,7 +34,7 @@ parts:
       npm ci --prefix ui
       npm run build --prefix ui
       REVISION=`git rev-parse HEAD`
-      go build -v -o ${CRAFT_PART_INSTALL}/bin/esim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/esim
+      go build -v -o ${CRAFT_PART_INSTALL}/bin/smdpp -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${REVISION}" ./cmd/smdpp
 
   esim-release-data:
     plugin: nil

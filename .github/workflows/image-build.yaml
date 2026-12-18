@@ -27,11 +27,11 @@ jobs:
       - name: Save container image to file
         run: |
           rock_file=$(ls *.rock | tail -n 1)
-          sudo rockcraft.skopeo --insecure-policy copy oci-archive:"${rock_file}" docker-daemon:ella-esim:latest
-          docker save -o ellaesim_latest-${{ matrix.arch }}.tar ella-esim:latest
+          sudo rockcraft.skopeo --insecure-policy copy oci-archive:"${rock_file}" docker-daemon:ella-smdpp:latest
+          docker save -o ellasmdpp_latest-${{ matrix.arch }}.tar ella-smdpp:latest
 
       - name: Upload container image to GitHub Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ellaesim-image-${{ matrix.arch }}
-          path: ellaesim_latest-${{ matrix.arch }}.tar
+          name: ellasmdpp-image-${{ matrix.arch }}
+          path: ellasmdpp_latest-${{ matrix.arch }}.tar

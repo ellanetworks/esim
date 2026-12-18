@@ -220,9 +220,7 @@ func (k SigningKey) validateEIM(name string) error {
 	}
 
 	if k.Certificate != "" {
-		if _, err := os.Stat(k.Certificate); err != nil {
-			return fmt.Errorf("%s.certificate: %w", name, err)
-		}
+		return fmt.Errorf("%s.certificate is not used by the eIM: remove it", name)
 	}
 
 	return nil

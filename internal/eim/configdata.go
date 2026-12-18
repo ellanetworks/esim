@@ -50,7 +50,7 @@ func ConfigurationData(c ConfigData) (*rspasn1.EimConfigurationData, error) {
 	counter := c.CounterValue
 	out := &rspasn1.EimConfigurationData{
 		EimID: c.EIM.ID, EimIDType: &idType, CounterValue: &counter, EimPublicKey: spki, EimSupportedProtocol: &protocol,
-		EUICCCIPKID: c.EUICCCIPKID,
+		EUICCCIPKID: c.EUICCCIPKID, IndirectProfileDownload: true,
 	}
 
 	if idType != rspasn1.EimIDTypeFQDN {

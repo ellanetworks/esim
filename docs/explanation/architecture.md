@@ -55,6 +55,8 @@ However, a phone's eSIM chip only accepts profiles from servers that the GSMA ha
 
 Ella eSIM can serve as either: a private SM-DP+, or a GSMA-approved one once the GSMA has audited the operator that runs it and issued its certificates.
 
+IoT devices have no user to start a download. They need an eIM as well, which tells them which profiles to download and enable. Ella eSIM's [eIM](../eim/explanation/architecture.md) does this, and needs no GSMA certificate.
+
 ## A single binary
 
 Ella eSIM is one binary that embeds its web UI, its HTTP API and its SQLite database.

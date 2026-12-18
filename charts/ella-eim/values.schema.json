@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "image",
+    "service",
+    "persistence",
+    "eim",
+    "esipa",
+    "trust"
+  ],
+  "properties": {
+    "image": {
+      "type": "object",
+      "description": "Ella eIM container image.",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "Image repository.",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "description": "Image tag. Defaults to the chart appVersion."
+        },
+        "tagSuffix": {
+          "type": "string",
+          "description": "Suffix appended to the image tag, e.g. -ubi for the Red Hat Universal Base Image variant."
+        },
+        "digest": {
+          "type": "string",
+          "description": "Image digest. Takes precedence over tag.",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "description": "Image pull policy.",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      },
+      "required": [
+        "repository"
+      ]
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "description": "Image pull secrets."
+    },
+    "nameOverride": {
+      "type": "string",
+      "description": "Overrides the chart name."
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "description": "Overrides the resource name prefix."
+    },
+    "config": {
+      "type": "object",
+      "description": "Ella eIM configuration file content, merged over the settings the chart manages."
+    },
+    "service": {
+      "type": "object",
+      "description": "Service that exposes the API.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Service type.",
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "externalTrafficPolicy": {
+          "type": "string",
+          "description": "External traffic policy, when type is NodePort or LoadBalancer.",
+          "enum": [
+            "",
+            "Cluster",
+            "Local"
+          ]
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Service annotations."
+        }
+      }
+    },
+    "api": {
+      "type": "object",
+      "description": "API and UI server settings.",
+      "properties": {
+        "tls": {
+          "type": "object",
+          "description": "TLS served by the pod itself.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Name of a kubernetes.io/tls Secret. When set, the API and UI are served over HTTPS with its tls.crt and tls.key, and the probes use HTTPS."
+            }
+          }
+        }
+      }
+    },
+    "eim": {
+      "type": "object",
+      "description": "eIM identity.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "eIM identifier (eimId), 1 to 128 bytes. Required."
+        },
+        "idType": {
+          "type": "string",
+          "description": "Type of the eIM identifier.",
+          "enum": [
+            "fqdn",
+            "oid",
+            "proprietary"
+          ]
+        },
+        "fqdn": {
+          "type": "string",
+          "description": "eIM fully qualified domain name, with an optional port. Required when idType is oid or proprietary; must be empty when idType is fqdn, where id is the FQDN."
+        }
+      },
+      "additionalProperties": false
+    },
+    "esipa": {
+      "type": "object",
+      "description": "ESipa interface that IPAs connect to, on container port 5051.",
+      "properties": {
+        "tls": {
+          "type": "object",
+          "description": "CERT.EIM.TLS.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Name of a kubernetes.io/tls Secret with the certificate chain in tls.crt and the private key in tls.key. Required."
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Service that exposes ESipa on port 443.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "Service type.",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "externalTrafficPolicy": {
+              "type": "string",
+              "description": "External traffic policy, when type is NodePort or LoadBalancer.",
+              "enum": [
+                "",
+                "Cluster",
+                "Local"
+              ]
+            },
+            "annotations": {
+              "type": "object",
+              "description": "Service annotations."
+            }
+          }
+        }
+      }
+    },
+    "trust": {
+      "type": "object",
+      "description": "Trust anchors.",
+      "properties": {
+        "ci": {
+          "type": "object",
+          "description": "GSMA certificate issuers (CI) that eUICC certificates chain to.",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "Secret that holds the CI certificates and CRL files. Required."
+            },
+            "certificates": {
+              "type": "array",
+              "description": "Keys of the Secret that hold a CI certificate, in PEM or DER.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "crlFiles": {
+              "type": "array",
+              "description": "Keys of the Secret that hold a CRL file. Empty downloads the CRLs.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "description": "eIM signing key, SK.EIM.ECDSA.",
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "description": "Secret that holds the PEM private key in its key key, e.g. from eim keys generate. Without it, the chart generates a NIST P-256 key in the <release>-signing Secret, which uninstalling the release keeps. Required with helm template and tools that render with it, such as Argo CD. Unused when config.signing is set."
+        }
+      },
+      "additionalProperties": false
+    },
+    "encryption": {
+      "type": "object",
+      "description": "Encryption at rest.",
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "description": "Secret that holds the encryption key file in its key key. Without it, the chart generates the key in the <release>-encryption Secret, which uninstalling the release keeps. Required with helm template and tools that render with it, such as Argo CD. Unused when config.encryption.key is set."
+        },
+        "previousSecretName": {
+          "type": "string",
+          "description": "Secret that holds the previous encryption key file in its key key, during a change of encryption key."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ingress": {
+      "description": "Ingress that exposes the API and UI over HTTPS, for a stable URL such as the single sign-on redirect URL.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the Ingress."
+        },
+        "className": {
+          "type": "string",
+          "description": "IngressClass name. Empty uses the cluster default."
+        },
+        "host": {
+          "type": "string",
+          "description": "Host name of the API and UI."
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Ingress annotations, e.g. for cert-manager."
+        },
+        "tls": {
+          "type": "array",
+          "description": "Ingress TLS entries, each with secretName and hosts."
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "host"
+        ],
+        "properties": {
+          "host": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "description": "NetworkPolicy of the pods.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create a NetworkPolicy that admits the API and ESipa from the peers in their `from` lists, or from anywhere when a list is empty."
+        },
+        "api": {
+          "type": "object",
+          "description": "API ingress rule of the NetworkPolicy.",
+          "properties": {
+            "from": {
+              "type": "array",
+              "description": "NetworkPolicyPeers admitted to the API port. Empty admits any source.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "esipa": {
+          "type": "object",
+          "description": "ESipa ingress rule of the NetworkPolicy.",
+          "properties": {
+            "from": {
+              "type": "array",
+              "description": "NetworkPolicyPeers admitted to the ESipa port. Empty admits any source.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "description": "Data volume of each pod.",
+      "properties": {
+        "size": {
+          "type": "string",
+          "description": "Size of each pod's data volume.",
+          "minLength": 1
+        },
+        "storageClassName": {
+          "type": "string",
+          "description": "StorageClass of the data volumes. Empty uses the default StorageClass."
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "description": "Container resources."
+    },
+    "serviceAccount": {
+      "type": "object",
+      "description": "Service account of the pods.",
+      "properties": {
+        "create": {
+          "type": "boolean",
+          "description": "Create a service account."
+        },
+        "name": {
+          "type": "string",
+          "description": "Service account name."
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Service account annotations."
+        }
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "description": "Extra pod annotations."
+    },
+    "podLabels": {
+      "type": "object",
+      "description": "Extra pod labels."
+    },
+    "nodeSelector": {
+      "type": "object",
+      "description": "Node selector."
+    },
+    "tolerations": {
+      "type": "array",
+      "description": "Tolerations."
+    },
+    "affinity": {
+      "type": "object",
+      "description": "Affinity. Replaces the default one-pod-per-Kubernetes-node anti-affinity in high availability."
+    },
+    "priorityClassName": {
+      "type": "string",
+      "description": "Priority class."
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "description": "Prometheus Operator ServiceMonitor for /api/v1/metrics.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the ServiceMonitor."
+        },
+        "interval": {
+          "type": "string",
+          "description": "Scrape interval."
+        },
+        "labels": {
+          "type": "object",
+          "description": "Extra ServiceMonitor labels."
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "description": "helm test settings.",
+      "properties": {
+        "image": {
+          "type": "object",
+          "description": "Image of the test pod.",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

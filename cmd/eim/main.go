@@ -34,6 +34,14 @@ const usage = `Usage:
         Write a new NIST P-256 eIM signing key in PEM.
   eim config-data export [-config path] [-format der|hex] [-out path] [flags]
         Write the eIM Configuration Data to provision on an eUICC. Run "eim config-data export -h" for its flags.
+  eim ipa-sim init -euicc-cert path -euicc-key path -eum-cert path -ci-cert path [-state path] [-force]
+        Create a simulated IoT eUICC and IPAd from GSMA SGP.26 test certificates, for labs.
+  eim ipa-sim add-eim -config-data path [-state path]
+        Load eIM Configuration Data on the simulated eUICC.
+  eim ipa-sim poll [-state path] [-eim url] [-direct]
+        Run the simulated IPAd until the eIM has no eIM Package left.
+  eim ipa-sim profiles [-state path]
+        List the profiles on the simulated eUICC.
 `
 
 func main() {
@@ -62,6 +70,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return generateKey(args[2:], stdout, stderr)
 	case len(args) >= 2 && args[0] == "config-data" && args[1] == "export":
 		return exportConfigData(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "ipa-sim" && args[1] == "init":
+		return ipaSimInit(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "ipa-sim" && args[1] == "add-eim":
+		return ipaSimAddEim(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "ipa-sim" && args[1] == "poll":
+		return ipaSimPoll(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "ipa-sim" && args[1] == "profiles":
+		return ipaSimProfiles(args[2:], stdout, stderr)
 	default:
 		return errUsage
 	}
@@ -147,6 +163,10 @@ func start(ctx context.Context, cfg config.EIMConfig, logger *slog.Logger) error
 	esipaCert, err := tls.LoadX509KeyPair(cfg.ESipa.TLS.Cert, cfg.ESipa.TLS.Key)
 	if err != nil {
 		return fmt.Errorf("load the ESipa TLS certificate: %w", err)
+	}
+
+	if _, err := signer.P256PublicKey(esipaCert.Leaf.PublicKey); err != nil {
+		return fmt.Errorf("the ESipa TLS certificate: %w", err)
 	}
 
 	key, err := loadSigner(cfg.Signing)

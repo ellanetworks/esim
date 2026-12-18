@@ -117,7 +117,7 @@ func Serve(ctx context.Context, cfg Platform, product Product) (err error) {
 		return fmt.Errorf("read the OIDC settings: %w", err)
 	}
 
-	tp, shutdownTracing, err := newTracerProvider(ctx, cfg.TracerProvider, cfg.OTLPEndpoint, cfg.Logger)
+	tp, shutdownTracing, err := newTracerProvider(ctx, product.Name, cfg.TracerProvider, cfg.OTLPEndpoint, cfg.Logger)
 	if err != nil {
 		closeListeners()
 		return err

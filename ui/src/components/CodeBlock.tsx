@@ -1,34 +1,52 @@
 import { Box } from "@mui/material";
 import CopyButton from "@/components/CopyButton";
 
+const PREVIEW_LENGTH = 40;
+
+const previewOf = (value: string) => {
+  const body = value.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  return body.length > PREVIEW_LENGTH
+    ? `${body.slice(0, PREVIEW_LENGTH)}…`
+    : body;
+};
+
 export default function CodeBlock({
   value,
   label,
-  maxHeight,
+  preview = false,
 }: {
   value: string;
   label: string;
-  maxHeight?: number;
+  preview?: boolean;
 }) {
   return (
-    <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5, py: 0.5 }}>
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: preview ? "center" : "flex-start",
+        gap: 0.5,
+        py: preview ? 0 : 0.5,
+      }}
+    >
       <Box
-        component="pre"
+        component={preview ? "code" : "pre"}
         aria-label={label}
-        tabIndex={maxHeight ? 0 : undefined}
         sx={{
           m: 0,
           flex: 1,
           minWidth: 0,
-          maxHeight,
-          overflow: maxHeight ? "auto" : undefined,
           fontFamily: "monospace",
           fontSize: 12,
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-all",
+          ...(preview
+            ? {
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }
+            : { whiteSpace: "pre-wrap", wordBreak: "break-all" }),
         }}
       >
-        {value.trim()}
+        {preview ? previewOf(value) : value.trim()}
       </Box>
       <CopyButton value={value} label={label} />
     </Box>

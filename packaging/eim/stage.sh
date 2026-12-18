@@ -14,6 +14,5 @@ find "${dest}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 git -C "${root}" ls-files -z --cached --others --exclude-standard \
   | rsync -a --from0 --files-from=- --ignore-missing-args "${root}/" "${dest}/"
 cp -R "${root}/.git" "${dest}/.git"
-rm -rf "${dest}/snap" "${dest}/rockcraft.yaml"
-cp -R "${root}/packaging/eim/snap" "${root}/packaging/eim/rockcraft.yaml" "${dest}/"
+cp "${root}/packaging/eim/rockcraft.yaml" "${dest}/rockcraft.yaml"
 echo "${dest}"

@@ -29,22 +29,53 @@ jobs:
       - name: Check the chart version matches the release version
         run: |
           version="$(cat version/VERSION)"
-          app_version="$(yq '.appVersion' charts/ella-esim/Chart.yaml)"
-          chart_version="$(yq '.version' charts/ella-esim/Chart.yaml)"
+          app_version="$(yq '.appVersion' charts/ella-smdpp/Chart.yaml)"
+          chart_version="$(yq '.version' charts/ella-smdpp/Chart.yaml)"
           if [ "${app_version}" != "${version}" ] || [ "${chart_version}" != "${version#v}" ]; then
-            echo "::error::charts/ella-esim/Chart.yaml (version ${chart_version}, appVersion ${app_version}) does not match version/VERSION ${version}"
+            echo "::error::charts/ella-smdpp/Chart.yaml (version ${chart_version}, appVersion ${app_version}) does not match version/VERSION ${version}"
             exit 1
           fi
 
       - name: Lint
         run: |
-          helm lint --strict charts/ella-esim
-          helm lint --strict charts/ella-esim -f charts/ella-esim/values.openshift.yaml
+          helm lint --strict charts/ella-smdpp
+          helm lint --strict charts/ella-smdpp -f charts/ella-smdpp/values.openshift.yaml
 
       - name: Render
         run: |
-          helm template ella-esim charts/ella-esim --namespace ella > /dev/null
-          helm template ella-esim charts/ella-esim --namespace ella --set ingress.enabled=true --set ingress.host=ella.example.com > /dev/null
-          helm template ella-esim charts/ella-esim --namespace ella --set api.tls.secretName=api-tls > /dev/null
-          helm template ella-esim charts/ella-esim --namespace ella --set serviceMonitor.enabled=true > /dev/null
-          helm template ella-esim charts/ella-esim --namespace ella --set smdp.address=smdp.example.com --set smdp.ci.secretName=ci --set signing.dpauth.secretName=dpauth --set signing.dppb.secretName=dppb --set es9plus.enabled=true --set es9plus.tls.secretName=dptls --set es2plus.enabled=true --set es2plus.tls.secretName=es2plus-tls > /dev/null
+          helm template ella-smdpp charts/ella-smdpp --namespace ella > /dev/null
+          helm template ella-smdpp charts/ella-smdpp --namespace ella --set ingress.enabled=true --set ingress.host=ella.example.com > /dev/null
+          helm template ella-smdpp charts/ella-smdpp --namespace ella --set api.tls.secretName=api-tls > /dev/null
+          helm template ella-smdpp charts/ella-smdpp --namespace ella --set serviceMonitor.enabled=true > /dev/null
+          helm template ella-smdpp charts/ella-smdpp --namespace ella --set smdp.address=smdp.example.com --set smdp.ci.secretName=ci --set signing.dpauth.secretName=dpauth --set signing.dppb.secretName=dppb --set es9plus.enabled=true --set es9plus.tls.secretName=dptls --set es2plus.enabled=true --set es2plus.tls.secretName=es2plus-tls > /dev/null
+
+      - name: Check the eIM chart version matches the release version
+        run: |
+          version="$(cat version/VERSION)"
+          app_version="$(yq '.appVersion' charts/ella-eim/Chart.yaml)"
+          chart_version="$(yq '.version' charts/ella-eim/Chart.yaml)"
+          if [ "${app_version}" != "${version}" ] || [ "${chart_version}" != "${version#v}" ]; then
+            echo "::error::charts/ella-eim/Chart.yaml (version ${chart_version}, appVersion ${app_version}) does not match version/VERSION ${version}"
+            exit 1
+          fi
+
+      - name: Lint the eIM chart
+        run: |
+          required=(--set eim.id=eim.example.com --set esipa.tls.secretName=esipa-tls --set trust.ci.secretName=ci)
+          helm lint --strict charts/ella-eim "${required[@]}"
+          helm lint --strict charts/ella-eim "${required[@]}" -f charts/ella-eim/values.openshift.yaml
+
+      - name: Render the eIM chart
+        run: |
+          required=(--set eim.id=eim.example.com --set esipa.tls.secretName=esipa-tls --set trust.ci.secretName=ci)
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" -f charts/ella-eim/values.openshift.yaml > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" --set ingress.enabled=true --set ingress.host=eim.example.com > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" --set api.tls.secretName=api-tls > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" --set serviceMonitor.enabled=true > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella "${required[@]}" --set signing.secretName=eim-signing --set trust.ci.crlFiles[0]=ci.crl > /dev/null
+          helm template ella-eim charts/ella-eim --namespace ella --set eim.id=my-eim --set eim.idType=proprietary --set eim.fqdn=eim.example.com --set esipa.tls.secretName=esipa-tls --set trust.ci.secretName=ci > /dev/null
+          if helm template ella-eim charts/ella-eim --namespace ella > /dev/null 2>&1; then
+            echo "::error::the eIM chart renders without eim.id, esipa.tls.secretName and trust.ci.secretName"
+            exit 1
+          fi

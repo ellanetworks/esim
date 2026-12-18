@@ -1,4 +1,5 @@
-/esim
+/smdpp
+/eim
 *.db
 *.db-shm
 *.db-wal

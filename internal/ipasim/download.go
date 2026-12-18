@@ -187,7 +187,7 @@ func (d *IPAd) cancel(ctx context.Context, lpa *euiccsim.LPA, s *euiccsim.Sessio
 }
 
 func (d *IPAd) installed(res *euiccsim.Result, s *euiccsim.Session) error {
-	var p Profile
+	p := Profile{Class: rspasn1.ProfileClassOperational}
 
 	copy(p.ICCID[:], upp.EncodeICCID(res.ICCID))
 

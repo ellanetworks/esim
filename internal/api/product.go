@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -57,6 +58,17 @@ func (p *Product) permissions() map[db.Role][]Permission {
 
 type Toolkit struct {
 	a *auth
+}
+
+func (t *Toolkit) Require(w http.ResponseWriter, r *http.Request, perm Permission) bool {
+	p, ok := PrincipalFrom(r.Context())
+	if ok && t.a.allowed(p.Role, perm) {
+		return true
+	}
+
+	t.a.forbid(w, r, "Forbidden", fmt.Sprintf("role %d lacks the permission %s", p.Role, perm))
+
+	return false
 }
 
 func (t *Toolkit) Logger() *slog.Logger {

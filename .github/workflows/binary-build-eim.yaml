@@ -1,0 +1,95 @@
+name: Binary Build (eIM)
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  build-binary:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ (matrix.arch == 'arm64' && 'ubuntu-24.04-arm') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+      MAX_GLIBC: "2.39"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Build the UI
+        run: |
+          npm ci --prefix ui
+          npm run build:eim --prefix ui
+
+      - name: Build the binary
+        env:
+          CGO_ENABLED: "1"
+        run: go build -trimpath -o eim -ldflags "-s -w -X github.com/ellanetworks/esim/version.GitCommit=${GITHUB_SHA}" ./cmd/eim
+
+      - name: Check the glibc requirement
+        run: |
+          required="$(objdump -T eim | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)"
+          echo "binary requires glibc ${required}, maximum allowed ${MAX_GLIBC}"
+          if [ -z "${required}" ]; then
+            echo "::error::could not read the glibc requirement of the binary"
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "${required}" "${MAX_GLIBC}" | sort -V | tail -n 1)" != "${MAX_GLIBC}" ]; then
+            echo "::error::binary requires glibc ${required}, newer than ${MAX_GLIBC}"
+            exit 1
+          fi
+
+      - name: Check that the binary runs
+        run: |
+          ./eim start -h 2>&1 | tee help.txt
+          grep -q -- '-config' help.txt
+
+      - name: Package the tarball
+        id: package
+        run: |
+          name="ella-eim-linux-${ARCH}"
+          mkdir -p "dist/${name}"
+          cp eim LICENSE packaging/eim/eim.yaml "dist/${name}/"
+          tar -C dist -czf "${name}.tar.gz" "${name}"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate SBOM
+        id: sbom
+        continue-on-error: true
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: eim
+          format: spdx-json
+          output-file: ${{ steps.package.outputs.name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate SBOM (retry)
+        if: steps.sbom.outcome == 'failure'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: eim
+          format: spdx-json
+          output-file: ${{ steps.package.outputs.name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Upload the tarball and SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eim-binary-${{ matrix.arch }}
+          path: |
+            ${{ steps.package.outputs.name }}.tar.gz
+            ${{ steps.package.outputs.name }}.spdx.json
