@@ -118,7 +118,7 @@ func TestWALStaysBoundedUnderSustainedWrites(t *testing.T) {
 			for time.Now().Before(deadline) {
 				var n int
 
-				_ = d.reader().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM audit_logs WHERE actor = 'load'").Scan(&n)
+				_ = d.reader().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 100)").Scan(&n)
 			}
 		})
 	}
