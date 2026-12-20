@@ -22,7 +22,7 @@ jobs:
       - name: Stage the eIM project
         run: packaging/eim/stage.sh "${RUNNER_TEMP}/eim"
 
-      - uses: canonical/craft-actions/rockcraft/pack@b97529dbc3dc7214072851278454f4ef8b91352c # main
+      - uses: canonical/craft-actions/rockcraft/pack@b7ae3483910f146566387ae54659c67aa3721b20 # main
         id: rockcraft
         with:
           path: ${{ runner.temp }}/eim
