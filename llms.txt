@@ -1,0 +1,127 @@
+# Ella eSIM Documentation
+
+> eSIM provisioning: an SM-DP+ for phones and an eIM for IoT devices
+
+eSIM provisioning: an SM-DP+ for phones and an eIM for IoT devices
+
+## SM-DP+
+
+- [Ella eSIM](<https://docs.ellanetworks.com/esim/index.md>)
+
+## SM-DP+ Tutorials
+
+- [Provision Your First eSIM (with a Simulated eUICC)](<https://docs.ellanetworks.com/esim/tutorials/first_esim_simulated/index.md>)
+- [Tutorials](<https://docs.ellanetworks.com/esim/tutorials/index.md>)
+
+## SM-DP+ How-to Guides
+
+- [Backup and Restore](<https://docs.ellanetworks.com/esim/how_to/back_up_and_restore/index.md>)
+- [Change the Encryption Key](<https://docs.ellanetworks.com/esim/how_to/change_the_encryption_key/index.md>)
+- [Configure Single Sign-On](<https://docs.ellanetworks.com/esim/how_to/configure_single_sign_on/index.md>)
+- [Connect an Operator](<https://docs.ellanetworks.com/esim/how_to/connect_an_operator/index.md>)
+- [Deploy in the Cloud](<https://docs.ellanetworks.com/esim/how_to/deploy_in_the_cloud/index.md>)
+- [How-to Guides](<https://docs.ellanetworks.com/esim/how_to/index.md>)
+- [Install](<https://docs.ellanetworks.com/esim/how_to/install/index.md>)
+- [Manage Single Sign-On Users](<https://docs.ellanetworks.com/esim/how_to/manage_single_sign_on_users/index.md>)
+- [Mint Lab Certificates](<https://docs.ellanetworks.com/esim/how_to/mint_lab_certificates/index.md>)
+- [Upgrade](<https://docs.ellanetworks.com/esim/how_to/upgrade/index.md>)
+- [Use an HSM](<https://docs.ellanetworks.com/esim/how_to/use_an_hsm/index.md>)
+
+## SM-DP+ Reference
+
+- [Audit Logs](<https://docs.ellanetworks.com/esim/reference/api/audit_logs/index.md>)
+- [Authentication](<https://docs.ellanetworks.com/esim/reference/api/auth/index.md>)
+- [Backup](<https://docs.ellanetworks.com/esim/reference/api/backup/index.md>)
+- [Encryption](<https://docs.ellanetworks.com/esim/reference/api/encryption/index.md>)
+- [ES2+ Clients](<https://docs.ellanetworks.com/esim/reference/api/es2plus_clients/index.md>)
+- [API](<https://docs.ellanetworks.com/esim/reference/api/index.md>)
+- [Initialize](<https://docs.ellanetworks.com/esim/reference/api/initialize/index.md>)
+- [Metrics](<https://docs.ellanetworks.com/esim/reference/api/metrics/index.md>)
+- [Single Sign-On](<https://docs.ellanetworks.com/esim/reference/api/oidc/index.md>)
+- [Pprof](<https://docs.ellanetworks.com/esim/reference/api/pprof/index.md>)
+- [Profile Types](<https://docs.ellanetworks.com/esim/reference/api/profile_types/index.md>)
+- [Profiles](<https://docs.ellanetworks.com/esim/reference/api/profiles/index.md>)
+- [Restore](<https://docs.ellanetworks.com/esim/reference/api/restore/index.md>)
+- [Sessions](<https://docs.ellanetworks.com/esim/reference/api/sessions/index.md>)
+- [Status](<https://docs.ellanetworks.com/esim/reference/api/status/index.md>)
+- [Users](<https://docs.ellanetworks.com/esim/reference/api/users/index.md>)
+- [CLI](<https://docs.ellanetworks.com/esim/reference/cli/index.md>)
+- [Configuration File](<https://docs.ellanetworks.com/esim/reference/config_file/index.md>)
+- [Connectivity](<https://docs.ellanetworks.com/esim/reference/connectivity/index.md>)
+- [ES2+](<https://docs.ellanetworks.com/esim/reference/es2plus/index.md>)
+- [ES9+](<https://docs.ellanetworks.com/esim/reference/es9plus/index.md>)
+- [GSMA Compliance](<https://docs.ellanetworks.com/esim/reference/gsma_compliance/index.md>)
+- [Reference](<https://docs.ellanetworks.com/esim/reference/index.md>)
+- [Observability](<https://docs.ellanetworks.com/esim/reference/observability/index.md>)
+- [Performance](<https://docs.ellanetworks.com/esim/reference/performance/index.md>)
+- [Production Hardening](<https://docs.ellanetworks.com/esim/reference/production_hardening/index.md>)
+- [System Requirements](<https://docs.ellanetworks.com/esim/reference/system_reqs/index.md>)
+
+## SM-DP+ Explanation
+
+- [Architecture](<https://docs.ellanetworks.com/esim/explanation/architecture/index.md>)
+- [Encryption at Rest](<https://docs.ellanetworks.com/esim/explanation/encryption_at_rest/index.md>)
+- [Explanation](<https://docs.ellanetworks.com/esim/explanation/index.md>)
+- [Operator Integration](<https://docs.ellanetworks.com/esim/explanation/operator_integration/index.md>)
+- [Security](<https://docs.ellanetworks.com/esim/explanation/security/index.md>)
+- [Single Sign-On](<https://docs.ellanetworks.com/esim/explanation/single_sign_on/index.md>)
+
+## eIM
+
+- [Ella eIM](<https://docs.ellanetworks.com/esim/eim/index.md>)
+
+## eIM Tutorials
+
+- [Provision Your First IoT eSIM (with a Simulated eUICC)](<https://docs.ellanetworks.com/esim/eim/tutorials/first_iot_esim_simulated/index.md>)
+- [Tutorials](<https://docs.ellanetworks.com/esim/eim/tutorials/index.md>)
+
+## eIM How-to Guides
+
+- [Backup and Restore](<https://docs.ellanetworks.com/esim/eim/how_to/back_up_and_restore/index.md>)
+- [Change the Encryption Key](<https://docs.ellanetworks.com/esim/eim/how_to/change_the_encryption_key/index.md>)
+- [Configure Single Sign-On](<https://docs.ellanetworks.com/esim/eim/how_to/configure_single_sign_on/index.md>)
+- [Download a Profile](<https://docs.ellanetworks.com/esim/eim/how_to/download_a_profile/index.md>)
+- [Hand Over a Device to Another eIM](<https://docs.ellanetworks.com/esim/eim/how_to/hand_over_a_device/index.md>)
+- [How-to Guides](<https://docs.ellanetworks.com/esim/eim/how_to/index.md>)
+- [Install](<https://docs.ellanetworks.com/esim/eim/how_to/install/index.md>)
+- [Manage Single Sign-On Users](<https://docs.ellanetworks.com/esim/eim/how_to/manage_single_sign_on_users/index.md>)
+- [Onboard a Device](<https://docs.ellanetworks.com/esim/eim/how_to/onboard_a_device/index.md>)
+- [Upgrade](<https://docs.ellanetworks.com/esim/eim/how_to/upgrade/index.md>)
+- [Use an HSM](<https://docs.ellanetworks.com/esim/eim/how_to/use_an_hsm/index.md>)
+
+## eIM Reference
+
+- [Audit Logs](<https://docs.ellanetworks.com/esim/eim/reference/api/audit_logs/index.md>)
+- [Authentication](<https://docs.ellanetworks.com/esim/eim/reference/api/auth/index.md>)
+- [Backup](<https://docs.ellanetworks.com/esim/eim/reference/api/backup/index.md>)
+- [Downloads](<https://docs.ellanetworks.com/esim/eim/reference/api/downloads/index.md>)
+- [Encryption](<https://docs.ellanetworks.com/esim/eim/reference/api/encryption/index.md>)
+- [eUICCs](<https://docs.ellanetworks.com/esim/eim/reference/api/euiccs/index.md>)
+- [eIM Identity](<https://docs.ellanetworks.com/esim/eim/reference/api/identity/index.md>)
+- [API](<https://docs.ellanetworks.com/esim/eim/reference/api/index.md>)
+- [Initialize](<https://docs.ellanetworks.com/esim/eim/reference/api/initialize/index.md>)
+- [Metrics](<https://docs.ellanetworks.com/esim/eim/reference/api/metrics/index.md>)
+- [Single Sign-On](<https://docs.ellanetworks.com/esim/eim/reference/api/oidc/index.md>)
+- [Packages](<https://docs.ellanetworks.com/esim/eim/reference/api/packages/index.md>)
+- [Pprof](<https://docs.ellanetworks.com/esim/eim/reference/api/pprof/index.md>)
+- [Restore](<https://docs.ellanetworks.com/esim/eim/reference/api/restore/index.md>)
+- [Sessions](<https://docs.ellanetworks.com/esim/eim/reference/api/sessions/index.md>)
+- [Status](<https://docs.ellanetworks.com/esim/eim/reference/api/status/index.md>)
+- [Users](<https://docs.ellanetworks.com/esim/eim/reference/api/users/index.md>)
+- [CLI](<https://docs.ellanetworks.com/esim/eim/reference/cli/index.md>)
+- [Configuration File](<https://docs.ellanetworks.com/esim/eim/reference/config_file/index.md>)
+- [Connectivity](<https://docs.ellanetworks.com/esim/eim/reference/connectivity/index.md>)
+- [ESipa](<https://docs.ellanetworks.com/esim/eim/reference/esipa/index.md>)
+- [GSMA Compliance](<https://docs.ellanetworks.com/esim/eim/reference/gsma_compliance/index.md>)
+- [Reference](<https://docs.ellanetworks.com/esim/eim/reference/index.md>)
+- [Observability](<https://docs.ellanetworks.com/esim/eim/reference/observability/index.md>)
+- [Production Hardening](<https://docs.ellanetworks.com/esim/eim/reference/production_hardening/index.md>)
+- [System Requirements](<https://docs.ellanetworks.com/esim/eim/reference/system_reqs/index.md>)
+
+## eIM Explanation
+
+- [Architecture](<https://docs.ellanetworks.com/esim/eim/explanation/architecture/index.md>)
+- [Encryption at Rest](<https://docs.ellanetworks.com/esim/eim/explanation/encryption_at_rest/index.md>)
+- [Explanation](<https://docs.ellanetworks.com/esim/eim/explanation/index.md>)
+- [Security](<https://docs.ellanetworks.com/esim/eim/explanation/security/index.md>)
+- [Single Sign-On](<https://docs.ellanetworks.com/esim/eim/explanation/single_sign_on/index.md>)
